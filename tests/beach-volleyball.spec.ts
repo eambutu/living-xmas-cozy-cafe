@@ -449,7 +449,7 @@ test("court dock keeps action labels on one line at phone, tablet and desktop wi
 test("volleyball tips collapse locally without hiding the controls", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
-  await enter(page, -1.8, -2);
+  await enter(page, -1.8, -1.5);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const tips = dock.locator("#volleyball-tips");
   const toggle = dock.getByRole("button", { name: "Volleyball tips" });
@@ -477,7 +477,7 @@ test("volleyball tips collapse locally without hiding the controls", async ({ pa
 
 test("short phones keep court actions clear of the walk zone", async ({ page }) => {
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
-  await enter(page, -1.8, -2);
+  await enter(page, -1.8, -1.5);
   const dock = page.getByRole("region", { name: "Beach volleyball" });
   const bump = dock.getByRole("button", { name: "Bump / dive · H" });
   for (const [width, height] of [[480, 320], [390, 320], [390, 520], [320, 480]]) {
@@ -654,11 +654,11 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     const peer = await context.newPage();
     await peer.setViewportSize({ width: 1280, height: 800 });
     const guests = [page, peer];
-    const junX = 4.6;
+    const junX = 5.2;
     for (const [i, tab] of guests.entries()) {
       await connectToParty(tab, worker.port);
       // Pip can set the first ball, but needs a dive for Jun's deep return.
-      await enter(tab, i ? junX : 0, i ? 0.8 : -2.3);
+      await enter(tab, i ? junX : 0, i ? -1.4 : -1.0);
       await waitForParty(tab, "beach");
     }
     await Promise.all(guests.map(tab => tab.waitForFunction(() =>
@@ -755,6 +755,8 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     }
     // Start a fresh set, jump, and spike wind-up with keyboard presses so PartyServer's
     // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
+    // Wait past PartyServer's 750 ms real-time jump cooldown from the earlier hop before setting up the spike.
+    await page.waitForTimeout(800);
     await step(1600);
     await page.keyboard.press("j");
     await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
@@ -805,10 +807,10 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       expect((await paws(tab, junX)).length).toBeLessThanOrEqual(0.360001);
     }
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
-    await step(7000);
+    await step(6480);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
-    await step(7120);
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 2");
+    await step(6600);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);
       expect((await paws(tab)).width).toBeGreaterThan(0.8);
@@ -816,12 +818,12 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       expect((await paws(tab)).floor).toBe(0);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-dive.png" });
-    await step(7600);
+    await step(7080);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeLessThan(0.2);
     }
     await page.keyboard.press("l");
-    await step(7850);
+    await step(7330);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).width).toBeGreaterThan(1.06);
       expect((await paws(tab)).height).toBeGreaterThan(0.98);
