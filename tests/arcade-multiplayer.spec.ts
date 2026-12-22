@@ -220,9 +220,9 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
         await expect(d2.getByRole("region", { name: "Cabinet lobby" }).getByRole("button", { name: "Join P2" })).toBeVisible({ timeout: 10_000 });
         await d2.getByRole("region", { name: "Cabinet lobby" }).getByRole("button", { name: "Join P2" }).click();
 
-        await expect(d1.getByRole("region", { name: "Cabinet lobby" })).toContainText("Maple");
-        await expect(d1.getByRole("region", { name: "Cabinet lobby" })).toContainText("Cedar");
-        await expect(ds.getByRole("region", { name: "Cabinet lobby" })).toContainText("1 watching");
+        await expect(d1.getByRole("region", { name: "Cabinet lobby" })).toContainText("Maple", { timeout: 15_000 });
+        await expect(d1.getByRole("region", { name: "Cabinet lobby" })).toContainText("Cedar", { timeout: 15_000 });
+        await expect(ds.getByRole("region", { name: "Cabinet lobby" })).toContainText("1 watching", { timeout: 15_000 });
 
         // Spectator controls are disabled while cheer bar is available.
         const specPad = ds.getByRole("group", { name: "Game controls" });

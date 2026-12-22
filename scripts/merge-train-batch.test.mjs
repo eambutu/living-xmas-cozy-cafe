@@ -180,7 +180,7 @@ test("formatEjectionComment includes marker, failing tests, run link, and re-ent
 
   assert.ok(comment.startsWith(failureMarkerForSha("abcdef1234567890")));
   assert.match(comment, /PR #42 ejected at `abcdef1`/);
-  assert.match(comment, /full 8-shard Playwright suite/);
+  assert.match(comment, /batch Playwright smoke suite/);
   assert.match(comment, /tests\/hibernate\.spec\.ts/);
   assert.match(comment, /Timeout 5000ms exceeded/);
   assert.match(comment, /actions\/runs\/999/);
@@ -201,8 +201,9 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /formatEjectionComment/);
   assert.match(workflow, /extractPlaywrightFailures/);
   assert.match(workflow, /squashMergePr/);
-  assert.match(workflow, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
-  assert.match(workflow, /--subset=full --shard=\$\{\{\s*matrix\.shard\s*\}\}\/8/);
+  assert.match(workflow, /select-smoke-specs\.mjs/);
+  assert.match(workflow, /SELECTIVE_SPECS:/);
+  assert.match(workflow, /--subset=fast --shard=1\/1/);
 });
 
 test("isStackedAsyncMergeError matches only 403 stacked/async merge rejections", () => {
