@@ -294,6 +294,20 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   assert.match(releaseTrain, /refs\/heads\/production/);
   assert.match(releaseTrain, /GITHUB_REF.*refs\/heads\/main/);
   assert.match(releaseTrain, /"deploy-partykit\.yml"/);
+  // Concurrency cap (#681): keep half of the 20-slot pool free for PR checks and merge-train
+  for (const jobName of ["full-suite", "rerun-failed-shards"]) {
+    const jobBlock = releaseTrain.match(
+      new RegExp(`^  ${jobName}:\\n([\\s\\S]*?)(?=^  [a-zA-Z0-9_-]+:\\n|(?![\\s\\S]))`, "m"),
+    )?.[1];
+    assert.ok(jobBlock, `release-train.yml must define job ${jobName}`);
+    const capMatch = jobBlock.match(
+      /^    strategy:\s*\n(?:\s*#.*\n|\s*fail-fast:.*\n)*      max-parallel:\s*(\d+)/m,
+    );
+    assert.ok(
+      capMatch && Number(capMatch[1]) <= 10,
+      `release-train ${jobName} must cap max-parallel <= 10`,
+    );
+  }
   assert.match(
     releaseTrain,
     /name:\s*Dispatch main CI Guardrails for skip_tests hotfix\s*\n\s*if:\s*inputs\.skip_tests == true && steps\.promote\.outputs\.promoted == 'true'/,
