@@ -79,8 +79,13 @@ for (const touch of [false, true]) {
           color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
         }));
       }, RELOAD_SNAPSHOT_KEY);
+      let joined = false;
       await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
         socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+        socket.onMessage(raw => {
+          const msg = JSON.parse(String(raw));
+          if (msg.event === "hockey" && msg.payload === "join") joined = true;
+        });
       });
       await page.goto("/?room=skating-rink", { waitUntil: "domcontentloaded" });
       const join = page.getByRole("button", { name: "Join hockey" });
@@ -94,6 +99,11 @@ for (const touch of [false, true]) {
       expect((await collapse.boundingBox())!.y).toBeGreaterThan(dock.y + dock.height);
       if (touch) {
         await join.tap({ trial: true });
+        await page.setViewportSize({ width: 390, height: 300 });
+        await expect(collapse).toBeInViewport({ ratio: 1 });
+        await join.tap({ timeout: 5000 });
+        await expect.poll(() => joined).toBe(true);
+        await page.setViewportSize({ width: 390, height: 640 });
         await page.getByRole("button", { name: "Skip", exact: true }).tap();
         await page.getByRole("textbox", { name: "Spatial chat" }).focus();
         await page.getByRole("button", { name: "Expand chat" }).tap();

@@ -135,9 +135,15 @@
 }
 
 @media (width < 40rem) {
-  /* The hockey dock moves from 5rem to 11rem during the tour. */
-  aside[aria-label="Tavern tutorial"] ~ .controls {
+  /* The hockey dock and history clear the same visible tutorial row. */
+  :global(body):has(aside[aria-label="Tavern tutorial"] ~ .controls) {
     --tutorial-offset: 6rem;
+
+    @media (height < 22rem) {
+      &:has(.chat[data-chat-active]) {
+        --tutorial-offset: 0px;
+      }
+    }
   }
 
   /* The trick buttons occupy the right edge, opposite the walk stick. */
