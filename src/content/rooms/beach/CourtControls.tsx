@@ -2,8 +2,9 @@
 
 import { TouchPad, useGameInput } from "@sdk";
 
-const matchKeys = { h: "bump", g: "send", l: "block" };
-const freePlayKeys = { ...matchKeys, " ": "jump", j: "set", k: "spike" };
+const allKeys = { h: "bump", g: "send", l: "block", " ": "jump", j: "set", k: "spike" };
+const globalCourtActions = ["bump", "send", "set", "spike", "block"];
+const allGlobalCourtActions = [...globalCourtActions, "jump"];
 
 function actionLabel(action: string, key: string, detail?: string) {
   return (
@@ -15,15 +16,16 @@ function actionLabel(action: string, key: string, detail?: string) {
   );
 }
 
-export function CourtControls({ scopeRef, scored, showTips, canHit, onAction }: {
-  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; showTips: boolean;
-  canHit: boolean; onAction: (action: string) => void;
+export function CourtControls({ scopeRef, scored, rally, showTips, canHit, canBlock, panelOpen, onAction }: {
+  scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; rally: number; showTips: boolean;
+  canHit: boolean; canBlock: boolean; panelOpen: boolean; onAction: (action: string) => void;
 }) {
-  // Scored rallies accept actions only from the server or receiving side.
+  const canSetOrSpike = canHit && (!scored || rally > 0);
+  const canAct = canHit || canBlock;
   const input = useGameInput({
-    enabled: canHit, directions: "none", scopeRef: scored ? undefined : scopeRef,
-    globalActions: ["bump", "send"],
-    actionKeys: scored ? matchKeys : freePlayKeys, onAction,
+    enabled: canAct, directions: "none", scopeRef,
+    globalActions: panelOpen ? globalCourtActions : allGlobalCourtActions,
+    actionKeys: allKeys, onAction,
   });
   return (
     <div
@@ -38,11 +40,11 @@ export function CourtControls({ scopeRef, scored, showTips, canHit, onAction }: 
           id: "bump", label: actionLabel("Bump", "H", scored ? "" : " / dive"),
           ariaLabel: scored ? "Bump · H" : "Bump / dive · H", disabled: !canHit,
         },
-        { id: "jump", label: actionLabel("Jump", "Space"), ariaLabel: "Jump", disabled: scored },
-        { id: "set", label: actionLabel("Set", "J"), ariaLabel: "Set", disabled: scored },
-        { id: "spike", label: actionLabel("Spike", "K"), ariaLabel: "Spike", disabled: scored },
+        { id: "jump", label: actionLabel("Jump", "Space"), ariaLabel: "Jump", disabled: !canBlock },
+        { id: "set", label: actionLabel("Set", "J"), ariaLabel: "Set", disabled: !canSetOrSpike },
+        { id: "spike", label: actionLabel("Spike", "K"), ariaLabel: "Spike", disabled: !canSetOrSpike },
         { id: "send", label: actionLabel("Send", "G", " over"), ariaLabel: "Send over · G", disabled: !canHit },
-        { id: "block", label: actionLabel("Block", "L"), ariaLabel: "Block", disabled: !canHit },
+        { id: "block", label: actionLabel("Block", "L"), ariaLabel: "Block", disabled: !canBlock },
       ]} />
       {!scored && <p id="volleyball-tips" hidden={!showTips} className="mt-1 [@media(max-height:500px)]:hidden">Set, jump by the net to spike or block</p>}
     </div>

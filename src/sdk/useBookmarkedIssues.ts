@@ -235,7 +235,7 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
   }
 }
 
-export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
+export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryIssue?: number) {
   const rawSnapshots = useSyncExternalStore(subscribeSnapshots, readRawSnapshots, () => null);
   const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const snapshots = useMemo(() => parseBookmarkSnapshots(rawSnapshots), [rawSnapshots]);
@@ -245,6 +245,8 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
     if (feed.sampleIssues) return;
     const savedIds = savedKey ? savedKey.split(",").map(Number) : [];
     const savedSet = new Set(savedIds);
+    // A receipt can participate in live lookup without becoming a persisted snapshot.
+    if (temporaryIssue !== undefined) savedSet.delete(temporaryIssue);
     const inFeed = new Map(feed.issues.map(item => [item.number, item]));
 
     const shipped: RoadmapItem[] = [];
@@ -268,7 +270,7 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[]) {
     if (missing.length) {
       void fetchMissingIssues(missing, savedSet);
     }
-  }, [feed, savedKey, snapshots]);
+  }, [feed, savedKey, snapshots, temporaryIssue]);
 
   return useMemo(() => {
     void lookupVersion;

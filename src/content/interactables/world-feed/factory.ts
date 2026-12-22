@@ -85,12 +85,13 @@ export function factory(
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
     if (blocked) hasHolds = true;
     const open = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
-    if (open.length) {
+    // A linked PR does not clear triage.
+    open.forEach(pr => represented.add(pr.number));
+    if (open.length && !issue.labels.some(label => label.toLowerCase() === "status:triage")) {
       // One roadmap card per task. Surface failures before ongoing or ready work.
       const states = open.map(pullStage);
       const stage = active.find(name => states.includes(name))!;
       lanes[stage].push(issue);
-      open.forEach(pr => represented.add(pr.number));
       return;
     }
     if (issue.status === "intake") lanes.Intake.push(issue);
@@ -168,14 +169,14 @@ export function matchesMissingIssue(id: number, query: string): boolean {
 
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
-  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]> } = {},
+  options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number } = {},
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", area, linkedPulls } = options;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
       (!area || ("area" in item && item.area === area))
-      && matchesSearch(item, query, linkedPulls),
+      && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }
   return filtered;

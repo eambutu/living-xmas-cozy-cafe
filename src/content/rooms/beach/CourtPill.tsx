@@ -45,8 +45,8 @@ function Confetti() {
   );
 }
 
-export function CourtPill({ match, rally, canHit, onAction }: {
-  match: BeachMatch | null; rally: number; canHit: boolean; onAction?: (action: string) => void;
+export function CourtPill({ match, rally, canHit, canBlock, onAction }: {
+  match: BeachMatch | null; rally: number; canHit: boolean; canBlock: boolean; onAction?: (action: string) => void;
 }) {
   const scopeRef = useRef<HTMLDivElement>(null);
   const tips = useCourtTips();
@@ -159,7 +159,18 @@ export function CourtPill({ match, rally, canHit, onAction }: {
               setPanel(panel === "records" ? null : "records");
             }}>Records</button>
           </div>
-          {onAction && <CourtControls scopeRef={scopeRef} scored={!!active} showTips={tips.visible} canHit={canHit} onAction={onAction} />}
+          {onAction && (
+            <CourtControls
+              scopeRef={scopeRef}
+              scored={!!active}
+              rally={active ? active.rally : rally}
+              showTips={tips.visible}
+              canHit={canHit}
+              canBlock={canBlock}
+              panelOpen={panel !== null}
+              onAction={onAction}
+            />
+          )}
           {match?.winner && <Confetti />}
         </div>
         {panel === "match" && (

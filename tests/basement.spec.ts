@@ -29,7 +29,6 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
     expect(parsePull({ ...row, title })).toEqual([]);
   }
   expect(parseIssue({ ...row, labels: [] })).toEqual([]);
-  expect(parseIssue({ ...row, labels: ["roadmap", "status:triage", "area:rooms"] })).toEqual([]);
   expect(parseIssue({ ...row, labels: ["roadmap"] })[0].area).toBe("Other");
   for (const state_reason of ["not_planned", "duplicate"]) {
     expect(parseIssue({ ...row, state: "closed", state_reason })).toEqual([]);
@@ -47,21 +46,33 @@ test("feed parser excludes PRs from issues and extracts only explicit dependenci
   expect(parsePull({ ...row, state: "closed", merged_at: row.updated_at })[0].merged).toBe(true);
 });
 
-test("launchpad leads with café commands and copies scoped issue prompts", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto("/?open=agent-launchpad");
-  const sheet = page.getByRole("dialog", { name: "Idea Launchpad" });
-  await expect(sheet).toContainText(/Close this menu.+\/idea .+Idea Drop.+screens ideas.+\/factory.+GitHub Issue/);
-  const starter = sheet.getByRole("combobox", { name: "Starter prompt" });
-  for (const [index, idea] of ["snow globe", "reading loft", "sleeping cat"].entries()) {
-    await starter.selectOption({ index });
-    await sheet.getByRole("button", { name: "Copy prompt" }).click();
-    const prompt = await page.evaluate(() => navigator.clipboard.readText());
-    expect(prompt).toContain(repoUrl);
-    expect(prompt).toContain(idea);
-    expect(prompt).toMatch(/DESIGN\.md.+file one scoped GitHub Issue.+acceptance criteria/);
-    expect(prompt).not.toMatch(/fork|open a PR|pull request/i);
+test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
+  const row = {
+    number: 50, state: "open", title: "A book nook", updated_at: "2026-12-20T04:51:38Z",
+    labels: ["roadmap", { name: "status:triage" }, "area:rooms", "status:in-progress"],
+    body: "Depends on #45",
+  };
+  const [issue] = parseIssue(row);
+  expect(issue).toMatchObject({ area: "Rooms", status: "intake", dependsOn: [] });
+  expect(issue).not.toHaveProperty("body");
+  expect(parseIssue({ ...row, labels: ["Status:Triage"] })[0]).toMatchObject({ area: "AI Triage", status: "intake" });
+  expect(parseIssue({ ...row, state: "closed" })).toEqual([]);
+  expect(parseIssue({ ...row, pull_request: {} })).toEqual([]);
+  expect(parseIssue({ ...row, title: "Shop now" })).toEqual([]);
+  expect(parseIssue({ ...row, title: "Join our crypto airdrop" })).toEqual([]);
+  expect(parseIssue({ ...row, user: { login: "Free-Crypto" } })).toEqual([]);
+  expect(parseIssue({ ...row, body: "Use this discount code" })).toEqual([]);
+
+  const [pull] = parsePull({ ...row, number: 51, body: "Closes #50" });
+  const feed = { issues: [issue], pulls: [pull], sampleIssues: false, samplePulls: false };
+  for (const tab of ["All", "Roadmap", "My Tasks"] as const) {
+    const { lanes } = factory(feed, tab, [50]);
+    expect(filterLanes(lanes, { query: "status:triage", area: "Rooms" }).Intake).toEqual([issue]);
+    expect(Object.values(lanes).flat()).toEqual([issue]);
   }
+  expect(factory(feed, "PRs").lanes["Open PR"]).toEqual([pull]);
+  const guest = parseIssue({ ...row, labels: ["intake"] });
+  expect(factory({ ...feed, issues: guest, pulls: [{ ...pull, checks: "failed" }] }).lanes["Needs Fix"]).toEqual(guest);
 });
 
 test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, and extracts linked roadmap issues", () => {
@@ -160,7 +171,7 @@ test("the wall and overlay share one stage per linked task across tabs", () => {
   expect(Object.values(multiple.lanes).flat()).toHaveLength(2);
 });
 
-test("Factory distinguishes unlinked tasks, open PRs and confirmed checks", async ({ page }) => {
+test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed checks", async ({ page }) => {
   const row = { state: "open", updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" } };
   const issues = [
     "Plant a winter herb garden", "Add a reading nook", "Light the snowy path", "Send a postcard",
@@ -170,6 +181,7 @@ test("Factory distinguishes unlinked tasks, open PRs and confirmed checks", asyn
   }));
   pulls[0].draft = true;
   pulls[2].checks = "pending";
+  issues.push(...parseIssue({ ...row, number: 104, title: "A book nook", labels: ["roadmap", "status:triage", "area:rooms"] }));
   const feed: WorldFeed = { issues, pulls, sampleIssues: false, samplePulls: false };
   await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -179,8 +191,11 @@ test("Factory distinguishes unlinked tasks, open PRs and confirmed checks", asyn
   await expect(sheet.getByRole("link", { name: /PR #111 · Draft/ })).toBeVisible();
   await expect(sheet.getByRole("link", { name: /PR #112 · Checks unavailable here/ })).toHaveAttribute("href", pulls[1].url);
   await expect(sheet.getByRole("link", { name: /PR #113 · Checks pending/ })).toBeVisible();
-  await expect(sheet.getByRole("article")).toHaveCount(4);
+  await expect(sheet.getByRole("article")).toHaveCount(5);
   await page.screenshot({ path: "smoke-screenshots/factory-states.png" });
+  await sheet.getByRole("button", { name: "1 Intake" }).click();
+  await expect(sheet.getByRole("article")).toHaveCount(1);
+  await expect(sheet.getByRole("link", { name: /#104.*A book nook/ })).toHaveAttribute("href", repoUrl + "/issues/104");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await sheet.getByRole("button", { name: "PRs", exact: true }).click();
@@ -511,6 +526,19 @@ test("GitHub endpoint serves a cached feed with safe GitHub links", async ({ req
     expect(item).toHaveProperty("dependsOn");
   }
   expect(await (await request.get("/api/github/feed")).json()).toEqual(data);
+});
+
+test("Idea Drop replaces the launchpad and leaves the old postbox site walkable", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "basement")!;
+  const items = ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug);
+  expect(items.some(item => item.slug === "agent-launchpad")).toBe(false);
+  expect(items.filter(item => item.slug === "idea-intake")).toMatchObject([
+    { position: [-4.43, 0, -0.66] },
+  ]);
+  const floor = buildFloor(room, items);
+  expect(canStand([-4.43, 0, -0.66], floor)).toBe(false);
+  expect(canStand([-5.65, 0, -0.66], floor)).toBe(true);
+  expect(canStand([-2.94, 0, 4.51], floor)).toBe(true);
 });
 
 test("the stairwell, spawn and both pod approaches are clear of solid equipment", () => {

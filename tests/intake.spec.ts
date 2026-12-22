@@ -60,6 +60,9 @@ test("intake rejects invalid prompts and metadata before writing", async ({ requ
   });
   expect(await readIdea(escaped)).toMatchObject({ prompt: full });
   expect(parseIssue({ ...issue, title: sale })).toHaveLength(1);
+  const longWord = "a".repeat(73) + "—cryptogram";
+  expect(await readIdea(ideaRequest({ prompt: longWord }))).toMatchObject({ prompt: longWord });
+  expect(parseIssue({ ...issue, title: "Visitor idea (general) — " + longWord.slice(0, 80) + "…" })).toHaveLength(1);
   for (const ad of ["Shop our holiday sale for fifty percent off all coats.", "Get 50% off all coats this weekend"]) {
     expect(parseIssue({ ...issue, title: ad })).toEqual([]);
     expect((await submit({ prompt: ad })).status).toBe(400);
@@ -183,6 +186,21 @@ test("prefill, GitHub submission, cache invalidation and both sliding windows", 
     };
     feedCache.until = 0;
     expect((await (await GET(request)).json()).issues).toEqual([...tasks.flatMap(parseIssue), ...parseIssue(issue)]);
+
+    const proposals = ideas.map(row => ({ ...row, labels: ["roadmap", "Status:Triage"], comments: 1 }));
+    proposals[29].labels.push("status:needs-input");
+    const lookups: string[] = [];
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/comments")) lookups.push(url.pathname);
+      if (!url.pathname.endsWith("/issues")) return Response.json([]);
+      return Response.json(url.searchParams.get("page") === "1" ? proposals : [{ ...issue, comments: 1 }]);
+    };
+    feedCache.until = 0;
+    expect((await (await GET(request)).json()).issues).toEqual([...proposals.flatMap(parseIssue), ...parseIssue(issue)]);
+    expect(lookups).toHaveLength(8);
+    expect(lookups[0]).toMatch(/\/issues\/30\/comments$/);
+    expect(lookups[1]).toMatch(/\/issues\/123\/comments$/);
 
     expect(MAX_PER_IP_WINDOW).toBe(9);
     expect(MAX_PER_HOUR).toBe(45);
@@ -709,6 +727,11 @@ test("Cafe menu shows only live completions and explicit questions for this brow
   await links.last().scrollIntoViewIfNeeded();
   await expect(menu).not.toHaveAccessibleDescription(/Factory/);
   await page.screenshot({ path: "smoke-screenshots/cafe-viewed.png" });
+  await panel.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "Room list" }).click();
+  await expect(links).toHaveCount(3);
+  await expect(links.last()).toBeVisible();
   await save([]);
   await expect(updates).toHaveCount(0);
   await save([41, 42, 45]);
@@ -818,6 +841,75 @@ test("My Tasks uses only bookmarked live issues and retains board dependencies a
   expect(board.dependencies.get(15)).toBe("waiting");
   expect(board.lanes.Shipped).toEqual([feed.issues[3]]);
   expect(board.missing).toEqual([999]);
+});
+
+test("Idea Drop opens Factory on the submitted issue before the public feed refreshes", async ({ page }) => {
+  await page.addInitScript(key => localStorage.setItem(key, "[456]"), bookmarks);
+  const previous = parseIssue({ ...issue, number: 456, title: "Hang paper stars for #123" });
+  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+    ...sampleFeed, sampleIssues: false, issues: previous,
+  } }));
+  await page.route("**/api/github/feed?ids=123", route => route.fulfill({ json: {
+    issues: parseIssue({ ...issue, title: "Fold paper cranes" }),
+  } }));
+  const { send, dialog, button, broadcasts, requests, url } = await openChat(page);
+  await page.route("**/api/github/intake", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { mode: "created", number: 123, issueUrl: url, queued: true } });
+  });
+  await send("/idea " + prompt);
+  await button("Send request to factory").click();
+  await button("View in Factory").click();
+  await expect(dialog).toBeHidden();
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board.getByRole("button", { name: /My Tasks/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(board.getByRole("searchbox")).toHaveValue("#123");
+  await expect(board.getByRole("link", { name: /#123.*Fold paper cranes/ })).toHaveAttribute("href", url);
+  await expect(board.getByRole("article")).toHaveCount(1);
+  await board.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(board.getByRole("link", { name: /#456.*Hang paper stars/ })).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(broadcasts).toEqual([]);
+});
+
+test("Factory looks up an unsaved receipt without storing a shipped snapshot", async ({ page }) => {
+  await page.addInitScript(key => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException("Storage full", "QuotaExceededError");
+      write.call(this, name, value);
+    };
+  }, bookmarks);
+  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+    ...sampleFeed, sampleIssues: false, issues: [],
+  } }));
+  await page.route("**/api/github/feed?ids=123", route => route.fulfill({ json: {
+    issues: parseIssue({ ...issue, title: "Fold paper cranes", state: "closed", labels: ["roadmap"] }),
+  } }));
+  const { send, button, url } = await openChat(page);
+  await page.route("**/api/github/intake", route => route.fulfill({ json: {
+    mode: "created", number: 123, issueUrl: url, queued: true,
+  } }));
+  await send("/idea " + prompt);
+  await button("Send request to factory").click();
+  await button("View in Factory").click();
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible({ timeout: 15_000 });
+  await expect(board).toContainText("Not saved on this browser");
+  expect(await page.evaluate(key => localStorage.getItem(key), bookmarkSnapshotKey)).toBeNull();
+});
+
+test("Idea Drop keeps the GitHub link without offering a disabled Factory", async ({ page }) => {
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["world-feed"] } }));
+  const { send, dialog, button, url } = await openChat(page);
+  await page.route("**/api/github/intake", route => route.fulfill({ json: {
+    mode: "created", number: 123, issueUrl: url, queued: true,
+  } }));
+  await send("/idea " + prompt);
+  await button("Send request to factory").click();
+  await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
+  await expect(button("View in Factory")).toHaveCount(0);
+  await expect(dialog.getByRole("status")).not.toContainText("/factory");
 });
 
 test("My Tasks keeps only the confirmed issue number after reload outside the feed", async ({ page }) => {
@@ -1580,6 +1672,7 @@ test("/idea previews one screenshot locally and uploads only on Send", async ({ 
 });
 
 test("chat shows private screening, retry and receipt states", async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
   const { chat, dialog, button, send, broadcasts, requests, release, validation, retry, url } = await openChat(page);
   const invalid = "Add a link to example.com";
   await send("/idea " + invalid);
@@ -1625,6 +1718,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
     (await navigator.locks.query()).pending?.some(lock => lock.name === key), bookmarks)).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("finish-save")));
   await expect(dialog.getByRole("status")).toContainText("not queued");
+  await expect(button("View in Factory")).toBeVisible();
   await expect(dialog.getByRole("status")).toContainText("/factory mine");
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123,456]");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
@@ -1643,12 +1737,17 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect(dialog.getByRole("status")).toContainText("bookmark failed");
   await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
-  await button("Close").click();
+  await button("View in Factory").click();
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board).toContainText("Not saved on this browser");
+  await expect(board.getByRole("link", { name: /Issue #123/ })).toHaveAttribute("href", url);
+  await board.getByRole("button", { name: "Close" }).click();
   await send("/idea " + prompt);
   await submit.click();
   await expect(dialog.getByRole("status")).toContainText("not submitted");
   await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
   await expect(dialog.getByRole("textbox", { name: /Copy this text/ })).toHaveValue("Idea: " + prompt);
+  await expect(button("View in Factory")).toHaveCount(0);
   await button("Close").click();
   await send("done");
   await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "done" }]);
@@ -1717,7 +1816,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     for (const guest of guests) {
       await guest.addInitScript(({ key, phone }) => {
         sessionStorage.setItem(key, JSON.stringify({
-          roomSlug: "basement", position: phone ? [-1.85, 0, 3.15] : [-0.68, 0, 4.83], rotationY: 0,
+          roomSlug: "basement", position: phone ? [-2.68, 0, -0.66] : [-0.68, 0, 4.83], rotationY: 0,
           name: phone ? "Yuzu" : "Maple", avatarId: phone ? "yuzu-shiba" : "honey-bear",
           color: "#387779", hatColor: "#97435a", heldItem: null, savedAt: Date.now(),
         }));
@@ -1768,6 +1867,9 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await expectFit(mobile);
     await mobile.getByRole("button", { name: "Close", exact: true }).click();
     // Watch the shared pulse from across the room.
+    await mobile.keyboard.down("s");
+    await mobile.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.z > 2.8);
+    await mobile.keyboard.up("s");
     await mobile.keyboard.down("d");
     await mobile.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x > 2.1);
     await mobile.keyboard.up("d");
@@ -1778,7 +1880,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
         author: "Guest", snippet: prompt, pulse: "123." + Date.now() + "." + "a".repeat(43),
       } });
     });
-    const point = await project(page, [-2.94, 1.14, 4.95]);
+    const point = await project(page, [-4.27, 1.83, -0.25]);
     await page.mouse.click(point.x, point.y);
     await fillPrompt(page);
     await page.mouse.move(2, 2);
@@ -1795,7 +1897,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       const matrices = trail.instanceMatrix.array;
       // A lit spark (nonzero scale) has rounded the bend toward the hologram.
       for (let offset = 0; offset < matrices.length; offset += 16) {
-        if (matrices[offset] > 0 && matrices[offset + 12] > 0.6) return true;
+        if (matrices[offset] > 0 && matrices[offset + 12] > 2) return true;
       }
       return false;
     });

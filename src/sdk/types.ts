@@ -91,6 +91,8 @@ export interface RoomDefinition extends Furnishings {
   description: string;
   /** Things to try in this room. Defaults to the room description. */
   hint?: string;
+  /** Preferred map position from top left (0–1) and decorative HTML/SVG artwork. */
+  map?: { x: number; y: number; Preview?: ComponentType };
   /** Clear floor point for direct entry and unpaired arrivals. */
   spawnPosition: Vec3;
   /** Limits for the guest's center on the X/Z plane. */
@@ -123,6 +125,8 @@ export interface InteractableOverlayProps {
   section?: string;
   /** Pass through to direct orders so the camera frames the selected station. */
   stationId?: string;
+  /** Available to Idea Drop when the Factory board is enabled. */
+  openFactoryIssue?: (issueNumber: number) => void;
   /** Enter this interactable's workstation, or return to the last safe approach. */
   setWorking?: (working: boolean) => void;
   onClose: () => void;

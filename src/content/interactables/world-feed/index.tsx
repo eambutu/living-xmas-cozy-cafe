@@ -250,12 +250,19 @@ function Card({ item, dependencies, linkedPulls, feed, auth, onReview }: {
 function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
-  const saved = useSubmittedIssues();
   const { unreadCount, notifications, markNotificationSeen } = useFactoryNotifications();
   const reviews = notifications.filter(item => item.kind === "pr_regression");
   const [review, setReview] = useState(() => Number(section?.match(/^review-(\d+)$/)?.[1]) || undefined);
-  const { resolved, resolving } = useBookmarkedIssues(feed, saved);
-  const [mine, setMine] = useState(section === "mine");
+  const bookmarks = useSubmittedIssues();
+  const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
+  const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
+  const [query, setQuery] = useState(issue ? `#${issue}` : "");
+  const [mine, setMine] = useState(section === "mine" || !!issue);
+  // Keep the receipt reachable even if the browser couldn't save its bookmark.
+  const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
+  const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
+  const saved = temporary ? [issue, ...bookmarks] : bookmarks;
+  const { resolved, resolving } = useBookmarkedIssues(feed, saved, temporary ? issue : undefined);
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
@@ -265,18 +272,17 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   );
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
-  const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const latest = feed.pulls[0];
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const hasQuery = searchTokens(query).length > 0;
-  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls });
+  const filteredLanes = filterLanes(lanes, { query, area, linkedPulls, receiptNumber });
   const closed = feed.issues.filter(item =>
     item.state === "closed"
     && (!area || item.area === area)
     && matchesSearch(item, query, linkedPulls),
   );
-  const filteredMissing = missing.filter(id => matchesMissingIssue(id, query));
+  const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownOpenCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownClosedCount = !mine && tab === "Roadmap" && !focus ? closed.length : 0;
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
@@ -451,7 +457,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             )}</button>
           ))}
         </MenuTabs>
-        {mine ? <span className="factory-latest">Saved on this browser</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
+        {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
         <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">

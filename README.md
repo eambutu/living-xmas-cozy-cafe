@@ -82,6 +82,12 @@ Community modules import everything from `@sdk` (never `@/core/*`) and pass a un
 
 ---
 
+## Room map
+
+The café menu’s **Map** shows every available room. By default it picks a free spot and illustrates the room with its `skyColor` and title. To choose a spot, add `map: { x: 0.25, y: 0.6, Preview }` to `defineRoom`. Coordinates range from 0 to 1, left to right and top to bottom. The map snaps to the nearest free space so rooms stay separate on small screens.
+
+`Preview` is optional: a no-props component in your room module returning static, non-interactive HTML or SVG (use `viewBox="0 0 160 110"` and fit the available width). The menu supplies the button, title, description and current-room marker. Don’t mount a 3D scene or include controls in the artwork.
+
 ## Ice surfaces
 
 Add `surfaces: [{ id: "rink", kind: "ice", area: { x: 0, z: 1, width: 6, depth: 4, rotationY: 0 } }]` to a room. The area is a room-local `Footprint` (or use `{ x, z, radius }`). It changes movement only for guests wearing skates whose center is inside it. Draw the ice in the room component and use separate colliders for boards. Keyboard and thumbstick input build speed gradually; releasing them lets the skater coast.
