@@ -71,6 +71,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const roomPlayer = guest.roomSlug === roomSlug ? players[guest.playerId] : undefined;
   const mutedByRoom = isCommunityMuted(guest);
   const optedIn = isOptedIn(guest);
+  const voiceMuted = voice.isPeerMuted(guest);
 
   return (
     <section
@@ -169,11 +170,11 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              className={`w-full ${voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}`}
-              aria-pressed={voice.isPeerMuted(guest.playerId)}
-              onClick={() => voice.toggleMutePeer(guest.playerId)}
+              className={`w-full ${voiceMuted ? "menu-action" : "menu-key"}`}
+              aria-pressed={voiceMuted}
+              onClick={() => voice.toggleMutePeer(guest)}
             >
-              {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
+              {voiceMuted ? "Unmute voice" : "Mute voice"}
             </button>
             <button
               type="button"

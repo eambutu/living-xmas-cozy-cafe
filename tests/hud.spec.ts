@@ -115,7 +115,7 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   await expect(page.getByTestId("guest-card")).toBeVisible();
   await menu.press("Space");
   await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
-  await expect(commands.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory", "/weather"]);
+  await expect(commands.locator("code")).toHaveText(["/", "/change <idea>", "/factory", "/weather"]);
   await expect(commands.getByText("Help shape the café")).toBeVisible();
   await expect(panel.getByText("WASD / arrows")).toBeHidden();
   await expect(panel.getByRole("navigation").getByRole("button")).toHaveText(["Map"]);

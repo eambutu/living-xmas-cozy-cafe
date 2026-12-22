@@ -8,10 +8,12 @@ import {
   type InteractableOverlayProps, type Model, type Station,
 } from "@sdk";
 import { feedSource } from "../world-feed/factory";
-import { dockStock, origin, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
-import { bench, boxColor, rack, robotArm, robotHead } from "./workshop";
+import { bays, dockStock, origin, padSize, sortMail, stops, transfers, type Stop, type Ticket } from "./mail";
+import { bench, boxColor, rack, robotArm, robotHead, scanner } from "./workshop";
+import { hologram } from "./hologram";
 
-function Plaque({ label, count }: { label: string; count: number }) {
+function Plaque({ index, count }: { index: number; count: number }) {
+  const { id, name } = stops[index];
   const face = usePainting(useCallback(() => paint(512, 144, c => {
     c.fillStyle = "#153938";
     c.fillRect(0, 0, 512, 144);
@@ -21,7 +23,11 @@ function Plaque({ label, count }: { label: string; count: number }) {
     c.fillStyle = "#fff0be";
     c.textAlign = "center";
     c.font = "bold 72px Georgia, serif";
-    c.fillText(label, 211, 96, 360);
+    c.fillText(name, 211, 88, 360);
+    for (let i = 0; i < 6; i++) {
+      c.fillStyle = id === "declined" ? "#b997ce" : i <= index ? "#ffcd74" : "#406262";
+      c.fillRect(83 + i * 44, 108, 36, 8);
+    }
     c.fillStyle = count ? "#ffdb89" : "#66887d";
     c.beginPath();
     c.arc(448, 72, 41, 0, 2 * Math.PI);
@@ -29,16 +35,16 @@ function Plaque({ label, count }: { label: string; count: number }) {
     c.fillStyle = "#132d32";
     c.font = "bold 56px sans-serif";
     c.fillText(String(count), 448, 92, 70);
-  }), [label, count]));
+  }), [name, id, index, count]));
   return (
     <mesh>
-      <planeGeometry args={[1.92, 0.54]} />
+      <planeGeometry args={[2.31, 0.54]} />
       <meshBasicMaterial map={face} />
     </mesh>
   );
 }
 
-function Parcel({ ticket }: { ticket: Ticket }) {
+function TicketPlate({ ticket }: { ticket: Ticket }) {
   const { item, kind } = ticket;
   const face = usePainting(useCallback(() => paint(384, 156, c => {
     c.fillStyle = "#fff0c9";
@@ -53,84 +59,132 @@ function Parcel({ ticket }: { ticket: Ticket }) {
     c.fillText(title.length > 18 ? title.slice(0, 17).join("") + "…" : item.title, 192, 128, 358);
   }), [item.title, item.number, kind]));
   return (
-    <group name={"parcel:" + ticket.key}>
+    <group position={[0, -0.29, 0.805]} rotation-x={-0.21}>
       <mesh>
-        <boxGeometry args={[1.62, 0.68, 0.62]} />
+        <boxGeometry args={[1.8, 0.49, 0.075]} />
         <meshLambertMaterial color={boxColor(ticket)} />
       </mesh>
-      <mesh position-y={0.318}>
-        <boxGeometry args={[1.67, 0.07, 0.65]} />
-        <meshLambertMaterial color="#f4ae52" />
-      </mesh>
-      <mesh position-y={0.357}>
-        <boxGeometry args={[0.16, 0.018, 0.65]} />
-        <meshLambertMaterial color="#fff0bc" />
-      </mesh>
-      <mesh position={[0, -0.025, 0.315]}>
-        <planeGeometry args={[1.46, 0.54]} />
+      <mesh position-z={0.04}>
+        <planeGeometry args={[1.61, 0.425]} />
         <meshBasicMaterial map={face} />
       </mesh>
     </group>
   );
 }
 
-function Dock({ index, ticket, offset, reduced }: {
-  index: number; ticket?: Ticket; offset: number; reduced: boolean;
+function Projection({ id }: { id: Stop }) {
+  const project = useCallback((m: Model) => hologram(m, id), [id]);
+  return (
+    <>
+      <Scenery build={project} shadows={false} />
+      {id !== "merged" && (
+        <mesh position-y={0.48}>
+          <boxGeometry args={[1.05, 0.62, 0.72]} />
+          <meshBasicMaterial color={id === "declined" ? "#ce96ff" : "#46efff"}
+            transparent depthWrite={false} opacity={0.15} />
+        </mesh>
+      )}
+    </>
+  );
+}
+
+function Dock({ index, ticket, from, reduced }: {
+  index: number; ticket?: Ticket; from?: Stop; reduced: boolean;
 }) {
   const { id } = stops[index];
+  const bay = bays[id];
+  const source = from ? bays[from] : bay;
   const head = useRef<Group>(null!);
   const arm = useRef<Group>(null!);
+  const scan = useRef<Group>(null!);
   const carrier = useRef<Group>(null!);
+  const incoming = useRef<Group>(null);
+  const projected = useRef<Group>(null);
   const start = useRef<number | null>(null);
   const buildHead = useCallback((m: Model) => robotHead(m, id), [id]);
   const buildArm = useCallback((m: Model) => robotArm(m, id), [id]);
-  useLayoutEffect(() => { start.current = null; }, [ticket?.key, offset]);
+  useLayoutEffect(() => { start.current = null; }, [ticket?.key, from]);
 
   useFrame(({ clock }) => {
     const now = clock.elapsedTime;
     start.current ??= now;
     const elapsed = now - start.current;
-    // Depart on the front rollers: the origin may already have a replacement.
-    const travel = offset && !reduced ? 2.8 : 0;
+    // Launch in front of the old pad (which may already have a new ticket),
+    // clear the gantries, then settle into the destination's orientation.
+    const travel = from && !reduced ? 2.8 : 0;
     const t = travel ? Math.min(1, elapsed / travel) : 1;
-    const slide = Math.min(1, t / 0.82);
-    const out = Math.min(1, (1 - t) / 0.18);
-    carrier.current.position.set(offset * (1 - slide), 1.49, 0.78 + out * 0.69);
+    const slide = Math.max(0, Math.min(1, (t - 0.2) / 0.6));
+    const remaining = 1 - slide * slide * (3 - 2 * slide);
+    const lift = Math.min(1, t * 5, (1 - t) * 5);
+    carrier.current.position.set(
+      (source.x - bay.x) * remaining,
+      3.42 * Math.sin(Math.PI * lift / 2),
+      (source.z - bay.z + 1.05) * remaining,
+    );
+    carrier.current.scale.setScalar(bay.scale + (source.scale - bay.scale) * remaining);
+    carrier.current.rotation.y = bay.yaw + (source.yaw - bay.yaw) * remaining;
 
-    // Keep the gripper clear until the numbered box is in its bay.
+    // Fold the outgoing plan into the projector, then print the next layer on landing.
+    if (incoming.current) {
+      incoming.current.visible = t < 0.8;
+      incoming.current.scale.y = Math.max(0.01, Math.min(1, (0.8 - t) * 5));
+    }
+    if (projected.current) {
+      projected.current.visible = t >= 0.8;
+      projected.current.scale.y = Math.max(0.01, 1 - lift);
+    }
+
     const working = ticket && !reduced && t === 1;
     const phase = working ? (elapsed - travel) * 2.2 + (travel ? 0 : index * 1.3) : 0;
     const stroke = (1 - Math.cos(phase)) * 0.5;
     const sweep = Math.sin(phase);
     const idle = reduced ? 0 : Math.sin(now * 1.3 + index);
-    head.current.rotation.set(0.12 + stroke * 0.15, 0.1 + idle * 0.09, idle * 0.055);
+    head.current.rotation.set(0.12 + stroke * 0.15, 0.28 + idle * 0.09, idle * 0.055);
+    scan.current.position.y = 1.22 + stroke * 1.22;
     arm.current.rotation.set(stroke * 0.3, 0, 0);
     switch (id) {
-      case "triage": arm.current.rotation.z = sweep * 0.18; break;
-      case "ready": arm.current.rotation.y = -stroke * 0.32; break;
-      case "building": arm.current.rotation.x = 0.3 * sweep ** 4; break;
-      case "review": arm.current.rotation.y = -stroke * 0.88; break;
-      case "merged": arm.current.rotation.y = -stroke * 0.5; break;
-      case "declined": arm.current.rotation.y = -stroke * 0.68; break;
+      case "triage": arm.current.rotation.z = sweep * 0.13; break;
+      case "ready": arm.current.rotation.y = -stroke * 0.26; break;
+      case "building": arm.current.rotation.x = 0.41 * sweep ** 4; break;
+      case "review": arm.current.rotation.y = -stroke * 0.48; break;
+      case "merged": arm.current.rotation.y = -stroke * 0.34; break;
+      case "declined": arm.current.rotation.y = -stroke * 0.39; break;
     }
   });
 
   return (
     <group name={"dock:" + id}>
-      <group ref={head} name={"robot:" + id} position={[-0.18, 2.48, -0.08]}>
-        <Scenery build={buildHead} shadows={false} />
-      </group>
-      <group ref={arm} name={"arm:" + id} position={[0.27, 1.91, -0.08]}>
-        <Scenery build={buildArm} shadows={false} />
+      <group rotation-y={bay.yaw} scale={bay.scale}>
+        <group ref={head} name={"robot:" + id} position={[-0.54, 2.36, -0.5]}>
+          <Scenery build={buildHead} shadows={false} />
+        </group>
+        <group ref={arm} name={"arm:" + id} position={[-0.12, 1.74, -0.5]}>
+          <Scenery build={buildArm} shadows={false} />
+        </group>
+        <group ref={scan} name={"scanner:" + id}>
+          <Scenery build={scanner} shadows={false} />
+        </group>
       </group>
       <group ref={carrier}>
-        {ticket && <Parcel ticket={ticket} />}
+        {ticket && (
+          <group name={"parcel:" + ticket.key} position={[0, 1.18, 0.42]}>
+            {from && (
+              <group ref={incoming} name={"incoming:" + from}>
+                <Projection id={from} />
+              </group>
+            )}
+            <group ref={projected} name={"projection:" + id}>
+              <Projection id={id} />
+            </group>
+            <TicketPlate ticket={ticket} />
+          </group>
+        )}
       </group>
     </group>
   );
 }
 
-// One conveyor clock for the seven Fiber stations and the DOM manifest.
+// One dispatch clock for the seven Fiber stations and the DOM manifest.
 let queue: ReturnType<typeof transfers> = [];
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -158,7 +212,7 @@ function useReducedMotion() {
 }
 
 function Counter({ index }: { index: number }) {
-  const { id, name } = stops[index];
+  const { id } = stops[index];
   const feed = useWorldFeed();
   const line = useMemo(() => sortMail(feed), [feed]);
   const build = useCallback((m: Model) => bench(m, id), [id]);
@@ -180,13 +234,14 @@ function Counter({ index }: { index: number }) {
   }, [mail, ticket, outbound]);
   return (
     <>
-      <Scenery build={build} shadows={false} />
-      {(mail.length > 1 || outbound.length > 0) && <Scenery build={storage} shadows={false} />}
-      <group position={[0, 3.56, -0.275]}>
-        <Plaque label={name} count={mail.length + outbound.length} />
+      <group rotation-y={bays[id].yaw} scale={bays[id].scale}>
+        <Scenery build={build} shadows={false} />
+        {(mail.length > 1 || outbound.length > 0) && <Scenery build={storage} shadows={false} />}
+        <group position={[0, 3.34, -0.325]}>
+          <Plaque index={index} count={mail.length + outbound.length} />
+        </group>
       </group>
-      <Dock index={index} ticket={ticket} reduced={reduced}
-        offset={arrival ? stationX(arrival.from) - stationX(index) : 0} />
+      <Dock index={index} ticket={ticket} reduced={reduced} from={arrival && stops[arrival.from].id} />
     </>
   );
 }
@@ -225,7 +280,7 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
   const mail = stock[stops.indexOf(selected)];
   return (
     <MenuSheet title="Tavern Factory" eyebrow={feedSource(feed)} onClose={onClose}>
-      <label className="menu-caption" htmlFor="mail-stop">Loading dock</label>
+      <label className="menu-caption" htmlFor="mail-stop">Construction zone</label>
       <select id="mail-stop" className="mt-1 mb-2 min-h-11 w-full rounded border border-[#a17b53] bg-[#fff8e7] px-2 font-bold"
         value={selected.id} onChange={event => setSelected(stops.find(stop => stop.id === event.target.value)!)}>
         {stops.map((stop, index) => <option key={stop.id} value={stop.id}>{stop.name} · {stock[index].length}</option>)}
@@ -249,25 +304,35 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
   );
 }
 
-const stations: Station[] = stops.map(({ id, name }, index) => ({
-  id, section: id, label: "Inspect " + name,
-  position: [stationX(index), 0, 0],
-  approach: [stationX(index), 0, 2.4],
-  interactionRadius: 2.85,
-  cue: { anchor: [0, 4.16, -0.5], radii: [1.04, 1.4] },
-  Component: () => <Counter index={index} />,
-}));
+const stations: Station[] = stops.map(({ id, name }, index) => {
+  const { x, z, yaw, scale } = bays[id];
+  return {
+    id, section: id, label: "Inspect " + name,
+    position: [x, 0, z],
+    approach: [x + 2.4 * scale * Math.sin(yaw), 0, z + 2.4 * scale * Math.cos(yaw)],
+    interactionRadius: 2.85 * scale,
+    cue: { anchor: [0, 4.08 * scale, -0.5], radii: [1.55 * scale, 1.55 * scale] },
+    Component: () => <Counter index={index} />,
+  };
+});
 
 export default defineInteractable({
   slug: "factory-floor",
   roomSlug: "basement",
   title: "Tavern Factory",
   promptLabel: "Browse factory",
-  hint: "Tap a robot or box to inspect its loading dock.",
+  hint: "Tap a robot or hologram to inspect its construction zone.",
   position: origin,
-  // Keep the parent prompt inside the bench so only stations offer interactions.
+  // Keep the parent prompt inside the assembly press.
   interactionRadius: 1,
-  colliders: [{ x: 0, z: -0.7, width: span, depth: 4.44 }],
+  colliders: [
+    // Fill the unreachable pockets between the angled gantries and the back wall
+    // so a guest here when the Factory is re-enabled returns to spawn.
+    { x: 0.7, z: -1.27, width: 13.6, depth: 0.82 },
+    ...Object.values(bays).map(({ x, z, yaw, scale }) => ({
+      x, z, width: padSize * scale, depth: padSize * scale, rotationY: yaw,
+    })),
+  ],
   Component: Dispatch,
   stations,
   Overlay: Manifest,

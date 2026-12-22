@@ -221,6 +221,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                   const isFollowing = followingGuest?.id === guest.id;
                   const guestKey = resolveBlockKey(guest) ?? guest.id;
                   const mutedByRoom = !self && isCommunityMuted(guest);
+                  const voiceMuted = !self && voice.isPeerMuted(guest);
                   return (
                     <li key={guest.id} className="menu-row flex-wrap">
                       <div className="grid shrink-0 place-items-center rounded-full border-2 bg-[#fff4d9]" style={{ borderColor: guest.color }}>
@@ -261,11 +262,11 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                           }}>Locate</button>
                           <button
                             type="button"
-                            className={voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}
-                            aria-pressed={voice.isPeerMuted(guest.playerId)}
-                            onClick={() => voice.toggleMutePeer(guest.playerId)}
+                            className={voiceMuted ? "menu-action" : "menu-key"}
+                            aria-pressed={voiceMuted}
+                            onClick={() => voice.toggleMutePeer(guest)}
                           >
-                            {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
+                            {voiceMuted ? "Unmute voice" : "Mute voice"}
                           </button>
                           {guest.roomSlug === roomSlug && (
                             <SnowballButton target={players[guest.playerId]} close={close} />

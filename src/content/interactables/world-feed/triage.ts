@@ -1,5 +1,5 @@
 import type { Change, RoadmapItem } from "@sdk";
-import { factory, type Feed } from "./factory";
+import type { Feed } from "./factory";
 
 function holdReason(issue: RoadmapItem) {
   if (issue.state !== "open") return;
@@ -41,13 +41,25 @@ function assertsRelease(sentence: string) {
   });
 }
 
+const automatedSubject = /^(?:ci|automation|github actions|bot|checks?|pipeline|suite|workflow|system|(?:(?:ci|build|test|integration|smoke) )+(?:checks?|pipeline|suite|workflow|run|job|bot)|(?:ci|build|test)s?)(?: (?:passes?|passing|finishes?|finishing|completes?|completing|runs?|running|succeeds?|succeeding|is green|turns? green))?$/i;
+
+function automatedHold(sentence: string, note: string) {
+  const reason = sentence.match(/^(?:on hold|holding|held)\s+(?:for|until|pending|on)\s+(?:the\s+)?(.+)$/i)?.[1]?.trim();
+  if (!reason) return false;
+  if (/\b(?:owner|human|maintainer|product|design|approval|approves?|decision|review|sign-off|input|clarification)\b/i.test(note)) {
+    return false;
+  }
+  return automatedSubject.test(reason);
+}
+
 // Labels take precedence; infer only a limited set of leading public statuses.
 function publicHoldLead(note: string) {
   const sentences = note.split(/[.;!?]/);
-  const [lead] = sentences[0].replace(statusPrefix, "").split(/,|\b(?:but|and|while)\b/i, 1);
+  const firstSentence = sentences[0].replace(statusPrefix, "").trim();
+  const [lead] = firstSentence.split(/,|\b(?:but|and|while)\b/i, 1);
   const trimmed = lead.trim();
   const explicitHold = /^(?:on hold\b|(?:holding|held)(?:$|:| (?:for|until|pending|on|back)\b))/i;
-  return (explicitHold.test(trimmed) || decisionWait(trimmed)) && !sentences.some(assertsRelease)
+  return ((explicitHold.test(trimmed) && !automatedHold(firstSentence, note)) || decisionWait(trimmed)) && !sentences.some(assertsRelease)
     ? trimmed
     : undefined;
 }
@@ -78,46 +90,58 @@ export function triageSummary(feed: Feed) {
 
 function pullReasons(pr: Change) {
   const reasons: string[] = [];
-  if (pr.conflicts) reasons.push(`Resolve conflicts on PR #${pr.number}`);
-  if (pr.checks === "failed") reasons.push(`Fix checks on PR #${pr.number}`);
+  const labels = pr.labels.map(label => label.toLowerCase());
+  if (labels.includes("status:blocked")) reasons.push(`PR #${pr.number} marked blocked`);
+  if (labels.some(label => ["hold", "status:hold", "status:on-hold", "do-not-merge"].includes(label)) || (!pr.draft && labels.includes("wip"))) {
+    reasons.push(`PR #${pr.number} on hold`);
+  }
+  if (labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
+    reasons.push(`PR #${pr.number} needs input`);
+  }
+  if (pr.regressionAlert) reasons.push(`Review regression alert on PR #${pr.number}`);
   return reasons;
 }
 
 export function attentionItems(feed: Feed) {
-  const { dependencies, linkedPulls } = factory(feed);
   const declined = new Set(feed.issues.filter(issue => issue.status === "Declined").map(issue => issue.number));
-  const represented = new Set<number>();
+  const openIssues = new Map<number, RoadmapItem>();
+  const issueReasons = new Map<number, string[]>();
   const items: { issue: Change | RoadmapItem; reasons: string[] }[] = [];
   for (const issue of feed.sampleIssues ? [] : feed.issues) {
     if (issue.state !== "open") continue;
-    const pulls = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
+    openIssues.set(issue.number, issue);
     const reasons: string[] = [];
     for (const id of issue.dependsOn) {
       if (declined.has(id)) reasons.push(`Dependency #${id} was declined`);
-      else if (dependencies.get(id) === "waiting") reasons.push(`Waiting for #${id}`);
-      else if (!dependencies.has(id)) reasons.push(`Verify #${id} (outside this feed)`);
     }
     const hold = holdReason(issue);
     if (hold) {
       reasons.push(hold);
       if (hold !== "Needs input" && issue.attentionQuestion?.snippet.includes("?")) reasons.push("Needs input");
+    } else if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) {
+      reasons.push("Review public question");
+    }
+    issueReasons.set(issue.number, reasons);
+  }
+  const standalonePulls: { issue: Change; reasons: string[] }[] = [];
+  const openPulls = (feed.samplePulls ? [] : feed.pulls).filter(pr => pr.state === "open");
+  const baseIssueReasons = new Map(Array.from(issueReasons, ([id, reasons]) => [id, reasons.length > 0]));
+  for (const pr of openPulls) {
+    const reasons = pullReasons(pr);
+    if (!reasons.length) continue;
+    const targets = (pr.linkedIssues ?? []).filter(id => openIssues.has(id));
+    if (targets.length) {
+      const heldTargets = targets.filter(id => baseIssueReasons.get(id));
+      const target = Math.min(...(heldTargets.length ? heldTargets : targets));
+      issueReasons.get(target)!.push(...reasons);
     } else {
-      if (pendingTriage(issue)) reasons.push("Awaiting triage");
-      if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) reasons.push("Review public question");
+      standalonePulls.push({ issue: pr, reasons });
     }
-    for (const pr of pulls) {
-      represented.add(pr.number);
-      reasons.push(...pullReasons(pr));
-    }
-    if (!reasons.length && issue.status === "Queued" && !pulls.length) {
-      reasons.push(feed.samplePulls ? "Queued · PR data unavailable" : "Queued for a builder · no open PR in this feed");
-    }
+  }
+  for (const issue of openIssues.values()) {
+    const reasons = issueReasons.get(issue.number)!;
     if (reasons.length) items.push({ issue, reasons });
   }
-  for (const pr of feed.samplePulls ? [] : feed.pulls) {
-    if (pr.state !== "open" || represented.has(pr.number)) continue;
-    const reasons = pullReasons(pr);
-    if (reasons.length) items.push({ issue: pr, reasons });
-  }
+  items.push(...standalonePulls);
   return items;
 }

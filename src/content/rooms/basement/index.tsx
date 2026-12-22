@@ -1,5 +1,6 @@
 "use client";
 
+import { MapEmblem } from "../tavern/MapEmblem";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -169,8 +170,23 @@ function Basement() {
   );
 }
 
+function CloudConsole() {
+  return (
+    <MapEmblem title="Cloud console">
+      <path d="M69 73h22l5 17H64Z" fill="#628393" />
+      <rect x="50" y="88" width="60" height="8" rx="4" fill="#efbd71" />
+      <rect x="28" y="12" width="104" height="66" rx="10" fill="#789eb1" />
+      <rect x="36" y="20" width="88" height="48" rx="5" fill="#203859" stroke="#172538" />
+      <path d="M62 59a11 11 0 0 1-1-22 17 17 0 0 1 32 1 11 11 0 1 1 4 21Z" fill="#c2f5fa" stroke="none" />
+      <path d="m69 42 6 6-6 6m13-1h8" stroke="#245076" fill="none" />
+      <path d="M109 73h9" stroke="#ffcc58" />
+    </MapEmblem>
+  );
+}
+
 export default defineRoom({
   slug: "basement",
+  map: { Preview: CloudConsole },
   title: "Devin Cloud Basement",
   hint: "Visit the factory on the right to see what’s being built.",
   description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and follow work from the World Feed through the factory.",

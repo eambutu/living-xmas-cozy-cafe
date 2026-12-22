@@ -22,6 +22,7 @@ import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatBubble } from "./features/chat/ChatReactions";
 import { useChat } from "./features/chat/ChatProvider";
+import { resolveBlockKey } from "./features/moderation/blockList";
 import { MicIcon } from "./features/voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
@@ -77,6 +78,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const height = useRef(0);
   const { snowballs, snowballTarget } = useActivities();
   const { reactToChat } = useChat();
+  const blockKey = !isSelf && bubble && resolveBlockKey(player);
   const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
   const walkEpoch = useRef(player.walkEpoch);
@@ -89,7 +91,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   }));
   const {
     subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
-    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs,
+    activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
   const { hideWisps, presentRef } = usePresence();
@@ -384,7 +386,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
               </div>
             ) : (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center">
-                {bubble && <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat} />}
+                {bubble && (
+                  <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat}
+                    onBlock={blockKey ? () => blockGuest(blockKey, player.name) : undefined} />
+                )}
                 <button
                   type="button"
                   data-guest-nametag={guestId}
@@ -396,7 +401,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                 >
                   <span className="max-w-[28vw] truncate">{player.name}</span>
                   {player.voiceEnabled && (
-                    <VoiceBadge muted={voice.isPeerMuted(player.id)} speaking={player.voiceSpeaking} />
+                    <VoiceBadge muted={voice.isPeerMuted(player)} speaking={player.voiceSpeaking} />
                   )}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
                   {statusBadge}

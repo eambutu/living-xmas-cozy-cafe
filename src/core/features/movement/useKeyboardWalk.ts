@@ -8,15 +8,19 @@ import { MAX_STEP, type Floor } from "../../floor";
 import { advanceStride } from "../../stride";
 import type { AutoWalk, MovementContextValue } from "./MovementProvider";
 
+export const ARROW_KEYS = new Set([
+  "arrowup",
+  "arrowdown",
+  "arrowleft",
+  "arrowright",
+]);
+
 export const DIRECTION_KEYS = new Set([
   "w",
   "a",
   "s",
   "d",
-  "arrowup",
-  "arrowdown",
-  "arrowleft",
-  "arrowright",
+  ...ARROW_KEYS,
 ]);
 
 export interface WalkDirection {
@@ -53,6 +57,7 @@ interface UseKeyboardWalkOptions {
   paused: boolean;
   pauseGuestTravel: boolean;
   seated: boolean;
+  firstPerson?: boolean;
   localPlayer: RefObject<PlayerState>;
   walkInput: MovementContextValue["walkInput"];
   autoWalk: RefObject<AutoWalk | null>;
@@ -66,6 +71,7 @@ export function useKeyboardWalk({
   paused,
   pauseGuestTravel,
   seated,
+  firstPerson = false,
   localPlayer,
   walkInput,
   autoWalk,
@@ -82,8 +88,19 @@ export function useKeyboardWalk({
   const legScratch = useMemo<WalkDirection>(() => ({ x: 0, z: 0 }), []);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const firstPersonRef = useRef(firstPerson);
+  firstPersonRef.current = firstPerson;
   const cancelFollowRef = useRef(onCancelFollow);
   cancelFollowRef.current = onCancelFollow;
+
+  useEffect(() => {
+    if (!firstPerson) return;
+    let cleared = false;
+    for (const key of ARROW_KEYS) {
+      if (keys.delete(key)) cleared = true;
+    }
+    if (cleared) pendingStride.current = 0;
+  }, [firstPerson, keys]);
 
   useEffect(() => {
     if (!paused && !seated) return;
@@ -130,6 +147,7 @@ export function useKeyboardWalk({
       }
       const key = e.key.toLowerCase();
       if (!DIRECTION_KEYS.has(key)) return;
+      if (firstPersonRef.current && ARROW_KEYS.has(key)) return;
       e.preventDefault();
       cancelTransition(true);
       autoWalk.current = null;

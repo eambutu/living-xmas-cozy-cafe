@@ -37,8 +37,9 @@ export function mapSlots(rooms: RoomDefinition[]) {
   const height = 2 * edge + 4;
   const slots = points.map(([x, y]) => ({ x: x + 6, y: y + height / 2, room: undefined as RoomDefinition | undefined }));
   for (const room of rooms) {
-    if (room === hub || !room.map || !Number.isFinite(room.map.x) || !Number.isFinite(room.map.y)) continue;
+    if (room === hub || room.map?.x === undefined) continue;
     const { x, y } = room.map;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const distance = (p: typeof slots[number]) => Math.hypot(p.x - (2 + x * 8), p.y - (2 + y * edge * 2));
     slots.filter(p => !p.room).sort((a, b) => distance(a) - distance(b))[0].room = room;
   }

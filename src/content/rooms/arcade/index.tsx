@@ -1,5 +1,6 @@
 "use client";
 
+import { MapEmblem } from "../tavern/MapEmblem";
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -628,8 +629,25 @@ function BackroomArcadeRoom() {
   );
 }
 
+function Joystick() {
+  return (
+    <MapEmblem title="Arcade joystick">
+      <rect x="28" y="67" width="104" height="27" rx="7" fill="#286664" />
+      <path d="M28 70 40 50h80l12 20Z" fill="#ffcb72" />
+      <path d="M50 82h26" stroke="#93ddca" />
+      <circle cx="114" cy="82" r="4" fill="#ffce67" stroke="none" />
+      <rect x="90" y="47" width="22" height="13" rx="5" fill="#e24739" />
+      <ellipse cx="65" cy="60" rx="16" ry="6" fill="#472d35" />
+      <path d="m60 59-9-28 10-3 10 30Z" />
+      <circle cx="53" cy="25" r="20" fill="#d53637" />
+      <path d="M42 23q2-8 10-9" fill="none" stroke="#ffbc96" strokeWidth="6" />
+    </MapEmblem>
+  );
+}
+
 export default defineRoom({
   slug: "arcade",
+  map: { Preview: Joystick },
   title: "Backroom Arcade",
   description:
     "A lantern-lit Japanese winter backroom arcade lounge with wooden retro cabinets, a prize claw machine, fairy lights, and cozy seating.",
