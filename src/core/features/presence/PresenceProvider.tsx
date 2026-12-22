@@ -499,6 +499,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
         ) {
           patch.activity = msg.player.activity;
         }
+        if (msg.type === "player_updated" && patch.snowball === "held") soundsRef.current?.play("brass");
         if (Object.keys(patch).length > 0) patchLocal(patch);
       } else {
         if (welcomed && msg.type === "player_joined" && !presentRef.current.has(msg.player.id)) {

@@ -5,7 +5,7 @@ import { observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-async function snowyRoom(page: Page, room: string) {
+async function snowyRoom(page: Page, room: string, { rejectFirstPickup = false } = {}) {
   const sent: ClientMessage[] = [];
   const jun: PlayerState = {
     id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d",
@@ -23,7 +23,10 @@ async function snowyRoom(page: Page, room: string) {
         const lee: PlayerState = { ...jun, id: "lee", name: "Lee", position: [2, 0, 2] };
         send({ type: "welcome", selfId: "me", players: { jun, lee }, recentChat: [], roomState: {} });
       }
-      if (msg.type === "pickup_snowball") send({ type: "player_updated", player: { ...me, snowball: "held" } });
+      if (msg.type === "pickup_snowball") {
+        if (rejectFirstPickup) rejectFirstPickup = false;
+        else send({ type: "player_updated", player: { ...me, snowball: "held" } });
+      }
       if (msg.type === "aim_snowball") send({ type: "player_updated", player: { ...me, snowball: "aiming" } });
       if (msg.type === "drop_snowball" || msg.type === "throw_snowball") send({ type: "player_updated", player: me });
     });
@@ -78,6 +81,25 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and keep the 
   await expect(play).not.toBeChecked();
   await expect(toss).toHaveCount(0);
   await expect(pile).toHaveCount(0);
+});
+
+test("the pickup chime waits for a confirmed snowball", async ({ page }) => {
+  await page.addInitScript(() => {
+    const notes: number[] = [];
+    Object.assign(window, { notes });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (at) {
+      notes.push(this.frequency.value);
+      start.call(this, at);
+    };
+  });
+  const notes = () => page.evaluate(() => (window as Window & { notes: number[] }).notes);
+  const { sent } = await snowyRoom(page, "town-square", { rejectFirstPickup: true });
+  await page.getByRole("button", { name: "Pick up snowball" }).tap();
+  await expect.poll(() => sent).toContainEqual({ type: "pickup_snowball" });
+  expect(await notes()).not.toContain(920);
+  await page.keyboard.press("e");
+  await expect.poll(notes).toContain(920);
 });
 
 test("tapping a distant pile stands up from the square bench and walks into pickup range", async ({ page }) => {

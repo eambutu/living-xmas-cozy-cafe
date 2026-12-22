@@ -32,7 +32,7 @@ function Pile() {
 
 export function SnowballPiles() {
   const { roomSlug, connected, send } = useRoomTransport();
-  const { selfPlayer, stand, walkToFloor, playSfx } = useWorldContext();
+  const { selfPlayer, stand, walkToFloor } = useWorldContext();
   return snowballPiles(roomSlug).map((position, i) => {
     const id = "snowball-pile-" + i;
     if (!connected || selfPlayer.snowballsOff || selfPlayer.snowball || selfPlayer.away) {
@@ -53,8 +53,7 @@ export function SnowballPiles() {
             if (selfPlayer.seatId) stand();
             return walkToFloor([x, 0, z + 1.15]);
           }
-          if (!send({ type: "pickup_snowball" })) return false;
-          playSfx("brass");
+          return send({ type: "pickup_snowball" });
         }}
       >
         <Pile />
