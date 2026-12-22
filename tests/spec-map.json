@@ -321,6 +321,19 @@
         "factory-health.spec.ts"
       ]
     },
+    "admin-intake": {
+      "paths": [
+        "src/app/admin/intake/**",
+        "src/app/api/admin/intake/**",
+        "src/app/api/github/intake/audit.ts",
+        "src/app/api/github/intake/evalFixture.ts",
+        "supabase/migrations/**"
+      ],
+      "specs": [
+        "admin-intake.spec.ts",
+        "intake.spec.ts"
+      ]
+    },
     "world-feed": {
       "paths": [
         "src/content/interactables/world-feed/**"

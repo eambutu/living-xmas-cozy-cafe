@@ -12,16 +12,21 @@ const windowMs = 10 * 60_000;
 export const MAX_PER_IP_WINDOW = 9;
 export const MAX_PER_HOUR = 45;
 
+export function extractClientIp(headers: Headers): string {
+  // The hosting proxy must overwrite these headers. Prefer the single real IP.
+  const raw = (headers.get("x-real-ip") || headers.get("x-forwarded-for")?.split(",")[0] || "").trim();
+  const family = isIP(raw);
+  if (family === 4) return raw;
+  if (family === 6 && !raw.includes("%")) return new URL("http://[" + raw + "]").hostname;
+  return "unknown";
+}
+
 export function retryAfter(headers: Headers, action: "idea" | "upload" | "comment" = "idea") {
   // An attachment or comment must not cost the guest an idea submission.
   const entries = action === "idea" ? ideas : action === "upload" ? uploads : comments;
   const now = Date.now();
   while (entries.length && entries[0].time <= now - hour) entries.shift();
-  // The hosting proxy must overwrite these headers. Prefer the single real IP.
-  const raw = (headers.get("x-real-ip") || headers.get("x-forwarded-for")?.split(",")[0] || "").trim();
-  const family = isIP(raw);
-  let ip = family === 4 ? raw : "unknown";
-  if (family === 6 && !raw.includes("%")) ip = new URL("http://[" + raw + "]").hostname;
+  const ip = extractClientIp(headers);
   const recent = entries.filter(entry => entry.ip === ip && entry.time > now - windowMs);
   const retryAt = Math.max(
     entries.length >= MAX_PER_HOUR ? entries[0].time + hour : 0,
@@ -200,10 +205,15 @@ export async function readBounded(request: Request, limit: number) {
 
 export type ReadIdeaResult =
   | { ok: true; idea: Idea; verdict: "allow" | "review"; reason: string; signals: string[] }
-  | { ok: false; field: "prompt" | "requester"; verdict: "block"; reason: string; signals: string[] };
+  | { ok: false; field: "prompt" | "requester"; verdict: "block"; reason: string; signals: string[]; rawSnippet?: string };
 
-function blockIdea(field: "prompt" | "requester", reason: string, signals: string[] = [reason]): ReadIdeaResult {
-  return { ok: false, field, verdict: "block", reason, signals };
+function blockIdea(
+  field: "prompt" | "requester",
+  reason: string,
+  signals: string[] = [reason],
+  rawSnippet?: string,
+): ReadIdeaResult {
+  return { ok: false, field, verdict: "block", reason, signals, rawSnippet };
 }
 
 export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> {
@@ -212,26 +222,31 @@ export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> 
   if (!bytes) return blockIdea("prompt", "oversized");
   try {
     const body = JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes));
+    const rawPrompt = typeof body?.prompt === "string" ? body.prompt.slice(0, 1000) : undefined;
     const promptScreen = screenVisitorText(body?.prompt, 12, MAX_IDEA_LENGTH);
-    if (!promptScreen.ok) return blockIdea("prompt", promptScreen.reason, promptScreen.signals);
+    if (!promptScreen.ok) return blockIdea("prompt", promptScreen.reason, promptScreen.signals, rawPrompt);
     const category = body?.category;
-    if (category !== undefined && !ideaCategories.includes(category)) return blockIdea("prompt", "invalid-category");
+    if (category !== undefined && !ideaCategories.includes(category)) {
+      return blockIdea("prompt", "invalid-category", ["invalid-category"], promptScreen.text);
+    }
     const screenshotUrl = body.screenshotUrl;
-    if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) return blockIdea("prompt", "invalid-screenshot");
+    if (screenshotUrl !== undefined && !validScreenshot(screenshotUrl)) {
+      return blockIdea("prompt", "invalid-screenshot", ["invalid-screenshot"], promptScreen.text);
+    }
     const authorName = body?.authorName === undefined ? "Guest" : plain(body.authorName, 1, 24);
     const roomSlug = body?.roomSlug;
     if (roomSlug !== undefined && (typeof roomSlug !== "string" || !publicRoom.test(roomSlug) || !plain(roomSlug, 2, 48))) {
-      return blockIdea("requester", "invalid-room");
+      return blockIdea("requester", "invalid-room", ["invalid-room"], promptScreen.text);
     }
     const handle = body?.handle;
     if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) {
-      return blockIdea("requester", "invalid-handle");
+      return blockIdea("requester", "invalid-handle", ["invalid-handle"], promptScreen.text);
     }
     const anonymous = body?.anonymous;
     if (anonymous !== undefined && typeof anonymous !== "boolean") {
-      return blockIdea("requester", "invalid-anonymous");
+      return blockIdea("requester", "invalid-anonymous", ["invalid-anonymous"], promptScreen.text);
     }
-    if (!authorName) return blockIdea("requester", "invalid-author");
+    if (!authorName) return blockIdea("requester", "invalid-author", ["invalid-author"], promptScreen.text);
     return {
       ok: true,
       idea: { prompt: promptScreen.text, authorName, roomSlug, handle, anonymous, category, screenshotUrl },
@@ -240,7 +255,8 @@ export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> 
       signals: promptScreen.signals,
     };
   } catch {
-    return blockIdea("prompt", "invalid-json");
+    const preview = new TextDecoder("utf8", { fatal: false }).decode(bytes.subarray(0, 500));
+    return blockIdea("prompt", "invalid-json", ["invalid-json"], preview);
   }
 }
 

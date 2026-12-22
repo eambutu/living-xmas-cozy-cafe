@@ -8,6 +8,7 @@ import {
 } from "@/app/api/auth/github/session";
 import { feedCache } from "../feed/cache";
 import { invalidateInstallationToken, resolveIntakeAuth, resolvePulseSecret } from "./auth";
+import { scheduleIntakeAuditEvent } from "./audit";
 import { readIdeaResult, retryAfter } from "./guard";
 import { signPulse } from "./pulse";
 
@@ -78,6 +79,14 @@ export async function POST(request: Request) {
   }
   const parsed = await readIdeaResult(request);
   if (!parsed.ok) {
+    scheduleIntakeAuditEvent({
+      source: "intake_api",
+      verdict: "block",
+      reasonCode: parsed.reason,
+      signals: parsed.signals,
+      snippet: parsed.rawSnippet ?? "",
+      headers: request.headers,
+    });
     return error(
       400,
       parsed.field === "requester"
@@ -89,9 +98,19 @@ export async function POST(request: Request) {
   const issueLabels =
     parsed.verdict === "review" ? ["intake", "status:triage", "review:needed"] : ["intake"];
   const wait = retryAfter(request.headers);
-  if (wait) return error(429, "The idea tube is full. Try again in " + Math.ceil(wait / 60) + " min.", {
-    "Retry-After": String(wait),
-  });
+  if (wait) {
+    scheduleIntakeAuditEvent({
+      source: "intake_api",
+      verdict: "block",
+      reasonCode: "rate-limited",
+      signals: ["rate-limited"],
+      snippet: idea.prompt,
+      headers: request.headers,
+    });
+    return error(429, "The idea tube is full. Try again in " + Math.ceil(wait / 60) + " min.", {
+      "Retry-After": String(wait),
+    });
+  }
 
   const { prompt, authorName: author = "Guest", category = "general" } = idea;
   const characters = Array.from(prompt);
@@ -116,8 +135,26 @@ export async function POST(request: Request) {
 
   const cookiesToSet: string[] = [];
   let sessionCleared = false;
+  let auditGithubUser: string | null = null;
+  let auditRecorded = false;
+
+  function recordOutcomeAudit(issueNumber: number | null = null) {
+    if (auditRecorded) return;
+    auditRecorded = true;
+    scheduleIntakeAuditEvent({
+      source: "intake_api",
+      verdict: parsed.verdict,
+      reasonCode: parsed.reason,
+      signals: parsed.signals,
+      snippet: idea.prompt,
+      headers: request.headers,
+      githubUser: auditGithubUser,
+      issueNumber,
+    });
+  }
 
   function prefill() {
+    recordOutcomeAudit(null);
     const params = new URLSearchParams({ labels: issueLabels.join(","), title, body });
     const base = repoUrl + "/issues/new?";
     // A 1,500-character CJK prompt can exceed 13 KiB after URL encoding.
@@ -145,6 +182,7 @@ export async function POST(request: Request) {
     cookiesToSet.push(clearSessionCookie(request));
     sessionCleared = true;
   } else if (resolvedUser.status === "valid") {
+    auditGithubUser = resolvedUser.session.user.login;
     if (resolvedUser.refreshedCookie) cookiesToSet.push(resolvedUser.refreshedCookie);
     const userRemaining = Math.min(7000, deadline - Date.now());
     if (userRemaining > 0) {
@@ -179,6 +217,7 @@ export async function POST(request: Request) {
               feedCache.prompters = undefined;
             }
             const pulseSecret = resolvePulseSecret();
+            recordOutcomeAudit(issue.number);
             return withCookies(
               Response.json({
                 mode: "created",
@@ -202,6 +241,7 @@ export async function POST(request: Request) {
           }
           // Fall through cleanly to the anonymous bot installation token / prefill path.
         } else {
+          recordOutcomeAudit(null);
           return withCookies(
             error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
             cookiesToSet,
@@ -210,6 +250,7 @@ export async function POST(request: Request) {
         }
       } catch {
         // A timed-out POST may have succeeded. Never automatically retry a write.
+        recordOutcomeAudit(null);
         return withCookies(
           error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
           cookiesToSet,
@@ -259,6 +300,7 @@ export async function POST(request: Request) {
           feedCache.until = 0;
           feedCache.prompters = undefined;
         }
+        recordOutcomeAudit(issue.number);
         return withCookies(
           Response.json({
             mode: "created",
@@ -277,6 +319,7 @@ export async function POST(request: Request) {
   } catch {
     // A timed-out POST may have succeeded. Never automatically retry a write.
   }
+  recordOutcomeAudit(null);
   return withCookies(
     error(502, "We couldn’t confirm your idea. Check GitHub Issues before trying again."),
     cookiesToSet,
