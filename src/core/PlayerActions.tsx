@@ -1,11 +1,11 @@
 "use client";
 
 import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
-import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { snowman } from "../../party/snowman";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { activities, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
+import { propActionKeys } from "./interactions";
 import { useRoomTransport } from "./transport/RoomTransportContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useInteractions } from "./features/interactions/InteractionsProvider";
@@ -285,15 +285,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   } = useInteractions();
   const { stand, autoWalk } = useMovement();
   const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
-  const { disabledSlugs, emitNamespaceEvent, roomSlug } = useRoomTransport();
-  const canSmooch = roomSlug === "town-square" && primary?.kind === "prop" && primary.id === snowman.id;
-  const lastSmooch = useRef(-Infinity);
-  const smooch = useCallback(() => {
-    const now = performance.now();
-    if (!canSmooch || now - lastSmooch.current < snowman.cooldownMs) return;
-    lastSmooch.current = now;
-    emitNamespaceEvent("town-square", "smooch", null);
-  }, [canSmooch, emitNamespaceEvent]);
+  const { disabledSlugs, emitNamespaceEvent } = useRoomTransport();
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
@@ -339,17 +331,23 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         focusChat(key === "/");
         return;
       }
-      if ((key === "e" && primary) || key === "q") {
+      const shortcut = key.toUpperCase();
+      const propKey = primary?.kind === "prop" && propActionKeys.some((value) => value === shortcut);
+      if ((key === "e" && primary) || key === "q" || propKey) {
         // Projected prompts can leave a narrow viewport while still active.
-        const action = document.querySelector<HTMLButtonElement>(`button[data-target][aria-keyshortcuts="${key.toUpperCase()}"]`);
+        const action = document.querySelector<HTMLButtonElement>(
+          `button:is([data-target], [data-target] button)[aria-keyshortcuts="${shortcut}"]`,
+        );
         if (!action || !action.getClientRects().length ||
           getComputedStyle(action).visibility !== "visible") return;
-        const isPrimary = action.dataset.target === primary?.id;
-        if (isPrimary !== (key === "e")) return;
+        const target = action.closest<HTMLElement>("[data-target]");
+        if (!target) return;
+        const isPrimary = target.dataset.target === primary?.id;
+        if (key === "q" ? isPrimary : !isPrimary) return;
+        if (target !== action && (e.defaultPrevented || e.isComposing || hudMenuOpen())) return;
+        // Like single prompts, the primary action keeps E during the walking fade.
+        if (propKey && target.ariaHidden === "true") return;
         action.click();
-      } else if (key === "k" && canSmooch) {
-        if (e.defaultPrevented || e.isComposing || hudMenuOpen()) return;
-        smooch();
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
       } else if (key === " " && seatId) {
@@ -365,22 +363,17 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, [
-    activeInteractableSlug, activePortalPrompt, canCollect, canSmooch, smooch, focusChat, collectOrder, item, nearestInteractable,
+    activeInteractableSlug, activePortalPrompt, canCollect, focusChat, collectOrder, item, nearestInteractable,
     primary, seatId, canUseActivity, blocked, quickActivity, setActivity, autoWalk, setActiveInteractableSlug, setActivePortalPrompt, taste, stand,
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup && !ticket && !canSmooch) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
       className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 grid-cols-1 min-[25rem]:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
-      {canSmooch && (
-        <button type="button" className={actionStyle} onClick={smooch} aria-keyshortcuts="K">
-          <Key>K</Key> Smooch snowman
-        </button>
-      )}
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up

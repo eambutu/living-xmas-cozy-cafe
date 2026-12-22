@@ -3,8 +3,7 @@ import { useThree } from "@react-three/fiber";
 import { MathUtils, Vector2 } from "three";
 import type { Vec3 } from "@/sdk/types";
 
-// The seated shot already fits the table and guest. Keep the lens between
-// roughly 44° for the room and 19° for the place setting (27° at rest).
+// Magnify the current shot without moving the camera through scenery.
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.4;
 const ZOOM_STEP = 1.12;
@@ -22,6 +21,7 @@ export function useLookAround(
   canZoom: boolean,
   firstPerson: boolean,
   handlers: {
+    seatId: string | undefined;
     floorSpot: (event: PointerEvent) => Vec3 | undefined;
     onHint: (spot: Vec3) => void;
     onWalk: (spot: Vec3) => boolean;
@@ -59,7 +59,7 @@ export function useLookAround(
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
-      (target instanceof Element && !!target.closest("button[data-target]"));
+      (target instanceof Element && !!target.closest("[data-target]"));
     function setZoom(value: number) {
       zoom.current = MathUtils.clamp(value, MIN_ZOOM, MAX_ZOOM);
     }
@@ -242,7 +242,7 @@ export function useLookAround(
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, surface, disabled, pan, canZoom, firstPerson]);
+  }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
 
   return { pan, zoom, resetLook };
 }

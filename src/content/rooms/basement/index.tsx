@@ -7,12 +7,13 @@ import { defineRoom, paint, Scenery, usePainting, useRoomLighting, type Model } 
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
 import { DiscoBall } from "./DiscoBall";
-import { consoleDesk, pods } from "./Pods";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
+import { lineZ, origin } from "../../interactables/factory-floor/mail";
+import { workshop } from "../../interactables/factory-floor/workshop";
 
 function shell(m: Model) {
-  m.add("box", "#162540", [0, 3.55, -5.96], [16, 7.2, 0.27]);
+  m.add("box", "#162540", [8, 3.55, -5.96], [32, 7.2, 0.27]);
   m.add("box", "#be8140", [0, 4.54, -5.11], [8.61, 0.51, 0.22]);
   for (const x of [-4.18, 4.18]) {
     m.add("bulb", "#ffcd83", [x, 4.54, -4.98], [0.046, 0.046, 0.046]);
@@ -22,15 +23,17 @@ function shell(m: Model) {
     m.add("glow", "#6899d2", [x, 0.52, -5.66], [0.033, 0.7, 0.045]);
   }
   for (const side of [-1, 1]) {
-    m.add("box", "#253552", [side * 7.52, 3.5, 2.13], [0.25, 7.1, 16]);
-    for (let z = -5; z <= 10; z += 1.5) {
-      m.add("box", "#182941", [side * 7.4, 3.6, z], [0.18, 7.2, 0.105]);
-      m.add("glow", "#5279dd", [side * 7.29, 2.99, z], [0.035, 1.6, 0.057]);
-    }
-    for (const y of [0.2, 3.92]) {
-      m.add("box", "#14203b", [side * 7.3, y, 2], [0.19, 0.35, 16]);
-      m.add("glow", "#ffb960", [side * 7.19, y, 2], [0.055, 0.054, 16]);
-    }
+    m.group([side > 0 ? 16 : 0, 0, 0], 0, () => {
+      m.add("box", "#253552", [side * 7.52, 3.5, 2.13], [0.25, 7.1, 16]);
+      for (let z = -5; z <= 10; z += 1.5) {
+        m.add("box", "#182941", [side * 7.4, 3.6, z], [0.18, 7.2, 0.105]);
+        m.add("glow", "#5279dd", [side * 7.29, 2.99, z], [0.035, 1.6, 0.057]);
+      }
+      for (const y of [0.2, 3.92]) {
+        m.add("box", "#14203b", [side * 7.3, y, 2], [0.19, 0.35, 16]);
+        m.add("glow", "#ffb960", [side * 7.19, y, 2], [0.055, 0.054, 16]);
+      }
+    });
     for (let i = 0; i < 4; i++) {
       m.add("box", "#73504a", [side * (4.95 + 0.17 * i), 2.48, -5.61], [0.127, 5.12, 0.21]);
     }
@@ -122,6 +125,9 @@ function Basement() {
       <VaultGlow />
       <Deck />
       <DiscoBall />
+      <group position={[origin[0], 0, origin[2] + lineZ]}>
+        <Scenery build={workshop} shadows={false} />
+      </group>
       <PipelinePlaque />
       <Scenery build={shell} shadows={false} />
       <Servers />
@@ -132,19 +138,17 @@ function Basement() {
 export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
-  hint: "Take a seat in either cloud pod.",
-  description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and read the World Feed.",
+  hint: "Follow the brass arrows to the factory on the right.",
+  description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and follow work from the World Feed through the factory.",
   customLighting: true,
   skyColor: "#10182f",
   spawnPosition: [-1.85, 0, 3.15],
-  bounds: { minX: -6.54, maxX: 6.54, minZ: -4.84, maxZ: 5.28 },
+  bounds: { minX: -6.54, maxX: 22.54, minZ: -4.84, maxZ: 5.28 },
   colliders: [
     { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
-    ...racks, consoleDesk,
-    ...pods.map(({ x, z }) => ({ x, z, radius: 0.69 })),
+    ...racks,
     ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),
   ],
-  seats: pods,
   portals: [{
     id: "upstairs",
     label: "Upstairs Stairwell",

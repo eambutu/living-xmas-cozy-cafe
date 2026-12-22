@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { clearCachedGitHubSession, trackGitHubAuthRequest } from "./githubAuth";
 import { publicHandle, type Idea, type Receipt } from "./intake";
+import { uploadIntakeScreenshot } from "./intakeScreenshot";
 
 const bookmarkKey = "cozy-cafe:submitted-issues:v1";
 export const GITHUB_HANDLE_KEY = "cozy-cafe:github-handle:v1";
@@ -100,15 +101,24 @@ async function bookmark(number: number) {
   listeners.forEach(notify => notify());
 }
 
-export async function submitIdea(idea: Idea): Promise<Receipt> {
-  const response = await trackGitHubAuthRequest(
-    fetch("/api/github/intake", {
+export async function submitIdea(
+  idea: Idea,
+  screenshot?: { image: Blob; onUploaded: (url: string) => void },
+): Promise<Receipt> {
+  // Keep the posting session until both the attachment and the idea have been sent.
+  const response = await trackGitHubAuthRequest((async () => {
+    let screenshotUrl = idea.screenshotUrl;
+    if (screenshot && !screenshotUrl) {
+      screenshotUrl = await uploadIntakeScreenshot(screenshot.image);
+      screenshot.onUploaded(screenshotUrl);
+    }
+    return fetch("/api/github/intake", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(idea),
+      body: JSON.stringify({ ...idea, screenshotUrl }),
       signal: AbortSignal.timeout(12_000),
-    }),
-  );
+    });
+  })());
   if (response.headers.get("x-github-session-cleared") === "1") {
     clearCachedGitHubSession();
   }

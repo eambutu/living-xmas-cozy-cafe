@@ -19,6 +19,7 @@ export interface ReloadSnapshot {
   seatId?: string | null;
   activity?: Activity | null;
   role: string | null;
+  wispAgeMs?: number;
   savedAt: number;
 }
 
@@ -117,6 +118,7 @@ export function consumeReloadSnapshot(): ReloadSnapshot | null {
       seatId,
       activity,
       role,
+      wispAgeMs: typeof obj.wispAgeMs === "number" ? obj.wispAgeMs : undefined,
       savedAt: obj.savedAt,
     };
   } catch {

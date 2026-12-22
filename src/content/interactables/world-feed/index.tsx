@@ -47,12 +47,12 @@ const descriptions: Record<Stage, string> = {
 function CommentComposer({
   number,
   signedIn,
-  author,
+  signingOut,
   onSignIn,
 }: {
   number: number;
   signedIn: boolean;
-  author?: string;
+  signingOut?: boolean;
   onSignIn: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -65,7 +65,7 @@ function CommentComposer({
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !valid || !signedIn) return;
+    if (sending || !valid || !signedIn || signingOut) return;
     setSending(true);
     setError("");
     try {
@@ -83,7 +83,7 @@ function CommentComposer({
   return (
     <div className="factory-comment">
       {!open ? (
-        signedIn && author ? (
+        signedIn ? (
           <div className="factory-comment-actions">
             <button
               type="button"
@@ -117,7 +117,7 @@ function CommentComposer({
             rows={2}
             maxLength={MAX_GITHUB_COMMENT_LENGTH}
             disabled={sending}
-            placeholder={author ? "Comment as @" + author + "…" : "Your comment…"}
+            placeholder="Your comment…"
             value={body}
             onChange={event => {
               setBody(event.target.value);
@@ -127,7 +127,7 @@ function CommentComposer({
           {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
           <div className="factory-comment-actions">
             {signedIn ? (
-              <button type="submit" className="menu-key" disabled={sending || !valid}>
+              <button type="submit" className="menu-key" disabled={sending || signingOut || !valid}>
                 {sending ? "Posting…" : "Post comment"}
               </button>
             ) : (
@@ -242,7 +242,7 @@ function Card({ item, dependencies, linkedPulls, feed, auth }: {
         <CommentComposer
           number={item.number}
           signedIn={auth.signedIn}
-          author={auth.user?.login}
+          signingOut={auth.signingOut}
           onSignIn={() => auth.signIn("/?open=world-feed")}
         />
       )}
@@ -443,23 +443,12 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           Propose an Idea ↗
         </a>
       </div>
-      {githubAuth.configured && (
+      {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          {githubAuth.signedIn && githubAuth.user ? (
-            <>
-              <span>Signed in as <strong>@{githubAuth.user.login}</strong></span>
-              <button type="button" className="menu-key" onClick={() => void githubAuth.signOut()}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
-              <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
-                Sign in with GitHub
-              </button>
-            </>
-          )}
+          <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+          <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
+            Sign in with GitHub
+          </button>
         </div>
       )}
       {body}

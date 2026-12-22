@@ -175,7 +175,7 @@ for (const workflow of ["merge-train"]) {
         [],
       );
 
-      // Unresolved trusted regression alert blocks auto-merge until affected contributor or maintainer comments.
+      // Regression alerts do not currently block merge-train while the gate is disabled.
       const alertBody = '<!-- pr-regression-alert:v1 {"headSha":"head","affectedPrs":[365],"affectedIssues":[350],"affectedContributors":["ForisKuang"],"files":["src/core/volleyball.ts"],"summary":"May revert changes from #365"} -->\nPossible regression.';
       const alertComment = {
         author: { login: "github-actions[bot]", __typename: "Bot" },
@@ -184,77 +184,72 @@ for (const workflow of ["merge-train"]) {
         createdAt: "2026-12-21T10:00:00Z",
         updatedAt: "2026-12-21T10:00:00Z",
       };
-      assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [alertComment] } }), []);
-      // Unrelated human commenter cannot clear the regression alert.
-      assert.deepEqual(
-        await merges([main, cozy], undefined, {
-          comments: {
-            nodes: [
-              alertComment,
-              {
-                author: { login: "random-user", __typename: "User" },
-                authorAssociation: "NONE",
-                body: "LGTM!",
-                createdAt: "2026-12-21T10:05:00Z",
-                updatedAt: "2026-12-21T10:05:00Z",
-              },
-            ],
-          },
-        }),
-        [],
+      assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [alertComment] } }), ["head"]);
+
+      // Keep regressionBlocker helper unit coverage intact for future re-enablement.
+      assert.match(regressionBlocker([alertComment], "head") || "", /unresolved regression alert/);
+      assert.match(
+        regressionBlocker(
+          [
+            alertComment,
+            {
+              author: { login: "random-user", __typename: "User" },
+              authorAssociation: "NONE",
+              body: "LGTM!",
+              createdAt: "2026-12-21T10:05:00Z",
+              updatedAt: "2026-12-21T10:05:00Z",
+            },
+          ],
+          "head",
+        ) || "",
+        /unresolved regression alert/,
       );
-      // Affected contributor comment clears the regression alert and allows merge.
-      assert.deepEqual(
-        await merges([main, cozy], undefined, {
-          comments: {
-            nodes: [
-              alertComment,
-              {
-                author: { login: "foriskuang", __typename: "User" },
-                authorAssociation: "NONE",
-                body: "Confirmed, this change looks safe to merge.",
-                createdAt: "2026-12-21T10:10:00Z",
-                updatedAt: "2026-12-21T10:10:00Z",
-              },
-            ],
-          },
-        }),
-        ["head"],
+      assert.equal(
+        regressionBlocker(
+          [
+            alertComment,
+            {
+              author: { login: "foriskuang", __typename: "User" },
+              authorAssociation: "NONE",
+              body: "Confirmed, this change looks safe to merge.",
+              createdAt: "2026-12-21T10:10:00Z",
+              updatedAt: "2026-12-21T10:10:00Z",
+            },
+          ],
+          "head",
+        ),
+        null,
       );
-      // Maintainer (OWNER) comment also clears the regression alert.
-      assert.deepEqual(
-        await merges([main, cozy], undefined, {
-          comments: {
-            nodes: [
-              alertComment,
-              {
-                author: { login: "example", __typename: "User" },
-                authorAssociation: "OWNER",
-                body: "Reviewed and intentional.",
-                createdAt: "2026-12-21T10:12:00Z",
-                updatedAt: "2026-12-21T10:12:00Z",
-              },
-            ],
-          },
-        }),
-        ["head"],
+      assert.equal(
+        regressionBlocker(
+          [
+            alertComment,
+            {
+              author: { login: "example", __typename: "User" },
+              authorAssociation: "OWNER",
+              body: "Reviewed and intentional.",
+              createdAt: "2026-12-21T10:12:00Z",
+              updatedAt: "2026-12-21T10:12:00Z",
+            },
+          ],
+          "head",
+        ),
+        null,
       );
-      // Forged alert from an untrusted user never blocks merge.
-      assert.deepEqual(
-        await merges([main, cozy], undefined, {
-          comments: {
-            nodes: [
-              {
-                author: { login: "untrusted-user", __typename: "User" },
-                authorAssociation: "NONE",
-                body: alertBody,
-                createdAt: "2026-12-21T10:00:00Z",
-                updatedAt: "2026-12-21T10:00:00Z",
-              },
-            ],
-          },
-        }),
-        ["head"],
+      assert.equal(
+        regressionBlocker(
+          [
+            {
+              author: { login: "untrusted-user", __typename: "User" },
+              authorAssociation: "NONE",
+              body: alertBody,
+              createdAt: "2026-12-21T10:00:00Z",
+              updatedAt: "2026-12-21T10:00:00Z",
+            },
+          ],
+          "head",
+        ),
+        null,
       );
       // Stale alert for an earlier commit SHA does not block the current head.
       assert.equal(regressionBlocker([alertComment], "different-sha"), null);

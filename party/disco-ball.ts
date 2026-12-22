@@ -1,4 +1,4 @@
-const MAX_CLICKS = 16;
+export const MAX_CLICKS = 16;
 const IDLE_MS = 30_000;
 
 interface DiscoBall {
