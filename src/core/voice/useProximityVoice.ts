@@ -170,7 +170,7 @@ export function useProximityVoice({
   const outputAudioElRef = useRef<HTMLAudioElement | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const peersRef = useRef<Map<string, PeerAudio>>(new Map());
-  const earlyIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const earlyIceRef = useRef<Map<string, VoiceIceCandidate[]>>(new Map());
   const speakingRef = useRef(false);
 
   // Dedicated refs for mic test so it works before or during voice without leaking tracks.
