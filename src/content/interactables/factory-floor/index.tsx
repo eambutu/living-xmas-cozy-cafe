@@ -156,7 +156,8 @@ function Counter({ index }: { index: number }) {
   }
 
   const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
-  const activeKey = arrivals[0]?.ticket.key;
+  const active = arrivals[0];
+  const activeKey = active && active.ticket.key + ":" + active.from + ":" + active.to;
   useEffect(() => {
     if (!activeKey) return;
     const timer = window.setTimeout(() => setArrivals(queue => queue.slice(1)), 4700);
