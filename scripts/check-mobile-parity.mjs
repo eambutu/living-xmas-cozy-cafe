@@ -653,10 +653,13 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
       if (node.arguments.length > 0) {
         const arg0 = resolveExpression(node.arguments[0], sourceFile);
         if (arg0 && ts.isObjectLiteralExpression(arg0)) {
+          const hasSpread = arg0.properties.some((prop) => ts.isSpreadAssignment(prop));
           const dirExpr = resolveExpression(getObjectProp(arg0, "directions"), sourceFile);
           if (dirExpr) {
             const dirStr = readStaticString(dirExpr);
             directionsMode = dirStr ?? "dynamic";
+          } else if (hasSpread) {
+            directionsMode = "dynamic";
           }
           const keysExpr = resolveExpression(getObjectProp(arg0, "actionKeys"), sourceFile);
           if (keysExpr) {
@@ -673,6 +676,9 @@ export function collectFileInteractionSignals(sourceFile, relFile) {
               hasActionKeys = "dynamic";
               actionIds = null;
             }
+          } else if (hasSpread) {
+            hasActionKeys = "dynamic";
+            actionIds = null;
           }
         } else {
           // Options passed via a non-local variable/expression: do not assume defaults.
