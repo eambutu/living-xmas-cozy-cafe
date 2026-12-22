@@ -519,10 +519,13 @@ export function courtAction(
     if (!match.teams[standing].includes(id) || standing !== ball.lastSide) return match;
     const elapsed = Math.max(0, (now - ball.launchedAt) / 1000);
     if (elapsed >= ball.flightDuration) return match;
+    const onSide = (pos: Vec3) => (pos[0] < NET_X) === (standing === "west");
     let contactPos = positionAt(ball, elapsed);
-    if (!canSpikeBall(contactPos, position, true, SERVER_SPIKE_POS_TOLERANCE)) {
-      const earlierPos = positionAt(ball, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
-      if (!canSpikeBall(earlierPos, position, true, SERVER_SPIKE_POS_TOLERANCE)) return match;
+    const earlierPos = positionAt(ball, Math.max(0, elapsed - SERVER_SPIKE_RTT_LOOKBACK_SEC));
+    const currentValid = onSide(contactPos) && canSpikeBall(contactPos, position, true, SERVER_SPIKE_POS_TOLERANCE);
+    const earlierValid = onSide(earlierPos) && canSpikeBall(earlierPos, position, true, SERVER_SPIKE_POS_TOLERANCE);
+    if (!currentValid) {
+      if (!earlierValid) return match;
       contactPos = earlierPos;
     }
     const [bx, by, bz] = contactPos;
