@@ -17,7 +17,7 @@ import {
 
 test("a satisfied check stays silent on reruns and pushes, but new affected work or objections reopen it", async t => {
   const hit = {
-    prNumber: 365, linkedIssues: [350], contributors: ["ForisKuang"],
+    commitSha: "abcdefabc", prNumber: 365, linkedIssues: [350], contributors: ["ForisKuang"],
     evidence: { deletedAddedFiles: [], totalRevertedAdded: 4, fileMatches: [{ file: "src/core/volleyball.ts" }] },
   };
   const payload = buildRegressionAlertPayload({ headSha: "old", hits: [hit] });
@@ -41,6 +41,7 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
     assert.deepEqual(writes.splice(0), ["DELETE /repos/example/cafe/issues/7/labels/needs-regression-check"]);
   }
   assert.ok(await sync("new", [{ ...hit, prNumber: 366 }]));
+  assert.ok(await sync("new", [{ ...hit, commitSha: "111111111" }]));
   assert.ok(writes.includes("PATCH /repos/example/cafe/issues/comments/10"));
   comments.push({ ...approval, updated_at: "2026-12-21T10:06:00Z", body: "Do not merge." });
   assert.ok(await sync("new", [hit]));

@@ -383,6 +383,7 @@ export function buildRegressionAlertPayload({ headSha, hits }) {
 
   return {
     headSha,
+    affectedCommits: hits.map(hit => hit.commitSha),
     affectedPrs: affectedPrs.slice(0, 10),
     affectedIssues: affectedIssues.slice(0, 10),
     affectedContributors: affectedContributors.slice(0, 10),
@@ -611,6 +612,9 @@ export async function syncPrCommentAndLabel({ repository, prNumber, headSha, hit
   // Keep the original marker and timestamp so the reply remains verifiable across pushes.
   // A different contributor's work still needs its own check.
   const satisfied = previous?.resolved && previous.comment === existing &&
+    hits.every(hit => Array.isArray(previous.payload.affectedCommits)
+      ? previous.payload.affectedCommits.includes(hit.commitSha)
+      : hit.prNumber && previous.payload.affectedPrs?.includes(hit.prNumber)) &&
     ["affectedPrs", "affectedIssues", "affectedContributors", "files"].every(key =>
       payload[key].every(value => Array.isArray(previous.payload[key]) && previous.payload[key].includes(value)));
   if (!hits.length || satisfied) {
