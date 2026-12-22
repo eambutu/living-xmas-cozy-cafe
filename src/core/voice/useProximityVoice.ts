@@ -48,8 +48,8 @@ export interface ProximityVoiceState {
   hearingRadius: number;
   mutedIds: ReadonlySet<string>;
   micTestActive: boolean;
-  micLevel: number;
   micTestError: string | null;
+  subscribeMicLevel: (listener: (level: number) => void) => () => void;
   outputDevices: AudioOutputDevice[];
   outputDeviceId: string;
   outputSelectionSupported: boolean;
@@ -123,7 +123,6 @@ export function useProximityVoice({
 
   // Mic test & output speaker state
   const [micTestActive, setMicTestActive] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
   const [micTestError, setMicTestError] = useState<string | null>(null);
   const [outputDevices, setOutputDevices] = useState<AudioOutputDevice[]>([]);
   const [outputDeviceId, setOutputDeviceIdState] = useState<string>(() => loadPreferredOutputDeviceId());
@@ -179,7 +178,24 @@ export function useProximityVoice({
   const micTestSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const micTestAnalyserRef = useRef<AnalyserNode | null>(null);
   const micTestTimerRef = useRef<number | null>(null);
+  const micLevelRef = useRef(0);
+  const micLevelListenersRef = useRef<Set<(level: number) => void>>(new Set());
   const speakerTestAbortRef = useRef<AbortController | null>(null);
+
+  const publishMicLevel = useCallback((level: number) => {
+    micLevelRef.current = level;
+    for (const listener of micLevelListenersRef.current) {
+      listener(level);
+    }
+  }, []);
+
+  const subscribeMicLevel = useCallback((listener: (level: number) => void) => {
+    micLevelListenersRef.current.add(listener);
+    listener(micLevelRef.current);
+    return () => {
+      micLevelListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const persistSettings = useCallback((patch?: {
     mode?: VoiceInputMode;
@@ -328,8 +344,8 @@ export function useProximityVoice({
     }
     micTestActiveRef.current = false;
     setMicTestActive(false);
-    setMicLevel(0);
-  }, []);
+    publishMicLevel(0);
+  }, [publishMicLevel]);
 
   const ensureAudioContext = useCallback(() => {
     if (!audioCtxRef.current && typeof window !== "undefined") {
@@ -821,18 +837,18 @@ export function useProximityVoice({
         if (!micTestActiveRef.current) return;
         const analyser = micTestAnalyserRef.current;
         if (!analyser) {
-          setMicLevel(0);
+          publishMicLevel(0);
           return;
         }
         analyser.getByteTimeDomainData(samples);
-        setMicLevel(computeAudioInputLevel(samples));
+        publishMicLevel(computeAudioInputLevel(samples));
       }, 50);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Microphone permission denied.";
       setMicTestError(message);
       stopMicTest();
     }
-  }, [refreshOutputDevices, stopMicTest]);
+  }, [publishMicLevel, refreshOutputDevices, stopMicTest]);
 
   const testSpeaker = useCallback(async () => {
     if (testingSpeaker || globalMutedRef.current) return;
@@ -1091,13 +1107,13 @@ export function useProximityVoice({
           analyserRef.current.getByteTimeDomainData(samples);
           const rms = computeRms(samples);
           nowSpeaking = rms > SPEAKING_THRESHOLD;
-          if (!micTestActiveRef.current) {
-            setMicLevel(computeAudioInputLevel(samples));
+          if (!micTestActiveRef.current && micLevelListenersRef.current.size > 0) {
+            publishMicLevel(computeAudioInputLevel(samples));
           }
         } else if (canTransmit && mode === "ptt" && pttActive) {
           nowSpeaking = true;
-        } else if (!micTestActiveRef.current) {
-          setMicLevel(0);
+        } else if (!micTestActiveRef.current && micLevelListenersRef.current.size > 0) {
+          publishMicLevel(0);
         }
         if (nowSpeaking !== speakingRef.current) {
           speakingRef.current = nowSpeaking;
@@ -1109,7 +1125,7 @@ export function useProximityVoice({
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [canTransmit, connected, enabled, mode, pttActive, sendMessage]);
+  }, [canTransmit, connected, enabled, mode, pttActive, publishMicLevel, sendMessage]);
 
   // Apply volume and mute changes to active peers immediately.
   useEffect(() => {
@@ -1155,8 +1171,8 @@ export function useProximityVoice({
     hearingRadius: VOICE_HEARING_RADIUS,
     mutedIds,
     micTestActive,
-    micLevel,
     micTestError,
+    subscribeMicLevel,
     outputDevices,
     outputDeviceId,
     outputSelectionSupported,

@@ -8,12 +8,14 @@ import { useWorldContext } from "./WorldProvider";
 export function VoiceControl() {
   const { voice, soundMuted } = useWorldContext();
   const [open, setOpen] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const { setPttActive, stopMicTest, refreshOutputDevices } = voice;
+  const { setPttActive, stopMicTest, refreshOutputDevices, subscribeMicLevel } = voice;
   useEffect(() => {
     if (!open) return;
+    const unsubscribeMic = subscribeMicLevel(setMicLevel);
     void refreshOutputDevices();
     function dismiss(event: Event) {
       if (!panel.current?.contains(event.target as Node)) setOpen(false);
@@ -30,12 +32,14 @@ export function VoiceControl() {
     return () => {
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
+      unsubscribeMic();
+      setMicLevel(0);
       setPttActive(false);
       stopMicTest();
     };
-  }, [open, refreshOutputDevices, setPttActive, stopMicTest]);
+  }, [open, refreshOutputDevices, setPttActive, stopMicTest, subscribeMicLevel]);
 
-  const micPercent = Math.round(Math.max(0, Math.min(1, voice.micLevel)) * 100);
+  const micPercent = Math.round(Math.max(0, Math.min(1, micLevel)) * 100);
   const hasExplicitDefault = voice.outputDevices.some((d) => d.deviceId === "" || d.deviceId === "default");
   const hasSavedOutputInList = !voice.outputDeviceId || voice.outputDevices.some((d) => d.deviceId === voice.outputDeviceId);
   const selectedOutputValue = voice.outputDeviceId;
