@@ -7,6 +7,7 @@ import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from ".
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
+import { reels } from "../src/content/interactables/tavern-hologram/reels";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
@@ -661,8 +662,8 @@ test("wall, holo inspection, console Easter eggs and a pod respond to clicks", a
   await click(-2.8, 2.86, -4.7);
   await expect(wall.getByRole("button", { name: "PRs" })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
-  for (const mode of ["Live Activity", "Blueprint Pulse", "Architecture"]) {
-    await click(0, 0.75, 0);
+  for (const mode of ["Building", "Queued", "Shipped"]) {
+    await click(2.06, 1.22, -0.34);
     await page.waitForFunction(mode => !!window.cafeScene.getObjectByName("hologram:" + mode), mode);
   }
   await click(4.43, 1.83, -0.66);
@@ -778,13 +779,60 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await expect(wall).toBeHidden();
 });
 
+function projectionFeed(): WorldFeed {
+  const issues = ["status:in-progress", "status:ready", "status:triage"].flatMap((label, index) =>
+    parseIssue({ number: 80 + index, title: ["Cocoa bar", "Lantern path", "Frosted window"][index],
+      state: "open", updated_at: "2026-12-20T04:50:00Z", labels: ["roadmap", label] }));
+  const draft = { ...sampleFeed.pulls[0], number: 88, title: "Fireside games", state: "open" as const,
+    merged: false, draft: true, updatedAt: "2026-12-20T04:55:00Z" };
+  return { issues, pulls: [draft, ...sampleFeed.pulls.slice(0, 2)], sampleIssues: false, samplePulls: false };
+}
+
+test("hologram reels show recent work first, skipping triage, unmerged closures and fictional issues", () => {
+  const feed = projectionFeed();
+  feed.issues.push({ ...feed.issues[0], number: 93, state: "closed", status: "Shipped" });
+  feed.pulls.push({ ...feed.pulls[0], number: 94, state: "closed" });
+  expect(reels(feed).map(items => items.map(item => item.number))).toEqual([[93, 40, 42], [88, 80], [81]]);
+  feed.pulls[0].linkedIssues = [80];
+  expect(reels(feed)[1].map(item => item.number)).toEqual([88]);
+  expect(reels(sampleFeed)).toEqual([sampleFeed.pulls, [], []]);
+  expect(reels({ ...feed, issues: [], pulls: [] })).toEqual([[], [], []]);
+});
+
+test.describe("house hologram on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("tap the switch to choose a reel and the house to cycle it", async ({ page }) => {
+    test.setTimeout(100_000);
+    await page.route("**/api/github/feed", route => route.fulfill({ json: projectionFeed() }));
+    await visit(page, "basement", [1.05, 0, 5.1]);
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 30_000 });
+    const tap = async (target: "switch" | "house", expected: number) => {
+      const point = await project(page, target === "switch" ? [2.06, 1.22, -0.34] : [0, 1.65, -0.2]);
+      await page.touchscreen.tap(point.x, point.y);
+      await page.waitForFunction(n => !!window.cafeScene.getObjectByName("projection:" + n), expected);
+    };
+    await tap("house", 42);
+    await tap("house", 40);
+    await tap("switch", 88);
+    await tap("house", 80);
+    await page.screenshot({ path: "smoke-screenshots/hologram-phone.png" });
+    await tap("switch", 81);
+    await tap("switch", 40);
+  });
+});
+
 test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: projectionFeed() }));
   await visit(page, "basement", [2.18, 0, 0.81]);
   const inspect = page.locator('[data-target="tavern-hologram"]');
   await expect(inspect).toHaveAttribute("aria-keyshortcuts", "E");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 30_000 });
   await page.screenshot({ path: "smoke-screenshots/basement-diorama.png" });
   await page.keyboard.press("e");
-  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("hologram:Live Activity"));
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("projection:42"));
+  const house = await project(page, [0, 1.65, -0.2]);
+  await page.mouse.click(house.x, house.y);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("projection:40"));
 });
 
 test("rapid console replies stay local after the first room celebration", async () => {

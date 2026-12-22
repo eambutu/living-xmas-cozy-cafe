@@ -1,0 +1,22 @@
+import type { Change } from "@sdk";
+import { factory, type Feed } from "../world-feed/factory";
+
+export const modes = ["Shipped", "Building", "Queued"] as const;
+
+function recent(a: Change, b: Change) {
+  return (b.mergedAt ?? b.updatedAt).localeCompare(a.mergedAt ?? a.updatedAt) || b.number - a.number;
+}
+
+export function reels(feed: Feed): Change[][] {
+  // The PR archive contains real merges, but the sample roadmap is fictional.
+  const issues = feed.sampleIssues ? [] : feed.issues;
+  const { lanes, linkedPulls } = factory(feed, "Roadmap");
+  // The PR itself represents linked work, including drafts in the Building lane.
+  const building = feed.sampleIssues ? [] : lanes.Building.filter(issue =>
+    !linkedPulls.get(issue.number)?.some(pr => pr.state === "open"));
+  return [
+    [...feed.pulls.filter(pr => pr.merged), ...issues.filter(issue => issue.status === "Shipped")].sort(recent),
+    [...feed.pulls.filter(pr => !pr.merged && pr.state === "open"), ...building].sort(recent),
+    feed.sampleIssues ? [] : [...lanes.Queued].sort(recent),
+  ];
+}
