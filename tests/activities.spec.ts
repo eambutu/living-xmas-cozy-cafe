@@ -471,6 +471,63 @@ function expectSlide(samples: { offset: number; visible: boolean }[]) {
   expect(samples.at(-1)).toEqual({ offset: 0, visible: true });
 }
 
+async function expectFirstPersonLaptop(page: Page) {
+  await page.waitForFunction(() => {
+    const scene = window.cafeScene;
+    const camera = window.cafeCamera;
+    const prop = scene.getObjectByName("activity:laptop");
+    const lid = prop?.getObjectByName("laptop-lid");
+    const screen = lid?.getObjectByName("screen") as THREE.Mesh | undefined;
+    if (!screen || !lid || lid.rotation.x < 0.23 || scene.getObjectByName("local-player")!.visible) return false;
+    // A visible mesh under a hidden avatar is still invisible to the renderer.
+    for (let node: THREE.Object3D | null = screen; node; node = node.parent) {
+      if (!node.visible) return false;
+    }
+    const vertices = screen.geometry.getAttribute("position");
+    const corners = Array.from({ length: vertices.count }, (_, i) =>
+      screen.localToWorld(screen.position.clone().fromBufferAttribute(vertices, i)).project(camera));
+    return corners.every(({ x, y, z }) => Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < 1)
+      && corners[1].x - corners[0].x > 0.25;
+  });
+}
+
+for (const mobile of [false, true]) {
+  test.describe(`first-person laptop on ${mobile ? "touch" : "desktop"}`, () => {
+    test.use({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 720 }, isMobile: mobile, hasTouch: mobile });
+
+    test("opens in view, follows the camera and disappears on put-away", async ({ page }) => {
+      await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+      await visit(page, true, mobile ? "reading-center" : "east-left");
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      if (mobile) {
+        await button("Menu").tap();
+        await button("First-person view").tap();
+        await button("Open Laptop").tap();
+      } else {
+        await page.keyboard.press("f");
+        await button("Open Laptop").click();
+      }
+      await expectFirstPersonLaptop(page);
+      await page.screenshot({ path: `smoke-screenshots/first-person-laptop-${mobile ? "mobile" : "desktop"}.png` });
+      if (mobile) {
+        const yaw = await page.evaluate(() => window.cafeCamera.rotation.y);
+        await button("Turn head right").tap();
+        await page.waitForFunction(yaw => window.cafeCamera.rotation.y !== yaw, yaw);
+        await expectFirstPersonLaptop(page);
+        await button("Put Away").tap();
+      } else {
+        await page.keyboard.press("f");
+        await waitForProp(page, "laptop");
+        await expectSeatedPose(page, "laptop");
+        await page.keyboard.press("f");
+        await expectFirstPersonLaptop(page);
+        await button("Put Away").click();
+      }
+      await page.waitForFunction(() => !window.cafeScene.getObjectByName("activity:laptop"));
+    });
+  });
+}
+
 test("a window guest scoots to the ledge, clears their drink and eases back on put-away", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/**", (socket) => socket.close());

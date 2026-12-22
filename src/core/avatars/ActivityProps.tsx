@@ -1,5 +1,5 @@
 import { useContext, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { Scenery, falloff, type Model } from "@/sdk/model";
 import { paint, usePainting } from "@/sdk/painting";
@@ -15,13 +15,14 @@ const penUp = new THREE.Vector3(0, 1, 0);
 function keyboard(m: Model) {
   m.add("cushion", "#c9d6da", [0, 0.027, 0], [0.83, 0.054, 0.51]);
   m.add("box", "#879aa7", [0, 0.055, -0.154], [0.24, 0.005, 0.129]);
+  m.add("box", ink, [0, 0.055, 0.228], [0.62, 0.04, 0.04]);
   for (let row = 0; row < 4; row++) {
     for (let col = -5; col <= 5; col++) {
       if (!row && Math.abs(col) < 2) continue;
-      m.add("box", col === 5 && row === 1 ? brass : ink, [col * 0.067, 0.061, row * 0.064 - 0.033], [0.058, 0.014, 0.05]);
+      m.add("box", col === 5 && row === 1 ? brass : ink, [col * 0.067, 0.058, row * 0.064 - 0.033], [0.058, 0.008, 0.044]);
     }
   }
-  m.add("box", ink, [0, 0.061, -0.033], [0.19, 0.014, 0.05]);
+  m.add("box", ink, [0, 0.058, -0.033], [0.19, 0.008, 0.044]);
   m.add("glow", "#ffe394", [0.34, 0.028, -0.256], [0.045, 0.009, 0.005]);
 }
 
@@ -90,7 +91,7 @@ function feed() {
   return texture;
 }
 
-function Screen({ pose }: { pose: ActivityPose }) {
+function Screen({ pose, shadows = true }: { pose: ActivityPose; shadows?: boolean }) {
   const phone = pose.activity === "phone";
   const image = usePainting(phone ? feed : desktop);
   const halo = usePainting(falloff);
@@ -102,7 +103,7 @@ function Screen({ pose }: { pose: ActivityPose }) {
   });
   return (
     <>
-      <Scenery build={phone ? phoneCase : laptopLid} />
+      <Scenery build={phone ? phoneCase : laptopLid} shadows={shadows} />
       <mesh position-z={phone ? -0.032 : -0.028} rotation-y={Math.PI} name="screen">
         <planeGeometry args={phone ? [0.229, 0.416] : [0.757, 0.441]} />
         <meshBasicMaterial map={image} />
@@ -140,15 +141,35 @@ function fountainPen(m: Model) {
   m.add("box", brass, [0, 0.391, 0.027], [0.016, 0.117, 0.012]);
 }
 
-export function ActivityProps({ pose }: { pose: ActivityPose }) {
+function frameLaptop(prop: THREE.Group, camera: THREE.Camera, open: number, width: number, height: number) {
+  // Reserve more space below the keyboard for stacked touch controls.
+  const clearance = width < 640 ? 300 : 160;
+  const drop = THREE.MathUtils.clamp(1 - 2 * clearance / height, 0, 0.44);
+  const projection = camera.projectionMatrix.elements;
+  const depth = 0.2;
+  const scale = depth / Math.max(0.7 * projection[0], 0.94 * projection[5]);
+  prop.position.set(0, -drop * depth / projection[5], -depth)
+    .applyQuaternion(camera.quaternion).add(camera.position);
+  prop.quaternion.copy(camera.quaternion);
+  prop.rotateY(Math.PI);
+  prop.rotateX(-0.27);
+  prop.scale.setScalar(open * scale);
+}
+
+export function ActivityProps({ pose, firstPersonLaptop }: { pose: ActivityPose; firstPersonLaptop?: boolean }) {
+  const scene = useThree((state) => state.scene);
   const prop = useRef<THREE.Group>(null);
   const detail = useRef<THREE.Group>(null);
   const { activity } = pose;
-  useFrame(() => {
+  useFrame(({ camera, size }) => {
     if (!prop.current || !detail.current) return;
-    pose.placeProp(prop.current);
+    if (firstPersonLaptop) {
+      frameLaptop(prop.current, camera, pose.open, size.width, size.height);
+    } else {
+      pose.placeProp(prop.current);
+      prop.current.scale.setScalar(pose.open);
+    }
     prop.current.visible = pose.open > 0;
-    prop.current.scale.setScalar(pose.open);
     if (activity === "laptop") {
       detail.current.rotation.x = THREE.MathUtils.lerp(-1.5, 0.24, pose.lid);
     } else if (activity === "phone") {
@@ -162,13 +183,13 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
       detail.current.quaternion.setFromUnitVectors(penUp, pose.penAxis);
     }
   });
-  return (
+  const model = (
     <group ref={prop} name={"activity:" + activity} visible={false}>
       {activity === "laptop" && (
-        <group scale={pose.onLap ? 0.8 : 1}>
-          <Scenery build={keyboard} />
+        <group scale={pose.onLap && !firstPersonLaptop ? 0.8 : 1}>
+          <Scenery build={keyboard} shadows={!firstPersonLaptop} />
           <group ref={detail} name="laptop-lid" position={[0, 0.064, 0.228]}>
-            <group position-y={0.255}><Screen pose={pose} /></group>
+            <group position-y={0.255}><Screen pose={pose} shadows={!firstPersonLaptop} /></group>
           </group>
         </group>
       )}
@@ -192,4 +213,6 @@ export function ActivityProps({ pose }: { pose: ActivityPose }) {
       )}
     </group>
   );
+  // The local avatar and all its descendants are hidden in first person.
+  return firstPersonLaptop ? createPortal(model, scene) : model;
 }
