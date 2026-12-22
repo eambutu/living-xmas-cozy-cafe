@@ -577,12 +577,13 @@ jobs:
       contents: read
     if: always() && !cancelled() && needs.build-batch.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     container:
       image: ${{ needs.select-batch.outputs.ci_image }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - name: Checkout base main commit
         uses: actions/checkout@v7
@@ -658,13 +659,13 @@ jobs:
         if: needs.select-batch.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: Full 8-shard pre-merge verification (shard ${{ matrix.shard }}/8)
-        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/8
+      - name: Full 16-shard pre-merge verification (shard ${{ matrix.shard }}/16)
+        run: node scripts/run-smoke-shard.mjs --subset=full --shard=${{ matrix.shard }}/16
 
-      - name: Summarize Playwright results (train shard ${{ matrix.shard }}/8)
+      - name: Summarize Playwright results (train shard ${{ matrix.shard }}/16)
         if: always()
         continue-on-error: true
-        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Merge Train Full Suite (shard ${{ matrix.shard }}/8)" playwright-report/results.json
+        run: node scripts/summarize-playwright-results.mjs --expected-reports=1 --title="Merge Train Full Suite (shard ${{ matrix.shard }}/16)" playwright-report/results.json
 
       - name: Upload Playwright results
         if: always()

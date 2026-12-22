@@ -170,7 +170,7 @@ function formatEjectionComment({
     );
   } else {
     lines.push(
-      `Pre-merge verification failed during the **full 8-shard Playwright suite** (\`build=${buildResult || "unknown"}\`, \`verify=${verifyResult || "unknown"}\`) when tested on top of \`main\`.`,
+      `Pre-merge verification failed during the **full 16-shard Playwright suite** (\`build=${buildResult || "unknown"}\`, \`verify=${verifyResult || "unknown"}\`) when tested on top of \`main\`.`,
     );
   }
 
