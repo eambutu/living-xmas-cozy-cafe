@@ -1595,6 +1595,7 @@ for (const hasTouch of [false, true]) {
       await idea.fill("Add a link to example.com");
       await submit.click();
       await expect(dialog.getByRole("alert")).toHaveText(ideaValidationMessage);
+      await expect(dialog.getByText(/Don’t include your name, email address or phone number/)).toBeVisible();
       expect(await layout()).toEqual(initial);
       await idea.fill(prompt);
       await expect(dialog.getByRole("alert")).toHaveCount(0);

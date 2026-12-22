@@ -110,6 +110,8 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
   const validLength = prompt.length <= MAX_IDEA_LENGTH && normalized.length >= 12 && normalized.length <= MAX_IDEA_LENGTH;
   const canSubmit = validLength && !sending && !preparing && !signingOut;
   const showLengthError = !validLength && draft !== undefined;
+  const lengthHint = `Use 12–${MAX_IDEA_LENGTH} characters of plain text. Leave out links and formatting.`;
+  const feedback = error || (showLengthError ? lengthHint : "");
 
   const editing = typing && !sending && !result;
   useEffect(() => {
@@ -188,18 +190,16 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
           <div className="menu-note mt-1 flex items-start justify-between gap-2">
-            <span key={showLengthError ? "alert" : "hint"} role={showLengthError ? "alert" : undefined}
-              className={showLengthError ? "text-[#912f27]" : undefined}>
-              {error && signedIn ? "Public via your GitHub account" : `12–${MAX_IDEA_LENGTH} characters · Plain text`}
-            </span>
+            <div className="grid flex-1">
+              {/* Reserve space for the longest error without hiding the privacy warning. */}
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1">{ideaValidationMessage}</span>
+              {feedback
+                ? <p role="alert" className="col-start-1 row-start-1 text-[#912f27]">{feedback}</p>
+                : <p className="col-start-1 row-start-1">{lengthHint}</p>}
+            </div>
             <span id="idea-count" className="w-[9ch] shrink-0 whitespace-nowrap text-right font-mono">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
-          <div className="menu-note grid">
-            {/* Size the shared note slot for the longest intake error at the current width. */}
-            <span aria-hidden="true" className="invisible col-start-1 row-start-1">{ideaValidationMessage}</span>
-            <p className={`col-start-1 row-start-1 ${error ? "invisible" : ""}`}>{privacyNote}</p>
-            {error && <p role="alert" className="col-start-1 row-start-1 text-[#912f27]">{error}</p>}
-          </div>
+          <p className="menu-note">{privacyNote}</p>
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
           {githubAuth.configured && !signedIn && (
