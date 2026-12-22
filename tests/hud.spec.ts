@@ -149,6 +149,9 @@ test("Cafe menu and slash picker only offer available commands", async ({ page }
   await panel.getByRole("button", { name: "Show slash commands" }).click();
   const options = page.getByRole("listbox", { name: "Chat commands" }).getByRole("option");
   await expect(options).toContainText(["/factory", "/weather"]);
+  await options.filter({ hasText: "/weather" }).click();
+  await expect(page.getByRole("dialog", { name: "Winter menu" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /weather|location/i })).toBeVisible();
 
   disabled.push("world-feed");
   await page.reload();
