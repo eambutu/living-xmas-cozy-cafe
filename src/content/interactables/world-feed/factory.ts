@@ -41,11 +41,12 @@ export function pullLabel(pull: Change) {
 
 export function factory(
   feed: Feed,
-  tab: "All" | "Roadmap" | "PRs" | "My Tasks" = "All",
+  // The Factory floor uses the issue-only Roadmap listing for its parcels.
+  view: "Board" | "My Tasks" | "PRs" | "Roadmap" = "Board",
   saved: number[] = [],
   resolved: RoadmapItem[] = [],
 ) {
-  const mine = tab === "My Tasks";
+  const mine = view === "My Tasks";
   const missing = new Set(saved);
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
@@ -82,16 +83,18 @@ export function factory(
   let hasHolds = false;
   const represented = new Set<number>();
   function placeIssue(issue: RoadmapItem) {
+    const pulls = linkedPulls.get(issue.number) ?? [];
+    // The issue card owns all its PRs, including merges for partial work.
+    pulls.forEach(pr => represented.add(pr.number));
     if (issue.state === "closed") {
       if (issue.status === "Declined") lanes.Declined.push(issue);
-      else if (mine) lanes.Shipped.push(issue);
+      else lanes.Shipped.push(issue);
       return;
     }
+    const open = pulls.filter(pr => pr.state === "open");
     const blocked = issue.dependsOn.some(id => dependencies.get(id) !== "done");
     if (blocked) hasHolds = true;
-    const open = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
     // A linked PR does not clear triage.
-    open.forEach(pr => represented.add(pr.number));
     if (open.length && !issue.labels.some(label => label.toLowerCase() === "status:triage")) {
       // One roadmap card per task. Surface failures before ongoing or ready work.
       const states = open.map(pullStage);
@@ -107,7 +110,8 @@ export function factory(
   for (const issue of feed.issues) {
     const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
     if (bookmarked && issue.state === "open") activeCount++;
-    if (tab !== "PRs" && (!mine || bookmarked)) placeIssue(issue);
+    if (view === "PRs" || (view === "Roadmap" && issue.state === "closed")) continue;
+    if (!mine || bookmarked) placeIssue(issue);
   }
   if (!feed.sampleIssues) {
     for (const issue of resolved) {
@@ -116,13 +120,27 @@ export function factory(
       if (mine) placeIssue(issue);
     }
   }
-  if (!mine && tab !== "Roadmap") {
+  if (view === "Board" || view === "PRs") {
     for (const pull of feed.pulls) {
+      if (represented.has(pull.number)) continue;
       if (pull.merged) lanes.Shipped.push(pull);
-      else if (pull.state === "open" && !represented.has(pull.number)) lanes[pullStage(pull)].push(pull);
+      else if (pull.state === "open") lanes[pullStage(pull)].push(pull);
     }
   }
   return { lanes, dependencies, linkedPulls, hasHolds, activeCount, missing: [...missing] };
+}
+
+export function recentActivity(
+  lanes: ReturnType<typeof factory>["lanes"],
+  linkedPulls: Map<number, Change[]>,
+  shown: readonly Stage[] = stages,
+) {
+  return shown.flatMap(stage => lanes[stage].map(item => {
+    const pulls = "area" in item ? linkedPulls.get(item.number) ?? [] : [];
+    const updatedAt = [item, ...pulls].reduce((latest, change) =>
+      Math.max(latest, Date.parse(change.updatedAt) || 0), 0);
+    return { stage, item, updatedAt };
+  })).sort((a, b) => b.updatedAt - a.updatedAt || b.item.number - a.item.number);
 }
 
 export function searchTokens(query: string): string[] {
@@ -146,7 +164,7 @@ export function matchesSearch(
   if ("area" in item) {
     parts.push(item.area);
     for (const pr of linkedPulls?.get(item.number) ?? []) {
-      parts.push(`#${pr.number}`, pr.title, `@${pr.author}`, ...pr.labels);
+      parts.push("pull request", `#${pr.number}`, pr.title, `@${pr.author}`, ...pr.labels);
     }
   } else {
     parts.push("pull request");
@@ -165,6 +183,15 @@ export function matchesMissingIssue(id: number, query: string): boolean {
   return tokens.every(token => haystack.includes(token));
 }
 
+export function matchesArea(item: RoadmapItem | Change, area: RoadmapItem["area"]) {
+  if ("area" in item) return item.area === area;
+  const label = "area:" + area.toLowerCase().replace(" & ", "-").replaceAll(" ", "-");
+  return item.labels.some(value => {
+    const name = value.toLowerCase();
+    return name === label || (area === "Factory" && name === "area:ci");
+  });
+}
+
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
   options: { query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>; receiptNumber?: number } = {},
@@ -173,7 +200,7 @@ export function filterLanes(
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
-      (!area || ("area" in item && item.area === area))
+      (!area || matchesArea(item, area))
       && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
     );
   }

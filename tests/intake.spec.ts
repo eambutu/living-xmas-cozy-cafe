@@ -972,11 +972,10 @@ test("declined visitor issues stay distinct from shipped tasks and cannot supply
     expect(screened).toMatchObject({ number: closed.number, title: "Declined idea", status: "Declined" });
   }
   const feed = { sampleIssues: false, samplePulls: false, issues: [declined, completed], pulls: [] };
-  for (const tab of ["All", "Roadmap"] as const) {
-    const { lanes } = factory(feed, tab);
-    expect(lanes.Declined).toEqual([declined]);
-    expect(lanes.Shipped).toEqual([]);
-  }
+  const { lanes } = factory(feed, "Board");
+  expect(lanes.Declined).toEqual([declined]);
+  expect(lanes.Shipped).toEqual([completed]);
+  expect(factory(feed, "Roadmap").lanes.Declined).toEqual([]);
   expect(factory(feed, "PRs").lanes.Declined).toEqual([]);
   const mine = factory(feed, "My Tasks", [123, 124, 125], [duplicate]);
   expect(mine.lanes.Declined).toEqual([declined, duplicate]);
@@ -1204,17 +1203,17 @@ test("parseBookmarkSnapshots and factory resolve older bookmarked issues only fo
   expect(myTasks.activeCount).toBe(1);
   expect(myTasks.missing).toEqual([999]);
 
-  // Main feed tabs stay scoped to the live feed window and never let bookmarks alter public dependencies.
+  // The board stays scoped to the live feed window and never lets bookmarks alter public dependencies.
   const dependent = parseIssue({
     number: 263, state: "open", title: "Needs fireplace poker", body: "Depends on #260",
     labels: [{ name: "roadmap" }, { name: "area:rooms" }],
     user: { login: "eambutu" }, updated_at: "2026-12-19T14:00:00Z",
   })[0];
-  const allTab = factory({ ...liveFeed, issues: [dependent] }, "All", [260, 262, 999], [shipped, openOlder]);
-  expect(allTab.lanes.Shipped).toEqual([]);
-  expect(allTab.lanes.Queued).toEqual([]);
-  expect(allTab.lanes.Blocked).toEqual([dependent]);
-  expect(allTab.activeCount).toBe(1);
+  const board = factory({ ...liveFeed, issues: [dependent] }, "Board", [260, 262, 999], [shipped, openOlder]);
+  expect(board.lanes.Shipped).toEqual([]);
+  expect(board.lanes.Queued).toEqual([]);
+  expect(board.lanes.Blocked).toEqual([dependent]);
+  expect(board.activeCount).toBe(1);
 });
 
 test("Factory and My Tasks show expandable Declined notes on phones without counting them as Shipped", async ({ page }) => {
@@ -1248,8 +1247,9 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   await expect(card.getByRole("blockquote")).toContainText("@" + closingReply.user.login);
   await expect(card.getByRole("link", { name: "View issue #123 on GitHub" })).toHaveAttribute("href", recent.url);
   await page.screenshot({ path: "smoke-screenshots/factory-declined.png" });
-  await board.getByRole("button", { name: "Roadmap" }).click();
+  await board.getByRole("button", { name: "Recent activity" }).click();
   await expect(board.getByRole("article")).toHaveCount(1);
+  await expect(card).toContainText("Declined");
   await expect(board).not.toContainText("Completed issues");
   await page.setViewportSize({ width: 360, height: 800 });
   await board.getByRole("button", { name: /My Tasks.*0/ }).click();
@@ -1659,8 +1659,8 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
 
   // Stage filter + search + two-step Escape.
-  await board.getByRole("button", { name: "All", exact: true }).click();
-  await pipeline.getByRole("button", { name: "4 Shipped", exact: true }).click();
+  await board.getByRole("button", { name: "All issues", exact: true }).click();
+  await pipeline.getByRole("button", { name: "5 Shipped", exact: true }).click();
   await search.fill("#42");
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
   await expect(board.locator("article.factory-ticket")).toContainText("Find guests across rooms");

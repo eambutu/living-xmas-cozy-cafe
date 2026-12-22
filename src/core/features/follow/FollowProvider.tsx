@@ -14,6 +14,7 @@ import type { WorldGuest } from "../../../../party/protocol";
 import type { PortalDefinition } from "@/sdk/types";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useMovement } from "../movement/MovementProvider";
 import { usePresence } from "../presence/PresenceProvider";
 
@@ -37,6 +38,7 @@ export function useFollow(): FollowContextValue {
 export function FollowProvider({ children }: { children: React.ReactNode }) {
   const { room } = useRoomTransport();
   const { directory, setSelectedGuestId } = useDirectoryStore();
+  const { isBlocked } = useModeration();
   const { selfId, players } = usePresence();
   const {
     autoWalk,
@@ -124,9 +126,15 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
     setDirectoryFollowing,
   ]);
 
+  useEffect(() => {
+    if (followingGuest && isBlocked(followingGuest)) {
+      stopFollowing();
+    }
+  }, [followingGuest, isBlocked, stopFollowing]);
+
   const followGuest = useCallback(
     (guest: WorldGuest) => {
-      if (guest.id === (directory.selfId ?? selfId)) return;
+      if (guest.id === (directory.selfId ?? selfId) || isBlocked(guest)) return;
       autoWalk.current = null;
       closeOverlays();
       setSelectedGuestId(null);
@@ -134,7 +142,7 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
       followingIdRef.current = guest.id;
       setFollowingId(guest.id);
     },
-    [directory.selfId, selfId, autoWalk, closeOverlays, setSelectedGuestId],
+    [directory.selfId, selfId, autoWalk, closeOverlays, setSelectedGuestId, isBlocked],
   );
 
   const value = useMemo<FollowContextValue>(

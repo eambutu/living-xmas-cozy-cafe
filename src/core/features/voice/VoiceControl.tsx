@@ -6,6 +6,7 @@ import { MenuAction, MenuRule, MenuSheet, MenuTabs } from "@/sdk/Menu";
 import { useHudUi } from "../../hud/HudUiContext";
 import { hudEnamel, hudParchment, hudPill, hudPillAction } from "../../hudStyles";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { MicIcon } from "./MicIcon";
@@ -89,6 +90,7 @@ export function VoiceControl() {
   const { soundMuted } = useNotifications();
   const { connected } = useRoomTransport();
   const { players, selfPlayer, tutorial } = usePresence();
+  const { isBlocked } = useModeration();
   const { talkSlot, overlayOpen } = useHudUi();
   const [open, setOpen] = useState(false);
   const [tipDismissed, setTipDismissed] = useState(false);
@@ -135,7 +137,7 @@ export function VoiceControl() {
   const showTip = !tipDismissed && !open && !voice.enabled && !voice.joining && connected &&
     !overlayOpen && tutorial.step === "done" &&
     Object.values(players).some((peer) =>
-      peer.id !== selfPlayer.id && peer.voiceEnabled && computeVoiceGain(
+      peer.id !== selfPlayer.id && !isBlocked(peer) && peer.voiceEnabled && computeVoiceGain(
         avatarDistance(selfPlayer.position, peer.position),
         voice.isPeerMuted(peer.id), soundMuted, voice.muteAll, voice.volume,
       ) > VOICE_SILENCE_THRESHOLD,

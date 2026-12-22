@@ -110,9 +110,14 @@ export function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   if (typeof raw.timestamp !== "number" || !Number.isFinite(raw.timestamp)) {
     return null;
   }
+  const senderVisitorId =
+    typeof raw.senderVisitorId === "string" && KEY_RE.test(raw.senderVisitorId)
+      ? raw.senderVisitorId
+      : undefined;
   return {
     id: raw.id,
     senderId: raw.senderId,
+    ...(senderVisitorId ? { senderVisitorId } : {}),
     senderName: guestName(raw.senderName) || "Guest",
     ...body,
     position: sanitizeVec3(raw.position),

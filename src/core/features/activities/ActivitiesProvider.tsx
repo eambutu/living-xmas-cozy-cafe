@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { hasSnowballs, inSnowballRange, SNOWBALL_COOLDOWN_MS, type Activity, type Snowball } from "../../../../party/protocol";
 import { prepareActivity } from "../../../../party/servings";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useModeration } from "../moderation/ModerationProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useServingsStore } from "../servings/ServingsProvider";
 import { useTavernProps } from "../tavern-props/TavernPropsProvider";
@@ -28,12 +29,20 @@ export function useActivities(): ActivitiesContextValue {
 
 function useSnowballs() {
   const { roomSlug, subscribeMessage, serverNow, connected } = useRoomTransport();
+  const { presentRef, localPlayer } = usePresence();
+  const { isBlockedRef } = useModeration();
   const [throws, setThrows] = useState<Snowball[]>([]);
 
   useEffect(() => {
     if (!connected || !hasSnowballs(roomSlug)) return;
     const timers = new Set<number>();
     const unsubscribe = subscribeMessage("snowball", (ball) => {
+      if (
+        ball.senderId !== localPlayer.current.id &&
+        isBlockedRef.current(presentRef.current.get(ball.senderId) ?? ball.senderId)
+      ) {
+        return;
+      }
       const remaining = SNOWBALL_COOLDOWN_MS - Math.max(0, serverNow() - ball.at);
       if (remaining <= 0) return;
       setThrows((prev) => [...prev, ball]);
@@ -48,19 +57,27 @@ function useSnowballs() {
       timers.forEach((timer) => window.clearTimeout(timer));
       setThrows([]);
     };
-  }, [connected, roomSlug, serverNow, subscribeMessage]);
+  }, [connected, roomSlug, serverNow, subscribeMessage, presentRef, localPlayer, isBlockedRef]);
   return throws;
 }
 
 export function ActivitiesProvider({ children }: { children: React.ReactNode }) {
   const { send: sendSocket } = useRoomTransport();
-  const snowballs = useSnowballs();
+  const rawSnowballs = useSnowballs();
   const { selfPlayer, players, localPlayer, patchLocal, savePreferredActivity } = usePresence();
+  const { isBlocked } = useModeration();
+  const snowballs = useMemo(
+    () =>
+      rawSnowballs.filter(
+        (ball) => ball.senderId === selfPlayer.id || !isBlocked(players[ball.senderId] ?? ball.senderId),
+      ),
+    [rawSnowballs, selfPlayer.id, players, isBlocked],
+  );
   const [chosen, setChosen] = useState<string>();
   const aim = useMemo(() => {
     if (selfPlayer.snowball !== "aiming" || selfPlayer.snowballsOff || selfPlayer.away) return;
     const targets = Object.values(players).filter((guest) =>
-      guest.id !== selfPlayer.id && !guest.away && !guest.snowballsOff &&
+      guest.id !== selfPlayer.id && !guest.away && !guest.snowballsOff && !isBlocked(guest) &&
       inSnowballRange(selfPlayer.position, guest.position)
     );
     const index = Math.max(0, targets.findIndex((guest) => guest.id === chosen));
@@ -70,7 +87,7 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
         ? () => setChosen(targets[(index + 1) % targets.length].id)
         : undefined,
     };
-  }, [selfPlayer, players, chosen]);
+  }, [selfPlayer, players, chosen, isBlocked]);
   const { settings, pending, slideCoaster } = useServingsStore();
   const { candles } = useTavernProps();
 
