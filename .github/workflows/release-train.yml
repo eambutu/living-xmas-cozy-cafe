@@ -14,7 +14,7 @@ on:
         default: false
 
 concurrency:
-  group: ${{ inputs.skip_tests == true && 'release-train-hotfix' || 'release-train' }}
+  group: release-train${{ inputs.skip_tests == true && '-hotfix' || '' }}
   cancel-in-progress: false
 
 permissions:
