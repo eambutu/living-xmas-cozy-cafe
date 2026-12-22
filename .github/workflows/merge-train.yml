@@ -107,6 +107,8 @@ jobs:
             } = require("./scripts/review-gate.cjs");
             const {
               failureMarkerForSha,
+              findReusableVerification,
+              GATE_PATH_RE,
               parseBatchPrInput,
               selectBatch,
             } = require("./scripts/merge-train-batch.cjs");
@@ -258,7 +260,15 @@ jobs:
                     DOCS_ONLY_RE.test(f.filename) &&
                     (!f.previous_filename || DOCS_ONLY_RE.test(f.previous_filename)),
                 );
-              return { contentOnly, docsOnly, touchesCiImage };
+              // An incomplete file list counts as touching the gate.
+              const touchesGate =
+                files.length !== expectedChangedFiles ||
+                files.some(
+                  (f) =>
+                    GATE_PATH_RE.test(f.filename) ||
+                    (f.previous_filename && GATE_PATH_RE.test(f.previous_filename)),
+                );
+              return { contentOnly, docsOnly, touchesCiImage, touchesGate };
             }
 
             async function fetchFreshPr(number) {
@@ -305,7 +315,7 @@ jobs:
               const hasReadyLabel = labels.has("ready-to-merge");
               const isInRepo =
                 (pr.headRepository?.nameWithOwner || "").toLowerCase() === repoFullName;
-              const { contentOnly, docsOnly, touchesCiImage } = await inspectPrFiles(
+              const { contentOnly, docsOnly, touchesCiImage, touchesGate } = await inspectPrFiles(
                 pr.baseRefOid,
                 pr.headRefOid,
                 pr.changedFiles,
@@ -404,6 +414,7 @@ jobs:
                 hasReadyLabel,
                 docsOnly,
                 touchesCiImage,
+                touchesGate,
                 isInRepo,
                 contentOnly,
               });
@@ -431,13 +442,33 @@ jobs:
             });
             const baseSha = mainRef.data.object.sha;
 
+            // Skip the second build + smoke when the PR's own CI already tested this exact merge.
+            let skipFullSuite = selection.skipFullSuite;
+            if (!skipFullSuite) {
+              const reuse = await findReusableVerification(github, {
+                owner,
+                repo,
+                baseSha,
+                batch: selection.batch,
+                isRetry:
+                  requestedBatchPrs.length > 0 ||
+                  String(context.payload.inputs?.force_fast_subset) === "true",
+              });
+              skipFullSuite = reuse.reusable;
+              core.info(
+                reuse.reusable
+                  ? `Reusing CI Guardrails run ${reuse.runId}: it already tested merge ${reuse.mergeSha.slice(0, 7)} on main@${baseSha.slice(0, 7)}.`
+                  : `Running batch verification (${reuse.reason}).`,
+              );
+            }
+
             core.setOutput("batch_json", JSON.stringify(selection.batch));
             core.setOutput("batch_size", String(selection.batch.length));
             core.setOutput("base_sha", baseSha);
-            core.setOutput("skip_full_suite", String(selection.skipFullSuite));
+            core.setOutput("skip_full_suite", String(skipFullSuite));
             core.setOutput("remaining_candidates", String(selection.remainingCount));
             core.info(
-              `Selected batch (${selection.batch.length}): ${selection.batch.map((p) => `#${p.number}@${p.headRefOid.slice(0, 7)}`).join(", ")} against main@${baseSha.slice(0, 7)} (skip_full_suite=${selection.skipFullSuite}, remaining=${selection.remainingCount}).`,
+              `Selected batch (${selection.batch.length}): ${selection.batch.map((p) => `#${p.number}@${p.headRefOid.slice(0, 7)}`).join(", ")} against main@${baseSha.slice(0, 7)} (skip_full_suite=${skipFullSuite}, remaining=${selection.remainingCount}).`,
             );
 
       - name: Detect pre-baked GHCR CI image
@@ -884,7 +915,7 @@ jobs:
                       if (item.touchesCiImage) anyTouchesCiImage = true;
                       core.info(
                         skipFull
-                          ? `Squash-merged docs-only PR #${item.number} at ${item.headRefOid}.`
+                          ? `Squash-merged PR #${item.number} at ${item.headRefOid} (docs-only or already verified by CI Guardrails).`
                           : `Squash-merged PR #${item.number} at ${item.headRefOid} from verified ${batch.length}-PR bundle.`,
                       );
 
