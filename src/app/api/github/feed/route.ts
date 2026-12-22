@@ -356,7 +356,7 @@ export async function GET(request: Request) {
     if (!ids) return Response.json({ error: "Invalid ids parameter" }, { status: 400 });
     return Response.json({ issues: await lookupIssues(ids) });
   }
-  // Fetch only when the leaderboard is opened, not on every world feed poll.
+  // The basement leaderboard has a separate intake window from the World Feed.
   if (params.get("prompters") === "1") {
     if (!feedCache.prompters || feedCache.prompters.until <= Date.now()) {
       feedCache.prompters = { until: Date.now() + 5 * ttl, result: loadPrompters().catch(() => null) };

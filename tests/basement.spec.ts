@@ -821,9 +821,8 @@ test.describe("Factory health dashboard on a narrow phone", () => {
       }],
     };
     await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
-    await page.goto("/?open=world-feed");
-    const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
-    await sheet.getByRole("button", { name: "Health", exact: true }).tap();
+    await page.goto("/?open=factory-health");
+    const sheet = page.getByRole("dialog", { name: "Factory Health" });
     const metrics = sheet.getByRole("region", { name: "Factory health" });
     await expect(metrics).toContainText(/Merges \/ hr\s*4\.0/);
     await expect(metrics).toContainText(/Median queue\s*0\.5m/);
@@ -852,6 +851,56 @@ test.describe("Factory health dashboard on a narrow phone", () => {
   });
 });
 
+for (const mobile of [false, true]) {
+  const device = mobile ? "phone" : "desktop";
+  test.describe("Basement side monitors on " + device, () => {
+    test.use({ hasTouch: mobile, isMobile: mobile, viewport: mobile ? { width: 844, height: 390 } : { width: 1600, height: 900 } });
+
+    test("open Factory Health on the left and Top Prompters on the right", async ({ page }) => {
+      const health = { queueMinutes: 1.5, mergesPerHour: 6, redMinutes: 0, mergeBuckets: [2, 3, 1, 2, 3, 1] };
+      const people = ["Pine", "Juniper", "Maple", "Mochi", "Birch"].map((name, i) => ({
+        name, ideas: [5, 9, 12, 3, 1][i], declined: 0, shipped: [],
+      }));
+      await page.route("**/api/github/feed", route => route.fulfill({
+        json: { ...sampleFeed, health, recentCi: { completed: 20, passed: 19 } },
+      }));
+      let requests = 0;
+      await page.route("**/api/github/feed?prompters=1", route => {
+        requests++;
+        return route.fulfill({ json: people });
+      });
+      await visit(page, "basement", [0, 0, -2.6]);
+      await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+      await page.waitForFunction(() => !!window.cafeScene.getObjectByName("Top Prompters"));
+      const cameraX = await page.evaluate(() => window.cafeCamera.position.x);
+      await page.screenshot({ path: "smoke-screenshots/monitors-" + device + ".png" });
+      for (const title of ["Factory Health", "Top Prompters"]) {
+        const center = await page.evaluate(title => {
+          const screen = window.cafeScene.getObjectByName(title)!;
+          return screen.getWorldPosition(screen.position.clone()).toArray();
+        }, title);
+        expect(Math.sign(center[0])).toBe(title === "Factory Health" ? -1 : 1);
+        const point = await project(page, center);
+        if (mobile) await page.touchscreen.tap(point.x, point.y);
+        else await page.mouse.click(point.x, point.y);
+        const sheet = page.getByRole("dialog", { name: title });
+        if (title === "Factory Health") {
+          await expect(sheet).toContainText(/CI pass rate\s*95%/);
+          await expect(sheet.getByRole("button", { name: "Triage" })).toBeVisible();
+          await page.screenshot({ path: "smoke-screenshots/health-" + device + ".png" });
+        } else {
+          await expect(sheet.getByRole("listitem").first()).toContainText("Maple");
+          expect(requests).toBe(1);
+        }
+        if (mobile) await sheet.getByRole("button", { name: "Close" }).tap();
+        else await page.keyboard.press("Escape");
+        await expect(sheet).toBeHidden();
+        await page.waitForFunction(x => Math.abs(window.cafeCamera.position.x - x) < 0.05, cameraX);
+      }
+    });
+  });
+}
+
 test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) => {
   test.setTimeout(120_000);
   const errors: string[] = [];
@@ -874,6 +923,8 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   await click(-2.8, 2.86, -4.7);
   const wall = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(wall).toBeVisible();
+  await expect(wall.getByRole("button", { name: /Health|Prompters/ })).toHaveCount(0);
+  await expect(wall.getByRole("button", { name: /My Tasks/ })).toBeVisible();
   await expect(wall.getByRole("link").first()).toHaveAttribute("href", feed.pulls[0].url);
   const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
   for (const [stage, items] of Object.entries(factory(feed).lanes)) {

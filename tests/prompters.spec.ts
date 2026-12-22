@@ -81,6 +81,14 @@ test("prompters use a separate cached intake window without fallback rankings", 
   }
 });
 
+test("an unavailable leaderboard never shows sample rankings", async ({ page }) => {
+  await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ status: 503, body: "null" }));
+  await page.goto("/?open=prompters");
+  const sheet = page.getByRole("dialog", { name: "Top Prompters" });
+  await expect(sheet.getByRole("status")).toContainText("Rankings are unavailable", { timeout: 15_000 });
+  await expect(sheet.getByRole("listitem")).toHaveCount(0);
+});
+
 const people: Prompter[] = [
   { name: "Juniper", ideas: 9, declined: 0, shipped: [
     { number: 82, title: "Hang paper lanterns by the hearth" },
@@ -100,17 +108,16 @@ for (const mobile of [false, true]) {
       if (mobile) await page.addInitScript(() => Reflect.deleteProperty(AbortSignal, "any"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
       await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: people }));
-      await page.goto("/?open=world-feed");
-      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      await page.goto("/?open=prompters");
+      const sheet = page.getByRole("dialog", { name: "Top Prompters" });
       const press = async (name: string | RegExp) => {
         const button = sheet.getByRole("button", { name, exact: true });
         if (mobile) await button.tap();
         else await button.click();
       };
-      await press("Prompters");
       const board = sheet.getByRole("region", { name: "Top prompters" });
       const first = board.getByRole("listitem").first();
-      await expect(first).toContainText("Maple");
+      await expect(first).toContainText("Maple", { timeout: 15_000 });
       await press("Shipped");
       await expect(first).toContainText("Juniper");
       await press(/Juniper/);
@@ -126,8 +133,8 @@ for (const mobile of [false, true]) {
       await expect(first).toContainText("Maple");
       if (mobile) await page.setViewportSize({ width: 320, height: 640 });
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await press("All");
-      await expect(sheet.getByRole("searchbox")).toBeVisible();
+      await press("Close");
+      await expect(sheet).toBeHidden();
     });
   });
 }

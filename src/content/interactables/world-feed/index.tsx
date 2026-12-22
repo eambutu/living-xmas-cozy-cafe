@@ -11,14 +11,11 @@ import {
   factory, feedSource, filterLanes, matchesMissingIssue, matchesSearch, pullLabel, pullStage, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
-import { HealthPanel } from "./HealthPanel";
-import { Prompters } from "./Prompters";
-import { factoryHealth } from "./health";
-import { clipTitle, dashboard, ribbon } from "./healthWall";
+import { clipTitle } from "./SideMonitor";
 import "./board.css";
 
 // Share the guest's view between the DOM and Fiber roots.
-const tabs = ["All", "PRs", "Roadmap", "Health"] as const;
+const tabs = ["All", "PRs", "Roadmap"] as const;
 let selected: typeof tabs[number] = "All";
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -258,8 +255,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
-  const [panel, setPanel] = useState<"My Tasks" | "Prompters" | null>(section === "mine" || issue ? "My Tasks" : null);
-  const mine = panel === "My Tasks";
+  const [mine, setMine] = useState(section === "mine" || issue > 0);
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
@@ -269,7 +265,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
-    mine ? "My Tasks" : tab === "Health" ? "All" : tab,
+    mine ? "My Tasks" : tab,
     saved,
     resolved,
   );
@@ -319,7 +315,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
-  const body = panel === "Prompters" ? <Prompters /> : !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
+  const body = (
     <>
       <div className="factory-search menu-bar" role="search">
         <input
@@ -413,16 +409,13 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     </>
   );
   return (
-    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + (panel === "Prompters" ? "Idea Drop" : feedSource(feed))} onClose={onClose}>
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
       <div className="factory-tools">
         <MenuTabs label="World feed">
-          {([...tabs, "Prompters", "My Tasks"] as const).map(name => (
-            <button key={name} aria-pressed={panel ? panel === name : !focus && tab === name} onClick={() => {
-              if (name === "My Tasks" || name === "Prompters") setPanel(name);
-              else {
-                setPanel(null);
-                select(name);
-              }
+          {([...tabs, "My Tasks"] as const).map(name => (
+            <button key={name} aria-pressed={mine ? name === "My Tasks" : !focus && tab === name} onClick={() => {
+              setMine(name === "My Tasks");
+              if (name !== "My Tasks") select(name);
               setFocus(undefined);
               setArea(undefined);
             }}>{name}{name === "My Tasks" && (
@@ -466,10 +459,9 @@ const arc = 0.96;
 const width = 1728;
 const height = 600;
 const tabX = 820;
-const tabWidth = 216;
+const tabWidth = 864 / tabs.length;
 
 function display(feed: Feed, tab: typeof selected, page: number) {
-  const health = factoryHealth(feed);
   const texture = paint(width, height, c => {
     const bg = c.createLinearGradient(0, 0, width, height);
     bg.addColorStop(0, "#10395b");
@@ -498,8 +490,6 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       c.fillText(name, x + tabWidth / 2 - 6, 94, tabWidth - 32);
     });
     c.textAlign = "left";
-    ribbon(c, health);
-    if (tab === "Health") return dashboard(c, health);
     const { lanes, dependencies } = factory(feed, tab);
     // Show one entry per active stage first. Guests with reduced motion
     // stay on this first page, even when the intake lane has many items.
@@ -511,12 +501,12 @@ function display(feed: Feed, tab: typeof selected, page: number) {
       const column = (width - 110) / stages.length;
       c.fillStyle = ["#89fffa", "#ffae9a", "#ffda83", "#84deff", "#ffda83", "#b1d6ff", "#ffae9a", "#c6acff", "#79ffe5"][index];
       const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
-      c.fillText(lanes[stage].length + " " + label, 58 + index * column, 241, column - 12);
+      c.fillText(lanes[stage].length + " " + label, 58 + index * column, 190, column - 12);
     });
     if (!items.length) c.fillText("Propose an Idea on GitHub ↗", 65, 300);
     for (let i = 0; i < Math.min(3, items.length); i++) {
       const { item, stage } = items[(start + i) % items.length];
-      const y = 258 + i * 108;
+      const y = 216 + i * 125;
       c.fillStyle = "#90c2ff44";
       c.fillRect(52, y, width - 104, 3);
       c.fillStyle = "#79ffe5";
@@ -547,10 +537,10 @@ function Wall() {
   const tab = useTab();
   const [page, setPage] = useState(0);
   useEffect(() => {
-    if (tab === "Health" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => setPage(previous => previous + 1), 7200);
     return () => window.clearInterval(timer);
-  }, [tab]);
+  }, []);
   const screen = usePainting(useCallback(() => display(feed, tab, page), [feed, tab, page]));
   return (
     <group position={[0, 2.57, radius]}>
