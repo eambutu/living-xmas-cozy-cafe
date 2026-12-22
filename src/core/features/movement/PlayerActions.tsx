@@ -33,7 +33,7 @@ export function WalkStick() {
 
   useEffect(() => {
     if (!touchSprint || typeof window.matchMedia !== "function") return;
-    const hidden = window.matchMedia("(min-width: 640px) and (not (pointer: coarse))");
+    const hidden = window.matchMedia("(min-width: 40rem) and (not (pointer: coarse))");
     const sync = () => {
       if (hidden.matches) clearTouchSprint();
     };
