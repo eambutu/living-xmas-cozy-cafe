@@ -98,16 +98,16 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     placeAtServe(spot, match.serving === "west" ? Math.PI / 2 : -Math.PI / 2);
   }, [serveKey, match, placeAtServe]);
   useEffect(() => {
-    const activeMatch = !!match?.ball;
-    if (wasInMatch.current && !activeMatch) {
+    const inActiveMatch = !!match?.ball && (match.teams.west.includes(selfId) || match.teams.east.includes(selfId));
+    if (wasInMatch.current && !inActiveMatch) {
       const side = serviceSide(selfPlayer.position);
       if (side) {
         const [, , z] = selfPlayer.position;
         placeAtServe([side === "west" ? -4.0 : 6.0, 0, z], side === "west" ? Math.PI / 2 : -Math.PI / 2);
       }
     }
-    wasInMatch.current = activeMatch;
-  }, [match?.ball, placeAtServe, selfPlayer.position]);
+    wasInMatch.current = inActiveMatch;
+  }, [match, selfId, placeAtServe, selfPlayer.position]);
   const canHit = !match?.ball || (!match.winner && standing === ball.lastSide &&
     (ball.rally ? match.teams[standing].includes(selfId) : serverId(match) === selfId));
   const canBlock = !match?.ball || (!match.winner && !!standing && match.teams[standing].includes(selfId));
