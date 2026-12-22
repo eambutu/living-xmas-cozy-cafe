@@ -136,6 +136,33 @@ test("roadmap sync cannot announce Building until triage clears", () => {
   expect(building[0].stageChanges).toEqual([{ stage: "Building", at: clear.created_at }]);
 });
 
+test("removing the last progress status returns a roadmap task to the default queue", () => {
+  const at = "2026-01-01T02:00:00.000Z";
+  for (const labels of [["roadmap"], ["roadmap", "intake"], ["area:rooms"]]) {
+    const issues = parseIssue({ number: 52, title: "Lantern", state: "open", labels, updated_at: at });
+    addStageChanges(issues, [], [
+      { issue: { number: 52 }, event: "unlabeled", created_at: at, label: { name: "status:in-progress" } },
+    ]);
+    expect(issues[0].stageChanges).toEqual([{ stage: "Queued", at }]);
+  }
+});
+
+test("CI retry activity uses attempt order rather than original run creation order", () => {
+  const at = (hour: number) => "2026-01-01T" + hour + ":00:00.000Z";
+  const row = { number: 167, state: "open", title: "Lamp", labels: ["area:rooms"], created_at: at(10),
+    updated_at: at(17), head: { sha: "sha" } };
+  const [pr] = parsePull(row);
+  const run = { pull_requests: [{ number: 167 }], head_sha: "sha", status: "completed" };
+  addCheckHistory(pr, row, { workflow_runs: [
+    { ...run, created_at: at(12), updated_at: at(13), conclusion: "failure" },
+    { ...run, created_at: at(11), run_started_at: at(14), updated_at: at(15), conclusion: "success" },
+  ] });
+  expect(pr.stageChanges).toEqual([
+    { stage: "Checks pending", at: at(14) }, { stage: "Checks passed", at: at(15) },
+    { stage: "Checks pending", at: at(12) }, { stage: "Needs Fix", at: at(13) },
+  ]);
+});
+
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {
   const row = {
     number: 51, state: "open", title: "Add a snow globe", updated_at: "2026-12-20T04:51:38Z",

@@ -389,10 +389,11 @@ export function parsePull(row: unknown): Change[] {
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
-function labelStage(labels: Set<string>) {
+function labelStage(labels: Set<string>, includeDefault = false) {
   if (labels.has("status:triage")) return "Intake";
   if (labels.has("status:in-progress")) return "Building";
   if (labels.has("status:ready") || labels.has("status:queued")) return "Queued";
+  if (labels.has("roadmap") || [...labels].some(label => groups.has(label))) return includeDefault ? "Queued" : undefined;
   if (labels.has("intake")) return "Intake";
 }
 
@@ -419,14 +420,22 @@ export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: 
     if (!record(event.label) || typeof event.label.name !== "string") continue;
     const label = event.label.name.toLowerCase();
     const active = labels.get(item.number);
-    if (!active || !["intake", "status:triage", "status:in-progress", "status:ready", "status:queued"].includes(label)) continue;
+    if (!active) continue;
+    const membership = label === "roadmap" || groups.has(label);
+    if (!membership && !["intake", "status:triage", "status:in-progress", "status:ready", "status:queued"].includes(label)) continue;
     if (event.event === "labeled") active.add(label);
     else if (event.event === "unlabeled") active.delete(label);
     else continue;
-    const stage = labelStage(active);
+    // Removing a status can expose the default roadmap queue. Still keep
+    // an explicit ready/queued event when no earlier status is recorded.
+    const includeDefault = membership || event.event === "unlabeled";
+    const stage = labelStage(active, includeDefault);
     if (event.event === "labeled") active.delete(label);
     else active.add(label);
-    if (stage && stage !== labelStage(active)) (item.stageChanges ??= []).push({ stage, at });
+    if (!stage || stage === labelStage(active, includeDefault)) continue;
+    // A single update may clear triage and apply ready in the same second.
+    const last = item.stageChanges?.at(-1);
+    if (last?.stage !== stage || last.at !== at) (item.stageChanges ??= []).push({ stage, at });
   }
 }
 
@@ -452,11 +461,15 @@ export function addCheckHistory(item: Change, row: unknown, runs: unknown, rows:
   const matches = matchesPull(row, rows);
   const opened = item.createdAt ? Date.parse(item.createdAt) : -Infinity;
   const until = Math.min(Date.now(), item.mergedAt ? Date.parse(item.mergedAt) : Infinity);
+  // GitHub orders by creation, but a retry keeps its original creation date.
+  const attempts = runs.workflow_runs.flatMap((run: unknown) => {
+    if (!record(run) || !matches(run)) return [];
+    const time = run.run_started_at ?? run.created_at;
+    const start = typeof time === "string" ? Date.parse(time) : NaN;
+    return start >= opened && start <= until ? [{ run, start }] : [];
+  }).sort((a, b) => b.start - a.start);
   let nextStart = Infinity;
-  for (const run of runs.workflow_runs) {
-    if (!record(run) || typeof run.created_at !== "string" || !matches(run)) continue;
-    const start = Date.parse(run.created_at);
-    if (!Number.isFinite(start) || start < opened || start > until) continue;
+  for (const { run, start } of attempts) {
     const changes = item.stageChanges ??= [];
     changes.push({ stage: "Checks pending", at: new Date(start).toISOString() });
     const end = typeof run.updated_at === "string" ? Date.parse(run.updated_at) : NaN;
