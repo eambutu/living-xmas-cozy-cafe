@@ -163,6 +163,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
             <CourtControls
               scopeRef={scopeRef}
               scored={!!active}
+              serving={!!active && !match.winner && !active.rally && serving === selfId}
               rally={active ? active.rally : rally}
               showTips={tips.visible}
               canHit={canHit}
@@ -182,7 +183,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
             <p className="font-normal">
               {!connected ? "Connect to the room to play a match." :
                 active && !team ? "Match in progress. Watch the score here until the court is free." :
-                active ? "Bump from your side to serve or return." :
+                active ? "Press H to serve; bump, set, or spike to return." :
                 !standing ? "Step inside the court lines to play a match." :
                 <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
             </p>
