@@ -290,9 +290,11 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
     files.length ? `in ${files.slice(0, 2).join(", ")}` : "",
     "— comment before it merges.",
   ].filter(Boolean).join(" ");
-  const customSummary = sanitizeQuestionSnippet(latest.payload.summary, 160);
+  const rawSummary = typeof latest.payload.summary === "string"
+    ? clean(stripQuestionMarkdown(latest.payload.summary), 2000)
+    : "";
   const summary =
-    (customSummary && !promotionalDecisionText(customSummary) ? customSummary : "") ||
+    (rawSummary && !promotionalDecisionText(rawSummary) ? sanitizeQuestionSnippet(rawSummary, 160) : "") ||
     sanitizeQuestionSnippet(fallbackSummary, 160) ||
     "May revert recently merged changes — comment before it merges.";
   const rawUrl = typeof latest.row.html_url === "string" ? latest.row.html_url : "";

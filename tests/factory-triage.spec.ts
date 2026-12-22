@@ -57,6 +57,17 @@ test("Factory triage screens advertising even in trusted replies", () => {
     })} -->`,
   }], "abc1234");
   expect(promoAlert?.summary).toBe("May revert changes from #40 in src/content/rooms/tavern/index.tsx — comment before it merges.");
+  const truncatedPromoAlert = parseRegressionAlert([{
+    ...owner,
+    body: `<!-- pr-regression-alert:v1 ${JSON.stringify({
+      headSha: "abc1234",
+      affectedPrs: [40],
+      affectedContributors: ["eambutu"],
+      files: ["src/content/rooms/tavern/index.tsx"],
+      summary: `${"Winter roast blends keep the cafe cozy all season long. ".repeat(4)}Use coupon code WINTER at checkout.`,
+    })} -->`,
+  }], "abc1234");
+  expect(truncatedPromoAlert?.summary).toBe("May revert changes from #40 in src/content/rooms/tavern/index.tsx — comment before it merges.");
 });
 
 test("Factory triage counts visitor decisions and orders declines by closure, not edits", () => {
