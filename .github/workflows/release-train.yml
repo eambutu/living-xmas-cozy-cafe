@@ -267,18 +267,29 @@ jobs:
         uses: actions/github-script@v7
         env:
           PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
-          PROMOTED: ${{ steps.promote.outputs.promoted }}
-          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
+          MAIN_CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
           SHOULD_DEPLOY_PARTYKIT: ${{ steps.check-partykit.outputs.should_deploy }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             const { owner, repo } = context.repo;
-            const sha = process.env.PROMOTED_SHA;
+            const prodSha = process.env.PROMOTED_SHA;
+            const mainSha = process.env.MAIN_CANDIDATE_SHA;
 
             if (process.env.SHOULD_DEPLOY_PARTYKIT === "true") {
-              if (process.env.PROMOTED === "true" && process.env.HAS_APP_TOKEN === "true") {
-                core.info(`Skipping duplicate deploy-partykit.yml dispatch for ${sha} (App-authenticated push already triggers push handler).`);
+              const { data: deployRuns } = await github.rest.actions.listWorkflowRuns({
+                owner,
+                repo,
+                workflow_id: "deploy-partykit.yml",
+                branch: "production",
+                head_sha: prodSha,
+                per_page: 5,
+              });
+              const activeRun = (deployRuns.workflow_runs || []).some((r) =>
+                ["queued", "in_progress", "requested", "waiting", "pending"].includes(r.status),
+              );
+              if (activeRun) {
+                core.info(`deploy-partykit.yml is already active for production@${prodSha} — skipping duplicate dispatch.`);
               } else {
                 await github.rest.actions.createWorkflowDispatch({
                   owner,
@@ -286,7 +297,7 @@ jobs:
                   workflow_id: "deploy-partykit.yml",
                   ref: "production",
                 });
-                core.info(`Dispatched deploy-partykit.yml on production for ${sha}.`);
+                core.info(`Dispatched deploy-partykit.yml on production for ${prodSha}.`);
               }
             }
 
@@ -295,7 +306,7 @@ jobs:
               repo,
               workflow_id: "ci-guardrails.yml",
               branch: "main",
-              head_sha: sha,
+              head_sha: mainSha,
               per_page: 1,
             });
             if ((data.total_count || 0) === 0) {
@@ -305,9 +316,9 @@ jobs:
                 workflow_id: "ci-guardrails.yml",
                 ref: "main",
               });
-              core.info(`Dispatched ci-guardrails.yml on main for ${sha}.`);
+              core.info(`Dispatched ci-guardrails.yml on main for ${mainSha}.`);
             } else {
-              core.info(`ci-guardrails.yml already ran for main@${sha} — skipping duplicate dispatch.`);
+              core.info(`ci-guardrails.yml already ran for main@${mainSha} — skipping duplicate dispatch.`);
             }
 
       - name: Fail job if candidate verification failed
