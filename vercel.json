@@ -1,0 +1,4 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "ignoreCommand": "ref=\"${VERCEL_GIT_COMMIT_REF:-}\"; [ -n \"$ref\" ] || exit 1; [ \"$ref\" = main ] || exit 0; base=\"${VERCEL_GIT_PREVIOUS_SHA:-}\"; [ -n \"$base\" ] || exit 1; git merge-base --is-ancestor \"$base\" HEAD || exit 1; git diff --quiet --no-ext-diff --no-renames \"$base\" HEAD -- . ':(top,exclude)docs/**' ':(top,exclude).github/**' ':(top,exclude)tests/**' ':(top,exclude)party/**' ':(top,exclude)wrangler.toml' ':(top,exclude)README.md' ':(top,exclude)CHANGELOG.md' ':(top,exclude)CONTRIBUTING.md' || exit 1"
+}
