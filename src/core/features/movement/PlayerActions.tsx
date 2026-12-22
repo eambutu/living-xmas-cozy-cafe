@@ -106,60 +106,60 @@ export function WalkStick() {
   }
 
   return (
-    <div
-      ref={anchor}
-      className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 size-[104px] select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:block"
-    >
+    <div className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:block">
+      <div ref={anchor} className="relative size-[104px] shrink-0">
+        <div
+          data-walk-zone
+          className="pointer-events-auto absolute -top-10 -bottom-3 -left-4 touch-none max-sm:-right-12 sm:-right-3"
+          onPointerDown={(e) => {
+            if (!e.isPrimary || !anchor.current || !ring.current) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const box = anchor.current.getBoundingClientRect();
+            const offsetX = e.clientX - (box.left + box.width / 2);
+            const offsetY = e.clientY - (box.top + box.height / 2);
+            origin.current = { x: e.clientX, y: e.clientY };
+            ring.current.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+            ring.current.dataset.active = "true";
+            drag(e);
+          }}
+          onPointerMove={drag}
+          onLostPointerCapture={() => {
+            origin.current = null;
+            walkInput.current = { x: 0, z: 0 };
+            if (knob.current) knob.current.style.transform = "";
+            if (ring.current) {
+              ring.current.style.transform = "";
+              delete ring.current.dataset.active;
+            }
+          }}
+        />
+        <div
+          ref={ring}
+          aria-label="Drag to walk"
+          role="group"
+          className="pointer-events-none grid size-[104px] place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/40 shadow-md transition-colors data-[active=true]:border-[#fff3db]/80 data-[active=true]:bg-[#39201a]/55"
+        >
+          <span ref={knob} className="grid size-11 place-items-center rounded-full bg-[#fff3d9]/90 shadow-sm">
+            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#594237" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 5 3-3 3 3m0 14-3 3-3-3M5 9l-3 3 3 3m14 0 3-3-3-3" />
+            </svg>
+          </span>
+        </div>
+      </div>
       <button
         type="button"
+        data-sprint-toggle
         aria-label="Sprint"
         aria-pressed={touchSprint}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={toggleTouchSprint}
-        className={`${hudEnamel} ${hudPillAction} pointer-events-auto absolute z-10 flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-1.5 px-3 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912] max-sm:top-3 max-sm:left-full max-sm:ml-2 sm:-top-14 sm:left-0`}
+        className={`${hudEnamel} ${hudPillAction} pointer-events-auto absolute -top-14 left-0 z-10 flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-1.5 px-3 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912]`}
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
           <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
         </svg>
         Sprint
       </button>
-      <div
-        data-walk-zone
-        className="pointer-events-auto absolute -top-10 -bottom-3 -left-4 touch-none max-sm:-right-12 sm:-right-3"
-        onPointerDown={(e) => {
-          if (!e.isPrimary || !anchor.current || !ring.current) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          const box = anchor.current.getBoundingClientRect();
-          const offsetX = e.clientX - (box.left + box.width / 2);
-          const offsetY = e.clientY - (box.top + box.height / 2);
-          origin.current = { x: e.clientX, y: e.clientY };
-          ring.current.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
-          ring.current.dataset.active = "true";
-          drag(e);
-        }}
-        onPointerMove={drag}
-        onLostPointerCapture={() => {
-          origin.current = null;
-          walkInput.current = { x: 0, z: 0 };
-          if (knob.current) knob.current.style.transform = "";
-          if (ring.current) {
-            ring.current.style.transform = "";
-            delete ring.current.dataset.active;
-          }
-        }}
-      />
-      <div
-        ref={ring}
-        aria-label="Drag to walk"
-        role="group"
-        className="pointer-events-none grid size-[104px] place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/40 shadow-md transition-colors data-[active=true]:border-[#fff3db]/80 data-[active=true]:bg-[#39201a]/55"
-      >
-        <span ref={knob} className="grid size-11 place-items-center rounded-full bg-[#fff3d9]/90 shadow-sm">
-          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#594237" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m9 5 3-3 3 3m0 14-3 3-3-3M5 9l-3 3 3 3m14 0 3-3-3-3" />
-          </svg>
-        </span>
-      </div>
     </div>
   );
 }
