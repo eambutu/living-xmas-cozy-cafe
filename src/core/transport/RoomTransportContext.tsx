@@ -45,7 +45,7 @@ export type EventHandler = (
 export interface RoomTransportHooks {
   getSenderPosition?: (senderId: string) => Vec3 | undefined;
   getLocalPlayerPosition?: () => Vec3;
-  beforeEmoteEmit?: () => void;
+  flushWalkingPosition?: () => void;
   onOfflineLightSwitch?: (on: boolean) => void;
 }
 
@@ -716,7 +716,9 @@ function RoomTransportSession({
         const emote = namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT;
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
-        if (emote) hooksRef.current.beforeEmoteEmit?.();
+        if (emote || (namespace === "town-square" && event === "smooch")) {
+          hooksRef.current.flushWalkingPosition?.();
+        }
         send({ type: "ns_event", namespace, event, payload });
         // Court poses start on input. Their echoes carry the same start time.
         const court =

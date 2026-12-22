@@ -8,6 +8,7 @@ import {
   falloff,
   RoomPropTarget,
   Scenery,
+  snowman,
   useCozySfx,
   usePainting,
   WallLightSwitch,
@@ -15,7 +16,8 @@ import {
 } from "@sdk";
 import { TavernGate } from "./Gate";
 import { TownSquareLighting } from "./Lighting";
-import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SNOWMAN, SWITCH } from "./layout";
+import { Smooch } from "./Smooch";
+import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH } from "./layout";
 import { townSquare, townSquareAccents, townSquareLights } from "./scenery";
 
 const SNOW = "#eef7ff";
@@ -37,15 +39,17 @@ function Snowman() {
 
   return (
     <RoomPropTarget
-      id="town-square-snowman"
+      id={snowman.id}
       label="Boop the snowman"
-      position={[SNOWMAN.x, 0, SNOWMAN.z]}
+      position={[snowman.x, 0, snowman.z]}
+      interactionRadius={snowman.interactionRadius}
       cue={{ anchor: [0, 1.85, 0], radii: [0.6, 0.6] }}
       onInteract={() => {
         bumpedAt.current = clockTime.current;
         playSoftChime();
       }}
     >
+      <Smooch />
       <group ref={body} rotation-y={-0.5}>
         <mesh position-y={0.36} castShadow receiveShadow>
           <sphereGeometry args={[0.42, 16, 12]} />
@@ -153,7 +157,7 @@ export default defineRoom({
   slug: "town-square",
   title: "Snowy Town Square",
   description:
-    "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, boop the snowman, or head through the east gate to the skating rink.",
+    "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, boop or smooch the snowman, or head through the east gate to the skating rink.",
   spawnPosition: [-0.9, 0, 1.6],
   bounds: { minX: -8.6, maxX: 8.6, minZ: -6.6, maxZ: 6.8 },
   Lighting: TownSquareLighting,

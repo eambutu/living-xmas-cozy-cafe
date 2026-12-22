@@ -45,8 +45,8 @@ function Confetti() {
   );
 }
 
-export function CourtPill({ match, rally, canHit, canBlock, onAction }: {
-  match: BeachMatch | null; rally: number; canHit: boolean; canBlock: boolean; onAction?: (action: string) => void;
+export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onAction }: {
+  match: BeachMatch | null; rally: number; sideTouches?: number; canHit: boolean; canBlock: boolean; onAction?: (action: string) => void;
 }) {
   const scopeRef = useRef<HTMLDivElement>(null);
   const tips = useCourtTips();
@@ -120,7 +120,7 @@ export function CourtPill({ match, rally, canHit, canBlock, onAction }: {
               <div className="font-serif text-sm">
                 {active ? `West ${match.score.west} · ${match.score.east} East · Rally ${rally}` :
                   match ? `Waiting · ${match.teams.west.length + match.teams.east.length}/${mode * 2}` :
-                  <><span className="@max-[23rem]:hidden">Free play · </span>Rally {rally}</>}
+                  <><span className="@max-[23rem]:hidden">Free play · </span>Rally {rally}{sideTouches ? ` · ${sideTouches}/${MAX_SIDE_TOUCHES}` : ""}</>}
               </div>
               {active && (
                 <div className="text-[#ffe0a7]">

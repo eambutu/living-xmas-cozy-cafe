@@ -231,7 +231,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     registerHooks({
       getSenderPosition: (senderId) => presentRef.current.get(senderId)?.position,
       getLocalPlayerPosition: () => localPlayer.current.position,
-      beforeEmoteEmit: () => {
+      flushWalkingPosition: () => {
         if (localPlayer.current.seatId === undefined) {
           const { position, rotationY, coasting } = localPlayer.current;
           sendSocket({ type: "move", position, rotationY, walking: true, coasting });
