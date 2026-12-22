@@ -35,7 +35,7 @@ for (const touch of [false, true]) {
           id: String(i), senderId: i % 2 ? "jun" : "maple", senderName: i % 2 ? "Jun" : "Maple",
           text, position: [0, 0, 0], timestamp: Date.now() - 60_000,
         });
-        let nextId = conversation.length;
+        let nextId = 30;
         sendMessage = text => socket.send(JSON.stringify({ type: "chat", message: message(text, nextId++) }));
         socket.onMessage(raw => {
           const frame = JSON.parse(String(raw));
@@ -43,7 +43,7 @@ for (const touch of [false, true]) {
           if (frame.type !== "join") return;
           const recentChat = [
             { ...message("Out of earshot", -1), position: [50, 0, 0] },
-            ...conversation.map(message),
+            ...Array.from({ length: 29 }, (_, i) => message(conversation[i % conversation.length], i)),
           ];
           socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat, roomState: {} }));
         });
@@ -76,7 +76,7 @@ for (const touch of [false, true]) {
         await expect(field).toBeFocused();
       }
       await expect(collapse).toBeInViewport({ ratio: 1 });
-      await expect(rows).toHaveCount(conversation.length);
+      await expect(rows).toHaveCount(29);
       await expect(log).not.toContainText("Out of earshot");
       // Scrolling rounds to whole pixels even at fractional viewport heights.
       await expect(rows.last()).toBeInViewport({ ratio: 0.95 });
@@ -95,6 +95,19 @@ for (const touch of [false, true]) {
       sendMessage("Tea is ready!");
       await expect(log).toContainText("Tea is ready!");
       await expect(rows.first()).toBeInViewport({ ratio: 1 });
+      await expect(rows).toHaveCount(30);
+      const anchor = rows.nth(4);
+      const top = await anchor.evaluate(row => {
+        const log = row.parentElement!;
+        log.style.overflowAnchor = "none";
+        log.scrollTop += row.getBoundingClientRect().top - log.getBoundingClientRect().top;
+        return row.getBoundingClientRect().top;
+      });
+      await expect(rows.first()).not.toBeInViewport();
+      sendMessage("The kettle is warm.");
+      await expect(rows.last()).toContainText("The kettle is warm.");
+      await expect(rows.nth(3)).toContainText(conversation[4]);
+      expect(Math.abs((await rows.nth(3).boundingBox())!.y - top)).toBeLessThan(1);
       if (touch) await collapse.tap();
       else await collapse.press("Space");
       await expect(rows).toHaveCount(12);
