@@ -40,6 +40,7 @@ export function SpatialChatBar() {
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
   const reading = useRef<{ row: Element; offset: number } | null>(null);
+  const firstMessage = spatialChat[0]?.id;
   const lastMessage = spatialChat.at(-1)?.id;
   function showLatest() {
     const log = chatLog.current;
@@ -61,7 +62,7 @@ export function SpatialChatBar() {
         log.scrollTop = 0;
       }
     }
-  }, [lastMessage]);
+  }, [firstMessage, lastMessage]);
 
   const idleTimer = useRef<number | undefined>(undefined);
   const stopTyping = useCallback(() => {

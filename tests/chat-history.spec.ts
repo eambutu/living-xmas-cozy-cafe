@@ -52,14 +52,16 @@ for (const touch of [false, true]) {
     test("expand nearby history, read older messages and return to a draft", async ({ page }) => {
       test.setTimeout(90_000);
       await observeWorld(page);
-      let sendMessage!: (text: string) => void;
+      let sendMessage!: (text: string, distance?: number) => void;
       await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
         const message = (text: string, i: number) => ({
           id: String(i), senderId: i % 2 ? "jun" : "maple", senderName: i % 2 ? "Jun" : "Maple",
           text, position: [0, 0, 0], timestamp: Date.now() - 60_000,
         });
         let nextId = 30;
-        sendMessage = text => socket.send(JSON.stringify({ type: "chat", message: message(text, nextId++) }));
+        sendMessage = (text, distance = 0) => socket.send(JSON.stringify({
+          type: "chat", message: { ...message(text, nextId++), position: [distance, 0, 0] },
+        }));
         socket.onMessage(raw => {
           const frame = JSON.parse(String(raw));
           if (frame.type === "chat") sendMessage(frame.text);
@@ -131,6 +133,11 @@ for (const touch of [false, true]) {
       await expect(rows.last()).toContainText("The kettle is warm.");
       await expect(rows.nth(3)).toContainText(conversation[4]);
       expect(Math.abs((await rows.nth(3).boundingBox())!.y - top)).toBeLessThan(1);
+      // An unheard message still evicts a row, without changing the last visible message.
+      sendMessage("Out of earshot", 50);
+      await expect(rows).toHaveCount(29);
+      await expect(rows.nth(2)).toContainText(conversation[4]);
+      expect(Math.abs((await rows.nth(2).boundingBox())!.y - top)).toBeLessThan(1);
       if (touch) await collapse.tap();
       else await collapse.press("Space");
       await expect(rows).toHaveCount(12);
