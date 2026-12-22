@@ -48,7 +48,9 @@ export function VoiceControl() {
 
   const statusLabel = !voice.enabled
     ? "Voice"
-    : voice.micMuted
+    : voice.micTestActive
+      ? "Testing mic"
+      : voice.micMuted
       ? "Mic off"
       : voice.mode === "ptt"
         ? voice.pttActive ? "Talking" : voice.muteAll || soundMuted ? "PTT · Deafened" : "PTT · V"
