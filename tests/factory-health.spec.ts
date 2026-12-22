@@ -280,11 +280,8 @@ for (const mobile of [false, true]) {
       };
 
       await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
-      await page.goto("/?open=world-feed");
-      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
-      const healthTab = sheet.getByRole("button", { name: "Health", exact: true });
-      if (mobile) await healthTab.tap();
-      else await healthTab.click();
+      await page.goto("/?open=factory-health");
+      const sheet = page.getByRole("dialog", { name: "Factory Health" });
 
       const panel = sheet.getByRole("region", { name: "Factory health" });
       await expect(panel).toContainText("Needs Attention");
