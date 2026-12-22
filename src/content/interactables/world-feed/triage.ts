@@ -9,15 +9,19 @@ function holdReason(issue: RoadmapItem) {
   if (issue.attentionQuestion || labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
     return "Needs input";
   }
-  // A note can explain a triage hold, but can never clear one or approve work.
-  const hold = /^(?:(?:we(?:'re|’re| are)|this is|it is) )?(?:(?:still|currently) )?(?:on hold|holding|held|waiting (?:on|for)|awaiting|pending (?:a |an )?(?:decision|approval|owner))\b/i;
-  const [note] = (issue.triageNote?.snippet ?? "").split(/[.,;!?]|\b(?:but|and|while)\b/i, 1);
-  const released = /\b(?:no longer|not (?:needed|required|necessary)|(?:hold|block) (?:is |has been )?(?:lifted|cleared|released))\b/i;
-  // Outside intake, waiting for a build or tests isn't a product hold.
-  const productHold = /\b(?:on hold|held|holding|approval|decision|owner)\b/i;
-  if ((issue.status === "intake" || productHold.test(note)) && hold.test(note) && !released.test(note)) {
-    return "Triage on hold";
-  }
+  if (publicHold(issue.triageNote?.snippet ?? "")) return "Triage on hold";
+}
+
+// Only infer a hold from a leading status, never from mentions later in a build update.
+function publicHold(note: string) {
+  const status = note.replace(/^(?:(?:we(?:'re|’re| are)|this is|it is) )?(?:(?:still|currently) )?/i, "");
+  const explicitHold = /^(?:on hold|holding|held)\b/i;
+  const decisionWait = /^(?:waiting (?:on|for)|awaiting|pending) (?:an? |the )?(?:approval|decision|owner|input|clarification)\b/i;
+  if (!explicitHold.test(status) && !decisionWait.test(status)) return false;
+  const [lead] = status.split(/[.,;!?]|\b(?:but|and|while)\b/i, 1);
+  if (/\b(?:no longer|not (?:needed|required|necessary))\b/i.test(lead)) return false;
+  const release = /\b(?:no longer on hold|(?:hold|block) (?:is |has been )?(?:lifted|cleared|released)|(?:lifted|cleared|released) (?:the |this )?hold)\b/i;
+  return !release.test(note);
 }
 
 function pendingTriage(issue: RoadmapItem) {

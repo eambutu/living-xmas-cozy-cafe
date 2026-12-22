@@ -722,9 +722,11 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
   expect(triageSummary({ ...feed, issues: [cleared] }).Pending).toEqual([cleared]);
   const building = { ...released, status: "In Progress" as const, labels: ["roadmap", "status:in-progress"] };
   const paused = { ...building, triageNote: { ...released.triageNote, snippet: "On hold pending owner approval." } };
-  const testing = { ...building, number: 55, triageNote: { ...released.triageNote, snippet: "Waiting for CI." } };
-  const synced = { ...feed, issues: [paused, testing] };
+  const testing = { ...building, number: 55, triageNote: { ...released.triageNote, snippet: "Waiting for CI before owner review." } };
+  const lifted = { ...building, number: 56, triageNote: { ...released.triageNote, snippet: "On hold initially, but the hold has been lifted." } };
+  const synced = { ...feed, issues: [paused, testing, lifted] };
   expect(triageSummary(synced).Held).toEqual([paused]);
+  expect(attentionItems(synced).map(item => item.issue.number)).toEqual([paused.number]);
   expect(attentionItems(synced)[0].reasons).toEqual(["Triage on hold"]);
   for (const snippet of ["Still waiting on an owner decision.", "We're currently awaiting approval.", "Pending approval, but a mockup is not required."]) {
     const waiting = { ...released, triageNote: { ...released.triageNote, snippet } };
