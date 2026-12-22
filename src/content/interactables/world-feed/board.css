@@ -354,6 +354,32 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .factory-decision blockquote { min-width: 0; padding-left: 10px; border-left: 3px solid var(--brass); }
 .factory-decision footer { margin-top: 4px; font-size: 13px; color: var(--cocoa); }
 .factory-decision a { text-decoration: underline; color: var(--pine); }
+.factory-discussion {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 4px 8px 10px 18px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--brass);
+  background: #f6eddc;
+  color: var(--walnut);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.factory-discussion header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.factory-discussion h4 { margin-right: 8px; font: 650 16px var(--display); }
+.factory-discussion button { min-height: 44px; }
+.factory-discussion header button {
+  padding-inline: 10px;
+  border-radius: 6px;
+  color: var(--pine);
+  font-size: 13px;
+  font-weight: 700;
+}
+.factory-discussion header button[aria-pressed="true"] { background: var(--pine); color: #fff6e4; }
+.factory-discussion li { padding: 6px 0; }
+.factory-discussion li + li { border-top: 1px solid var(--hairline); }
+.factory-discussion li b { color: var(--pine); font-size: 13px; }
+.factory-discussion li p { white-space: pre-wrap; }
 .factory-ticket [data-dep] {
   padding: 4px 6px;
   font: bold 12px var(--font-mono);

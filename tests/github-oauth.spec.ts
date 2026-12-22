@@ -508,8 +508,16 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 
     // Open PR/issue succeeds with 201 and never leaks token.
     issueState = "open";
+    const cached = { until: Date.now() + 60_000, result: Promise.resolve(null) };
+    feedCache.comments.set("386:1", cached);
+    feedCache.comments.set("386:2", cached);
+    feedCache.comments.set("3860:1", cached);
     const okRes = await sendComment({ number: 386, body: "Love this cozy detail!" }, { "x-real-ip": "198.51.100.52" });
     expect(okRes.status).toBe(201);
+    expect(feedCache.comments.has("386:1")).toBe(false);
+    expect(feedCache.comments.has("386:2")).toBe(false);
+    expect(feedCache.comments.get("3860:1")).toBe(cached);
+    feedCache.comments.delete("3860:1");
     const okText = await okRes.text();
     expect(okText).not.toContain("ghu_comment_token");
     expect(JSON.parse(okText)).toEqual({

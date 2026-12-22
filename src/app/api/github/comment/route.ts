@@ -1,4 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
+import { feedCache } from "../feed/cache";
 import {
   GITHUB_API_VERSION,
   clearSessionCookie,
@@ -157,6 +158,9 @@ export async function POST(request: Request) {
       );
     }
 
+    for (const key of feedCache.comments.keys()) {
+      if (key.startsWith(payload.number + ":")) feedCache.comments.delete(key);
+    }
     const created = (await commentResponse.json()) as { id?: unknown; html_url?: unknown };
     const id = typeof created?.id === "number" && Number.isSafeInteger(created.id) ? created.id : 0;
     const rawUrl = typeof created?.html_url === "string" ? created.html_url : "";

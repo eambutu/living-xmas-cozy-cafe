@@ -8,6 +8,44 @@ import { factory } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
 
+test("public discussion pages coalesce, screen replies and share the bounded lookup window", async () => {
+  const original = globalThis.fetch;
+  const { lookupCount, lookupWindowStart } = feedCache;
+  const calls: string[] = [];
+  try {
+    feedCache.lookupWindowStart = Date.now();
+    feedCache.lookupCount = 0;
+    globalThis.fetch = async input => {
+      calls.push(String(input));
+      const row = { id: 71, user: { login: "Maple", email: "private" }, body: "**Warm** lanterns <!-- hidden -->" };
+      return Response.json([
+        row, { ...row, id: 72, body: "Buy now at https://example.com" },
+        { ...row, id: 73, user: { login: "Free-Crypto" } },
+        { ...row, id: 74, body: "<!-- devin-pr-monitoring-controls -->bot controls" },
+        { ...row, id: 75, body: "x".repeat(8001) }, null,
+      ], { headers: { Link: '<https://api.github.com/next>; rel="next"' } });
+    };
+    const read = (query: string) => GET(new Request("https://cafe.test/api/github/feed?comments=" + query));
+    for (const query of ["", "0", "1/labels", "-1", "42&page=0", "42&page=1.1"]) {
+      expect((await read(query)).status).toBe(400);
+    }
+    const responses = await Promise.all([read("642&page=2"), read("642&page=2")]);
+    for (const response of responses) {
+      expect(await response.json()).toEqual({
+        comments: [{ id: 71, author: "Maple", body: "Warm lanterns" }], more: true, hidden: true,
+      });
+    }
+    expect(calls).toEqual([`https://api.github.com/repos/${repository}/issues/642/comments?per_page=20&page=2`]);
+    feedCache.lookupCount = 60;
+    expect((await read("642")).status).toBe(503);
+    expect(calls).toHaveLength(1);
+  } finally {
+    globalThis.fetch = original;
+    feedCache.comments.clear();
+    Object.assign(feedCache, { lookupCount, lookupWindowStart });
+  }
+});
+
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
     number: 50, state: "open", title: "New\nroom", updated_at: "2026-12-20T04:51:38Z",

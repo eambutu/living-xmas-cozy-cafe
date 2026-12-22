@@ -105,6 +105,17 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
+// Public replies are not trusted triage decisions. Return only screened text,
+// never GitHub markup, embedded media or arbitrary links.
+export function parseComment(row: unknown) {
+  if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
+      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
+  const author = clean(row.user.login, 64);
+  const body = clean(stripQuestionMarkdown(row.body), 8000);
+  if (!author || !body || unsafePublicText(author) || unsafePublicText(body) || promotionalDecisionText(body)) return [];
+  return [{ id: row.id, author, body }];
+}
+
 // Extra screening for public decisions, not an intake rule for guest ideas.
 function promotionalDecisionText(text: string) {
   const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");

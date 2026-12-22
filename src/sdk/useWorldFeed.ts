@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { sampleFeed, type Prompter, type WorldFeed } from "./worldFeed";
+import { sampleFeed, type CommentPage, type Prompter, type WorldFeed } from "./worldFeed";
 
 let feed = sampleFeed;
 let timer: number | undefined;
@@ -62,6 +62,16 @@ const archive = () => sampleFeed;
 
 export function useWorldFeed(enabled = true) {
   return useSyncExternalStore(enabled ? subscribe : skipSubscription, enabled ? () => feed : archive, archive);
+}
+
+export async function readFeedComments(number: number, page: number, signal: AbortSignal): Promise<CommentPage> {
+  const response = await fetch(`/api/github/feed?comments=${number}&page=${page}`, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+  });
+  if (!response.ok) throw new Error("Comments unavailable");
+  const data = await response.json() as CommentPage;
+  if (!Array.isArray(data?.comments)) throw new Error("Invalid comments");
+  return data;
 }
 
 // The room display and its menu share the same five-minute intake window.
