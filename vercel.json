@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm run build:ci",
+  "ignoreCommand": "node scripts/vercel-ignore-build.mjs"
+}

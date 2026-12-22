@@ -1255,6 +1255,31 @@ test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and ca
     expect(second.status).toBe(200);
     expect((await second.json() as { issues: unknown[] }).issues).toHaveLength(2);
     expect(calls).toHaveLength(6);
+
+    // Background scans may use cache hits but cannot consume the interactive reserve.
+    feedCache.lookupCount = 29;
+    feedCache.issues.delete(261);
+    const url = "http://localhost/api/github/feed?ids=260,261";
+    const background = await GET(new Request(url, { headers: { "x-bookmark-lookup": "background" } }));
+    expect(await background.json()).toMatchObject({
+      issues: expect.arrayContaining([expect.objectContaining({ number: 261, status: "Declined" })]),
+      retryIds: [261],
+    });
+    expect(calls).toHaveLength(7);
+    const limited = await GET(new Request(url, { headers: { "x-bookmark-lookup": "background" } }));
+    expect((await limited.json()).issues).toEqual([body.issues.find(item => item.number === 260)]);
+    expect(calls).toHaveLength(7);
+    const interactive = await GET(new Request(url));
+    expect((await interactive.json()).issues).toEqual(body.issues);
+    expect(calls).toHaveLength(10);
+
+    // My Tasks joins the scan before its worker has acquired a token.
+    feedCache.issues.delete(261);
+    const scan = GET(new Request(url, { headers: { "x-bookmark-lookup": "background" } }));
+    const board = GET(new Request(url));
+    expect((await (await board).json()).issues).toEqual(body.issues);
+    expect((await (await scan).json()).issues).toEqual(body.issues);
+    expect(calls).toHaveLength(13);
   } finally {
     feedCache.until = 0;
     feedCache.result = undefined;

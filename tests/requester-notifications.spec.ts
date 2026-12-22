@@ -277,6 +277,97 @@ test("status transition detection and deduplication fire once per transition and
   expect(pendingToastNotifications(refreshed, {}, { "202:needs_attention": "0" })).toHaveLength(1);
 });
 
+test("decline updates are private to bookmarks, distinct from Shipped, and surface a delayed reason once", () => {
+  const closed = { ...baseIssue, state: "closed", state_reason: "not_planned", closed_at: baseIssue.updated_at };
+  const [issue] = parseIssue(closed);
+  const feed = { ...sampleFeed, sampleIssues: false, issues: [issue] };
+  expect(detectFactoryNotifications(feed, [102])).toEqual([]);
+  expect(detectFactoryNotifications({ ...feed, sampleIssues: true }, [101])).toEqual([]);
+  const first = detectFactoryNotifications(feed, [101, 101]);
+  expect(first).toMatchObject([{ kind: "declined", transitionKey: "101:declined" }]);
+  expect(pendingToastNotifications(first, { "101:closed": issue.updatedAt }, { "101:completed": "1" })).toEqual(first);
+  const dismissed = { "101:declined": first[0].version };
+  expect(pendingToastNotifications(first, {}, dismissed)).toEqual([]);
+  issue.triageNote = { author: "eambutu", snippet: "Duplicate of #98.", url: issue.url };
+  const explained = detectFactoryNotifications(feed, [101]);
+  expect(pendingToastNotifications(explained, dismissed, dismissed)).toHaveLength(1);
+  const viewed = { "101:declined": explained[0].version };
+  issue.updatedAt = "2026-12-22T12:00:00.000Z";
+  expect(pendingToastNotifications(detectFactoryNotifications(feed, [101]), viewed, {})).toEqual([]);
+  expect(pendingToastNotifications(explained, {}, viewed)).toEqual([]);
+  const reclosed = parseIssue({ ...closed, closed_at: issue.updatedAt, updated_at: issue.updatedAt });
+  const next = detectFactoryNotifications({ ...feed, issues: reclosed }, [101]);
+  expect(pendingToastNotifications(next, viewed, viewed)).toHaveLength(1);
+  const undated = detectFactoryNotifications({ ...feed, issues: [{ ...issue, closedAt: undefined }] }, [101]);
+  expect(pendingToastNotifications(next, { "101:declined": undated[0].version }, {})).toHaveLength(1);
+});
+
+test("decline toast and menu explain older ideas, persist dismissal and open My Tasks", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+  await page.setViewportSize({ width: 900, height: 640 });
+  const firstBatch = Array.from({ length: 25 }, (_, i) => 200 + i);
+  const [older] = parseIssue({ ...baseIssue, state: "closed", labels: ["intake", "duplicate"] });
+  older.triageNote = { author: "eambutu", snippet: "Duplicate of #98. We’re already building this.", url: older.url };
+  const [recent] = parseIssue({ ...baseIssue, state: "closed", number: 102, state_reason: "not_planned" });
+  await page.addInitScript(({ key, saved, older }) => {
+    localStorage.setItem(key, JSON.stringify(saved));
+    const fetch = window.fetch.bind(window);
+    const lookups: string[] = [];
+    const firstVisit = !sessionStorage.lookupBatches;
+    let releaseScan: () => void;
+    const scan = new Promise<void>(resolve => { releaseScan = resolve; });
+    window.fetch = async (input, init) => {
+      if (typeof input !== "string" || !input.startsWith("/api/github/feed?ids=")) return fetch(input, init);
+      const ids = new URL(input, location.href).searchParams.get("ids")!;
+      const mode = new Headers(init?.headers).get("x-bookmark-lookup") ?? "interactive";
+      lookups.push(mode + ":" + ids);
+      sessionStorage.setItem("lookupBatches", JSON.stringify(lookups));
+      if (ids.startsWith("200,") && mode === "background") {
+        if (firstVisit) await scan;
+        return Response.json({ issues: [], retryIds: [200] });
+      }
+      if (ids === "101") {
+        releaseScan();
+        return Response.json({ issues: [older] });
+      }
+      return Response.json({ issues: [] });
+    };
+  }, { key: BOOKMARKS_KEY, saved: [...firstBatch, 101, 102], older });
+  await page.route("**/api/github/feed", route => route.fulfill({
+    json: { sampleIssues: false, samplePulls: false, issues: [recent], pulls: [] },
+  }));
+  await page.goto("/?style=1");
+  const toast = page.getByTestId("factory-toast");
+  await expect(toast).toContainText("Your idea #102 was declined", { timeout: 20_000 });
+  await expect(toast).toContainText("No closing note available");
+  await toast.getByRole("button", { name: "Open My Tasks" }).click();
+  const dialog = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(dialog.getByRole("button", { name: "2 Declined" })).toBeVisible({ timeout: 20_000 });
+  await expect(dialog).toContainText(older.triageNote.snippet);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(toast).toHaveAttribute("data-notification-kind", "declined");
+  await expect(toast).toContainText("Your idea #101 was declined");
+  await expect(toast).toContainText(older.triageNote.snippet);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches)))
+    .toEqual(["background:" + firstBatch.join(","), "interactive:101", "interactive:200"]);
+  await expect(toast).toContainText("@eambutu");
+  await expect(toast.getByRole("link")).toHaveAttribute("href", older.url);
+  await page.screenshot({ path: "smoke-screenshots/decline-notification.png" });
+  await toast.getByRole("button", { name: "Dismiss factory notification" }).click();
+  await expect(toast).toHaveCount(0);
+  await page.reload();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await expect(menu).toHaveAccessibleDescription(/1 Factory update$/, { timeout: 20_000 });
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.lookupBatches)))
+    .toEqual(["background:" + firstBatch.join(","), "background:101"]);
+  await expect(toast).toHaveCount(0);
+  await menu.click();
+  const updates = page.getByRole("region", { name: "Factory updates" });
+  await expect(updates.getByRole("link", { name: /Declined.*#101/ })).toContainText(older.triageNote.snippet);
+  await expect(updates.getByRole("link")).toHaveCount(1);
+});
+
 test("HUD parchment toast renders for needs_attention and completed ideas and persists dismissal", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});

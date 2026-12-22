@@ -70,6 +70,8 @@ function useMenuRowVisible<T>(item: T, onView?: (item: T) => void) {
 
 function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: RoadmapItem) => void }) {
   const shipped = issue.status === "Shipped";
+  const declined = issue.status === "Declined";
+  const note = declined ? issue.triageNote : issue.attentionQuestion;
   const link = useMenuRowVisible(issue, onView);
 
   return (
@@ -84,15 +86,16 @@ function UpdateLink({ issue, onView }: { issue: RoadmapItem; onView?: (issue: Ro
     >
       <span className="min-w-0">
         <span className={shipped ? "font-bold text-[var(--pine)]" : "font-bold text-[var(--berry)]"}>
-          {shipped ? "Shipped" : "Needs your input"}
+          {shipped ? "Shipped" : declined ? "Declined" : "Needs your input"}
         </span>
         <span className="menu-note ml-2">#{issue.number}</span>
         <span className="line-clamp-2">{cleanIdeaTitle(issue.title)}</span>
-        {!shipped && issue.attentionQuestion && (
-          <span className="menu-note mt-0.5 line-clamp-2 block">
-            “{issue.attentionQuestion.snippet}” — @{issue.attentionQuestion.author}
+        {!shipped && note && (
+          <span className="menu-note mt-0.5 line-clamp-2 block wrap-anywhere">
+            “{note.snippet}” — @{note.author}
           </span>
         )}
+        {declined && !note && <span className="menu-note block">Check the issue for details.</span>}
       </span>
       <span aria-hidden="true" className="text-lg text-[var(--cocoa)]">↗</span>
       <span className="sr-only">Open on GitHub in a new tab</span>
@@ -283,7 +286,8 @@ export function FactoryToastBanner() {
 
   const { issue, kind, mergedPull } = current;
   const shipped = kind === "completed";
-  const githubHref = shipped
+  const declined = kind === "declined";
+  const githubHref = shipped || declined
     ? (mergedPull?.url ?? repoUrl + "/issues/" + issue.number)
     : repoUrl + "/issues/" + issue.number + "#new_comment_field";
 
@@ -304,7 +308,9 @@ export function FactoryToastBanner() {
           <p className="font-serif text-[13px] leading-snug font-bold text-[#452d21]">
             {shipped
               ? `Your idea #${issue.number} shipped!`
-              : `Factory needs your input on #${issue.number}`}
+              : declined
+                ? `Your idea #${issue.number} was declined`
+                : `Factory needs your input on #${issue.number}`}
           </p>
           {pendingToasts.length > 1 && (
             <span className="shrink-0 font-mono text-[11px] text-[#755d4d]">
@@ -312,7 +318,7 @@ export function FactoryToastBanner() {
             </span>
           )}
         </div>
-        {!shipped && issue.attentionQuestion ? (
+        {kind === "needs_attention" && issue.attentionQuestion ? (
           <p className="mt-0.5 line-clamp-2 text-[#5c4333]">
             “{issue.attentionQuestion.snippet}”{" "}
             <span className="text-[#755d4d]">— @{issue.attentionQuestion.author}</span>
@@ -322,8 +328,15 @@ export function FactoryToastBanner() {
             {cleanIdeaTitle(issue.title)}
           </p>
         )}
+        {declined && (
+          <p className="mt-1 wrap-anywhere text-[#5c4333]">
+            {issue.triageNote
+              ? <>“{issue.triageNote.snippet}” — @{issue.triageNote.author}</>
+              : "No closing note available here. Check the issue for details."}
+          </p>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {shipped ? (
+          {shipped || declined ? (
             <>
               {worldFeed?.Overlay && (
                 <button

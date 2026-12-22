@@ -1,5 +1,5 @@
-export const VOICE_FULL_CLARITY_RADIUS = 3.5;
-export const VOICE_HEARING_RADIUS = 12;
+export const VOICE_FULL_CLARITY_RADIUS = 4.9;
+export const VOICE_HEARING_RADIUS = 16.8;
 export const VOICE_SILENCE_THRESHOLD = 0.001;
 export const VOICE_MUTES_STORAGE_KEY = "cozy-cafe:voice-mutes:v1";
 export const VOICE_SETTINGS_STORAGE_KEY = "cozy-cafe:voice-settings:v1";

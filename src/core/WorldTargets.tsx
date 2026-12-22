@@ -272,6 +272,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   // The controller sends undefined during a walk and null on its final step.
   const settled = useSettled(selfPlayer.seatId === undefined);
   const [hover, setHover] = useState<{ id: string; hintOnly: boolean } | null>(null);
+  const hoverButton = useRef<string | null>(null);
   const timer = useRef<number>(undefined);
   const paused = !selfPlayer.name || !!(activeInteractableSlug || activePortalPrompt);
   const hovering = !paused && !!hover && targets.some((target) =>
@@ -303,14 +304,23 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
-    if (canvas.matches(":hover")) events.update?.();
+    if (canvas.matches(":hover")) {
+      if (hoverButton.current) {
+        const id = hoverButton.current;
+        hoverButton.current = null;
+        leave(id);
+      }
+      events.update?.();
+    }
   });
 
-  function promote(id: string, hintOnly = false) {
+  function promote(id: string, hintOnly = false, fromButton = false) {
     window.clearTimeout(timer.current);
+    hoverButton.current = fromButton ? id : null;
     setHover(prev => prev?.id === id && prev.hintOnly === hintOnly ? prev : { id, hintOnly });
   }
   function leave(id: string) {
+    if (hoverButton.current === id) hoverButton.current = null;
     // Bridge the gap between a mesh and its projected DOM button.
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setHover((prev) => prev?.id === id ? null : prev), 220);
@@ -404,7 +414,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
               aria-keyshortcuts={shortcut}
               aria-hidden={quiet || undefined}
               tabIndex={quiet ? -1 : undefined}
-              onPointerEnter={(e) => { if (e.pointerType === "mouse") promote(id); }}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") promote(id, false, true); }}
               onPointerLeave={() => leave(id)}
               onPointerMove={(e) => e.stopPropagation()}
               onClick={(e) => {

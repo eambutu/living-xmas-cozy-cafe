@@ -23,11 +23,12 @@ import {
 } from "../src/core/features/voice/voiceAudioTest";
 
 test("voice spatial gain attenuates smoothly with distance and respects volume and mute flags", () => {
+  expect(VOICE_FULL_CLARITY_RADIUS).toBeCloseTo(4.9, 5);
+  expect(VOICE_HEARING_RADIUS).toBeCloseTo(16.8, 5);
   expect(computeVoiceGain(0, false, false, false)).toBe(1);
   expect(computeVoiceGain(VOICE_FULL_CLARITY_RADIUS, false, false, false)).toBe(1);
   const mid = computeVoiceGain((VOICE_FULL_CLARITY_RADIUS + VOICE_HEARING_RADIUS) / 2, false, false, false);
-  expect(mid).toBeGreaterThan(0.1);
-  expect(mid).toBeLessThan(0.5);
+  expect(mid).toBeCloseTo(0.25, 5);
   expect(computeVoiceGain(VOICE_HEARING_RADIUS, false, false, false)).toBe(0);
   expect(computeVoiceGain(VOICE_HEARING_RADIUS + 5, false, false, false)).toBe(0);
 
