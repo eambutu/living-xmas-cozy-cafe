@@ -75,10 +75,13 @@ export function SpatialChatBar() {
     const anchor = reading.current.find(({ row }) => log.contains(row));
     if (anchor) {
       const target = log.scrollTop + anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const rounded = Math.round(target);
       const before = log.scrollTop;
-      log.scrollTop = Math.round(target);
+      log.scrollTop = rounded;
       if (log.scrollTop !== before) settlingScroll.current = true;
-      const drift = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      // Only carry subpixel rounding error when scrollTop was not clamped by scroll bounds.
+      const rawDrift = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      const drift = log.scrollTop === rounded && Math.abs(rawDrift) < 1 ? rawDrift : 0;
       rememberPosition(log, drift);
       return;
     }
