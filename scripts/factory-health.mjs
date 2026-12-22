@@ -9,6 +9,10 @@ const title = "Factory health";
 const label = "factory:alert";
 const workflow = "actions/workflows/ci-guardrails.yml/runs";
 
+export const DEFAULT_WORKFLOW_RUN_THROTTLE_MS = 10 * 60 * 1000;
+export const DEFAULT_STALE_MAIN_CI_MINUTES = 60;
+const CLOCK_SKEW_MS = 60 * 1000;
+
 export const HOTSPOT_ISSUE_MARKER = "<!-- factory-health:hotspot-refactor -->";
 export const HOTSPOT_ISSUE_TITLE = "Factory health: scoping refactor for PR file hotspots";
 export const HOTSPOT_ISSUE_LABELS = ["roadmap", "area:factory", "status:triage"];
@@ -153,7 +157,9 @@ const age = (end, start) => (Date.parse(end) - Date.parse(start)) / 60000;
 const gate = (run) => run.jobs?.find((job) => job.name === "build-and-smoke");
 const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
 const mainPush = (run) =>
-  (run.event === "push" || run.event === "workflow_dispatch") && run.head_branch === "main";
+  (run.event === "push" || run.event === "workflow_dispatch") &&
+  run.head_branch === "main" &&
+  !isForkRun(run);
 const isForkRun = (run) =>
   Boolean(run.head_repository?.id && run.repository?.id && run.head_repository.id !== run.repository.id);
 const oldOpen = (pr, now) => pr.state === "open" && now - Date.parse(pr.created_at) > hour;
@@ -309,11 +315,28 @@ export function health({ now, runs, pulls, hotspotConfig }) {
   const last = pushes.find(green);
   const firstBad = pushes.indexOf(last) === -1 ? pushes.at(-1) : pushes[pushes.indexOf(last) - 1];
   const lastGreenAt = last && (gate(last)?.completed_at ?? last.updated_at);
+  const latestMainRunStartMs = last ? Date.parse(last.created_at) : NaN;
+  const unverifiedMainMerges =
+    !firstBad && Number.isFinite(latestMainRunStartMs)
+      ? pulls
+          .filter((pr) => {
+            if (!pr?.merged_at || (pr.base?.ref && pr.base.ref !== "main")) return false;
+            const mergedMs = Date.parse(pr.merged_at);
+            return Number.isFinite(mergedMs) && mergedMs > latestMainRunStartMs && mergedMs <= now;
+          })
+          .sort((a, b) => Date.parse(a.merged_at) - Date.parse(b.merged_at))
+      : [];
+  const oldestUnverifiedMergeAt = unverifiedMainMerges[0]?.merged_at ?? null;
+  const staleMainCi =
+    Boolean(oldestUnverifiedMergeAt) &&
+    age(iso(now), oldestUnverifiedMergeAt) > DEFAULT_STALE_MAIN_CI_MINUTES;
   const redMinutes = !pushes.length
     ? null
-    : !firstBad
-      ? 0
-      : Math.max(0, age(iso(now), lastGreenAt ?? firstBad.created_at));
+    : firstBad
+      ? Math.max(0, age(iso(now), lastGreenAt ?? firstBad.created_at))
+      : staleMainCi
+        ? null
+        : 0;
   if (redMinutes > 20) alerts.push("main red > 20m");
   const windows = Object.fromEntries([2, 24].map((h) => [`${h}h`, windowStats(h, now, runs, pulls, alerts)]));
   const hotspots = detectHotspots({ now, pulls, config: hotspotConfig });
@@ -327,7 +350,12 @@ export function health({ now, runs, pulls, hotspotConfig }) {
   return {
     generatedAt: iso(now),
     alerts,
-    main: { redMinutes, lastGreenAt, firstBadSha: firstBad?.head_sha },
+    main: {
+      redMinutes,
+      lastGreenAt,
+      firstBadSha: firstBad?.head_sha,
+      ...(staleMainCi ? { stale: true, unverifiedMerges: unverifiedMainMerges.length } : {}),
+    },
     stuckPrs: pulls.filter((p) => oldOpen(p, now) && !runs.some(greenForPull(p, pulls))).map((p) => p.number),
     windows,
     hotspots,
@@ -378,12 +406,15 @@ export function render(report) {
     /[<`@]/g,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
+  const mainNote = report.main.stale
+    ? ` (stale: ${report.main.unverifiedMerges} merge${report.main.unverifiedMerges === 1 ? "" : "s"} since last main CI)`
+    : "";
   return [
     `Updated ${report.generatedAt} · ${report.alerts.join(" · ") || "No thresholds tripped"}`,
     daily.missingJobs || daily.missingReports
       ? "**Partial data** — missing jobs or reports; rates may change."
       : "",
-    `Main red (min): ${format(report.main.redMinutes)} · Open >60m without green PR head: ${report.stuckPrs.map((n) => "#" + n).join(", ") || "none"}`,
+    `Main red (min): ${format(report.main.redMinutes)}${mainNote} · Open >60m without green PR head: ${report.stuckPrs.map((n) => "#" + n).join(", ") || "none"}`,
     "",
     "| CI Guardrails | 2h | 24h |",
     "|---|---:|---:|",
@@ -1018,15 +1049,103 @@ export async function sweepIssues(
   return { closed, requeued };
 }
 
+export function parseReportGeneratedAt(body) {
+  if (typeof body !== "string" || !body) return null;
+  const match = body.match(
+    /<!-- factory-health:start -->\s*```json\s+([\s\S]*?)```\s*<!-- factory-health:end -->/,
+  );
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[1]);
+    if (typeof parsed?.generatedAt !== "string") return null;
+    const ms = Date.parse(parsed.generatedAt);
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readPublishedGeneratedAt(api, repo) {
+  const [owner, name] = repo.split("/");
+  const { data } = await api("graphql", "POST", {
+    query: `query($owner:String!, $name:String!) { repository(owner:$owner,name:$name) {
+      pinnedIssues(first:10) { nodes { issue { title number body author { ... on Bot { login } } } } }
+    } }`,
+    variables: { owner, name },
+  });
+  const pinned = data?.repository?.pinnedIssues?.nodes?.find((n) => n?.issue?.title === title)?.issue;
+  if (!pinned || !["github-actions", "github-actions[bot]"].includes(pinned.author?.login)) {
+    return null;
+  }
+  const generatedAtMs = parseReportGeneratedAt(pinned.body);
+  if (generatedAtMs == null) return null;
+  return { issueNumber: pinned.number, generatedAtMs };
+}
+
+export async function shouldThrottleRun({
+  api,
+  repo,
+  eventName,
+  now = Date.now(),
+  throttleMs = DEFAULT_WORKFLOW_RUN_THROTTLE_MS,
+  dry = false,
+}) {
+  if (dry || eventName !== "workflow_run" || !(Number.isFinite(throttleMs) && throttleMs > 0)) {
+    return { throttled: false, reason: "bypass" };
+  }
+  const published = await readPublishedGeneratedAt(api, repo);
+  if (!published) {
+    return { throttled: false, reason: "no-report" };
+  }
+  const ageMs = now - published.generatedAtMs;
+  if (ageMs >= -CLOCK_SKEW_MS && ageMs < throttleMs) {
+    return {
+      throttled: true,
+      reason: "fresh",
+      issueNumber: published.issueNumber,
+      generatedAt: iso(published.generatedAtMs),
+      ageMs,
+      throttleMs,
+    };
+  }
+  return {
+    throttled: false,
+    reason: "stale",
+    issueNumber: published.issueNumber,
+    generatedAt: iso(published.generatedAtMs),
+    ageMs,
+    throttleMs,
+  };
+}
+
 async function main() {
   const dry = process.argv.includes("--dry-run");
   const repo = process.env.GITHUB_REPOSITORY || "eambutu/living-xmas-cozy-cafe";
   const token = process.env.GITHUB_TOKEN;
   if (!dry && !token) throw new Error("GITHUB_TOKEN required");
   const api = github(repo, token);
+  const now = Date.now();
+  const throttleEnv = Number.parseInt(process.env.FACTORY_HEALTH_THROTTLE_MS || "", 10);
+  const throttleMs =
+    Number.isInteger(throttleEnv) && throttleEnv >= 0 ? throttleEnv : DEFAULT_WORKFLOW_RUN_THROTTLE_MS;
+  const throttle = await shouldThrottleRun({
+    api,
+    repo,
+    eventName: process.env.GITHUB_EVENT_NAME,
+    now,
+    throttleMs,
+    dry,
+  });
+  if (throttle.throttled) {
+    const ageMin = (Math.max(0, throttle.ageMs) / 60000).toFixed(1);
+    const windowMin = (throttle.throttleMs / 60000).toFixed(0);
+    console.log(
+      `Skipping Factory health refresh on workflow_run: report #${throttle.issueNumber} updated ${ageMin}m ago (< ${windowMin}m throttle).`,
+    );
+    return;
+  }
   const file = process.env.FACTORY_CACHE;
   const cache = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const now = Date.now();
   const { report, next, pulls } = await collect(api, now, cache, token ? 420 : 0, hotspotConfigFromEnv());
   if (dry) return console.log(render(report));
   if (file) writeFileSync(file, JSON.stringify(next));
