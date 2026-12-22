@@ -12,6 +12,7 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { HealthPanel } from "./HealthPanel";
+import { Prompters } from "./Prompters";
 import { factoryHealth } from "./health";
 import { clipTitle, dashboard, ribbon } from "./healthWall";
 import "./board.css";
@@ -257,7 +258,8 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
-  const [mine, setMine] = useState(section === "mine" || !!issue);
+  const [panel, setPanel] = useState<"My Tasks" | "Prompters" | null>(section === "mine" || issue ? "My Tasks" : null);
+  const mine = panel === "My Tasks";
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
@@ -317,7 +319,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   function ticket(item: Change | RoadmapItem) {
     return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
-  const body = !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
+  const body = panel === "Prompters" ? <Prompters /> : !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
     <>
       <div className="factory-search menu-bar" role="search">
         <input
@@ -411,13 +413,16 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     </>
   );
   return (
-    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + (panel === "Prompters" ? "Idea Drop" : feedSource(feed))} onClose={onClose}>
       <div className="factory-tools">
         <MenuTabs label="World feed">
-          {[...tabs, "My Tasks" as const].map(name => (
-            <button key={name} aria-pressed={name === "My Tasks" ? mine : !mine && !focus && tab === name} onClick={() => {
-              setMine(name === "My Tasks");
-              if (name !== "My Tasks") select(name);
+          {([...tabs, "Prompters", "My Tasks"] as const).map(name => (
+            <button key={name} aria-pressed={panel ? panel === name : !focus && tab === name} onClick={() => {
+              if (name === "My Tasks" || name === "Prompters") setPanel(name);
+              else {
+                setPanel(null);
+                select(name);
+              }
               setFocus(undefined);
               setArea(undefined);
             }}>{name}{name === "My Tasks" && (

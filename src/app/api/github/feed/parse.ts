@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -406,6 +406,34 @@ function requesterLine(body: unknown) {
       (contact !== undefined && (!contact.startsWith("GitHub ") || !publicHandle.test(contact.slice(7)))) ||
       unsafeVisitorText(rawRequester) || requesterSpam.test(folded) || requesterSpam.test(spelled)) return;
   return rawRequester;
+}
+
+// Declined ideas never enter the roadmap. Count outcomes without publishing
+// their titles, contact handles, receipt codes or raw visitor text.
+export function parsePrompters(rows: unknown[]): Prompter[] {
+  const people = new Map<string, Prompter>();
+  const seen = new Set<number>();
+  for (const row of rows) {
+    if (!record(row) || "pull_request" in row) continue;
+    const item = parse(row, "issues");
+    if (!item || seen.has(item.number)) continue;
+    const labels = item.labels.map(label => label.toLowerCase());
+    if (!labels.includes("intake") || labels.includes("invalid")) continue;
+    const name = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
+    if (!name || !/\p{L}/u.test(name) || name.toLowerCase() === "guest") continue;
+    seen.add(item.number);
+    const key = name.toLowerCase();
+    const person = people.get(key) ?? { name, ideas: 0, declined: 0, shipped: [] };
+    people.set(key, person);
+    person.ideas++;
+    if (item.state !== "closed" || row.state_reason === "duplicate" || labels.includes("duplicate")) continue;
+    if (row.state_reason === "not_planned" || labels.includes("wontfix")) {
+      person.declined++;
+    } else if (row.state_reason === "completed" && labels.includes("roadmap") && !isTriage(item) && !unsafeVisitorText(item.title)) {
+      person.shipped.push({ number: item.number, title: item.title.replace(/^Visitor idea \([a-z-]+\) — /, "") });
+    }
+  }
+  return [...people.values()];
 }
 
 export function isTriage(item: Change) {
