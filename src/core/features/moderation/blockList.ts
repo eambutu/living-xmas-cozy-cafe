@@ -64,12 +64,22 @@ export function sanitizeBlockedGuests(raw: unknown): BlockedGuestEntry[] {
   return entries;
 }
 
-export function loadBlockedGuests(
-  storage: Pick<Storage, "getItem"> | undefined = typeof window !== "undefined" ? window.localStorage : undefined,
-): BlockedGuestEntry[] {
-  if (!storage) return [];
+function getDefaultStorage(): Storage | undefined {
+  if (typeof window === "undefined") return undefined;
   try {
-    const raw = storage.getItem(BLOCKED_GUESTS_STORAGE_KEY);
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+export function loadBlockedGuests(
+  storage?: Pick<Storage, "getItem">,
+): BlockedGuestEntry[] {
+  const store = storage ?? getDefaultStorage();
+  if (!store) return [];
+  try {
+    const raw = store.getItem(BLOCKED_GUESTS_STORAGE_KEY);
     if (!raw) return [];
     return sanitizeBlockedGuests(JSON.parse(raw));
   } catch {
@@ -79,11 +89,12 @@ export function loadBlockedGuests(
 
 export function saveBlockedGuests(
   entries: readonly BlockedGuestEntry[],
-  storage: Pick<Storage, "setItem"> | undefined = typeof window !== "undefined" ? window.localStorage : undefined,
+  storage?: Pick<Storage, "setItem">,
 ): void {
-  if (!storage) return;
+  const store = storage ?? getDefaultStorage();
+  if (!store) return;
   try {
-    storage.setItem(
+    store.setItem(
       BLOCKED_GUESTS_STORAGE_KEY,
       JSON.stringify(entries.slice(0, MAX_BLOCKED_GUESTS)),
     );
