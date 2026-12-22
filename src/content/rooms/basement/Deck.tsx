@@ -185,10 +185,12 @@ export function Deck() {
   const circuit = usePainting(traces);
   return (
     <group position={[0, 0, 2]} rotation-x={-Math.PI / 2}>
-      <mesh receiveShadow>
-        <planeGeometry args={[16, 16]} />
-        <meshStandardMaterial map={metal} roughness={0.63} metalness={0.16} />
-      </mesh>
+      {[0, 16].map(x => (
+        <mesh key={x} position-x={x} receiveShadow>
+          <planeGeometry args={[16, 16]} />
+          <meshStandardMaterial map={metal} roughness={0.63} metalness={0.16} />
+        </mesh>
+      ))}
       <mesh position-z={0.006}>
         <planeGeometry args={[16, 16]} />
         <meshBasicMaterial map={circuit} transparent depthWrite={false} opacity={0.88} />

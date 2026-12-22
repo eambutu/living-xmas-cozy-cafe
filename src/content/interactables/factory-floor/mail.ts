@@ -1,0 +1,69 @@
+import type { Change, RoadmapItem, Vec3 } from "@sdk";
+import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory";
+
+export const stops = [
+  { id: "intake", name: "Intake", prop: "Postbox", note: "Fresh ideas arrive here before sorting." },
+  { id: "triage", name: "Triage", prop: "Scales", note: "Weighing proposals and checking prerequisites." },
+  { id: "ready", name: "Ready", prop: "Pigeonholes", note: "Approved ideas queued for a builder." },
+  { id: "building", name: "Building", prop: "Stamp press", note: "Work in progress, including draft PRs." },
+  { id: "review", name: "PR / Review", prop: "Inspection lens", note: "Open PRs, checks and fixes before shipping." },
+  { id: "merged", name: "Merged", prop: "Gift sleigh", note: "Merged PRs and completed ideas." },
+  { id: "declined", name: "Declined", prop: "Return basket", note: "Ideas set aside or marked as duplicates." },
+] as const;
+
+export type Stop = typeof stops[number]["id"];
+export const origin: Vec3 = [4.35, 0, -1.74];
+export const spacing = 2.16;
+export const firstX = 4.65;
+export const lineZ = -1.1;
+export const span = spacing * stops.length;
+export const stationX = (index: number) => firstX + index * spacing;
+
+export type Ticket = { key: string; item: Change; kind: "Idea" | "PR"; detail: string };
+type Line = Record<Stop, Ticket[]>;
+
+function issueStop(issue: RoadmapItem, stage: Stage): Stop {
+  if (stage === "Intake") {
+    return issue.labels.some(label => label.toLowerCase() === "status:triage") ? "triage" : "intake";
+  }
+  if (stage === "Blocked") return "triage";
+  if (stage === "Queued") return "ready";
+  if (stage === "Building") return "building";
+  return "review";
+}
+
+export function sortMail(feed: Feed): Line {
+  const line: Line = { intake: [], triage: [], ready: [], building: [], review: [], merged: [], declined: [] };
+  const { lanes } = factory(feed, "Roadmap");
+  function post(issue: RoadmapItem, stop: Stop, detail: string) {
+    line[stop].push({ key: (feed.sampleIssues ? "sample-" : "") + "idea-" + issue.number, kind: "Idea", item: issue, detail });
+  }
+  // Factory's Roadmap view omits completed ideas. Keep their numbers on
+  // the line after closing, separately from the PRs that shipped them.
+  for (const issue of feed.issues) {
+    if (issue.state === "closed") post(issue, issue.status === "Shipped" ? "merged" : "declined", issue.status);
+  }
+  for (const stage of Object.keys(lanes) as Stage[]) {
+    for (const item of lanes[stage]) {
+      if ("area" in item && item.state === "open") {
+        const stop = issueStop(item, stage);
+        post(item, stop, stop === "triage" && stage === "Intake" ? "In triage" : stage);
+      }
+    }
+  }
+  for (const item of feed.pulls) {
+    if (!item.merged && item.state !== "open") continue;
+    const stop = item.merged ? "merged" : item.draft ? "building" : "review";
+    line[stop].push({ key: (feed.samplePulls ? "archive-" : "") + "pr-" + item.number, kind: "PR", item, detail: pullLabel(item) });
+  }
+  return line;
+}
+
+export function transfers(before: Line, after: Line) {
+  const origins = new Map<string, number>();
+  stops.forEach(({ id }, i) => before[id].forEach(ticket => origins.set(ticket.key, i)));
+  return stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
+    const from = origins.get(ticket.key);
+    return from === undefined || from === to ? [] : [{ ticket, from, to }];
+  }));
+}
