@@ -305,12 +305,17 @@ test("decline updates are private to bookmarks, distinct from Shipped, and surfa
 test("decline toast and menu explain older ideas, persist dismissal and open My Tasks", async ({ page }) => {
   test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
-  await page.addInitScript(key => localStorage.setItem(key, "[101,102]"), BOOKMARKS_KEY);
+  const firstBatch = Array.from({ length: 25 }, (_, i) => 200 + i);
+  const lookups: string[] = [];
+  await page.addInitScript(({ key, saved }) => localStorage.setItem(key, JSON.stringify(saved)), {
+    key: BOOKMARKS_KEY, saved: [...firstBatch, 101, 102],
+  });
   const [older] = parseIssue({ ...baseIssue, state: "closed", labels: ["intake", "duplicate"] });
   older.triageNote = { author: "eambutu", snippet: "Duplicate of #98. We’re already building this.", url: older.url };
   const [recent] = parseIssue({ ...baseIssue, state: "closed", number: 102, state_reason: "not_planned" });
   await page.route("**/api/github/feed*", route => {
     const ids = new URL(route.request().url()).searchParams.get("ids");
+    if (ids) lookups.push(ids);
     return route.fulfill({ json: ids
       ? { issues: ids === "101" ? [older] : [] }
       : { sampleIssues: false, samplePulls: false, issues: [recent], pulls: [] },
@@ -328,6 +333,7 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
   await expect(toast).toHaveAttribute("data-notification-kind", "declined");
   await expect(toast).toContainText("Your idea #101 was declined");
   await expect(toast).toContainText(older.triageNote.snippet);
+  expect(lookups).toEqual([firstBatch.join(","), "101"]);
   await expect(toast).toContainText("@eambutu");
   await expect(toast.getByRole("link")).toHaveAttribute("href", older.url);
   await page.screenshot({ path: "smoke-screenshots/decline-notification.png" });

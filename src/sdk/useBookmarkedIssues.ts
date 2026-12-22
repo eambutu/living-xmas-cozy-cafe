@@ -187,10 +187,11 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
   );
   if (!eligible.length) return;
 
+  // Reserve queued batches too: the menu and HUD can request the same bookmarks.
+  for (const id of eligible) lookupStore.inFlight.add(id);
+  notifyLookup();
   for (let offset = 0; offset < eligible.length; offset += MAX_LOOKUP_IDS) {
     const batch = eligible.slice(offset, offset + MAX_LOOKUP_IDS);
-    for (const id of batch) lookupStore.inFlight.add(id);
-    notifyLookup();
 
     let batchOk = false;
     try {
@@ -228,6 +229,9 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>) {
       for (const id of batch) {
         lookupStore.inFlight.delete(id);
         lookupStore.checkedUntil.set(id, until);
+      }
+      if (!batchOk) {
+        for (const id of eligible.slice(offset + MAX_LOOKUP_IDS)) lookupStore.inFlight.delete(id);
       }
       notifyLookup();
     }
