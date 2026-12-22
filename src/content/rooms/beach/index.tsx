@@ -1,5 +1,6 @@
 "use client";
 
+import { MapEmblem } from "../tavern/MapEmblem";
 import React, { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -573,8 +574,24 @@ function BeachVolleyballRoom() {
   );
 }
 
+function Volleyball() {
+  return (
+    <MapEmblem title="Volleyball">
+      <circle cx="80" cy="52" r="44" />
+      {["#dc603a", "#438579", "#f3af36"].map((color, i) => (
+        <g key={color} transform={`rotate(${120 * i} 80 52)`} strokeWidth="3">
+          <path d="M80 52Q64 28 80 8a44 44 0 0 1 38 22Q95 29 80 52Z" fill={color} />
+          <path d="M93 10Q79 26 86 44" fill="none" />
+        </g>
+      ))}
+      <path d="M43 56q9 37 45 32" fill="none" stroke="#66311c" strokeWidth="7" opacity=".18" />
+    </MapEmblem>
+  );
+}
+
 export default defineRoom({
   slug: "beach",
+  map: { Preview: Volleyball },
   title: "Seaside Volleyball Court",
   description:
     "An outdoor coastal sand volleyball court just beyond the arcade—bump the shared volleyball over the net, lounge on the bleachers, or watch the tide roll in.",

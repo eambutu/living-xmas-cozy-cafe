@@ -1,5 +1,6 @@
 "use client";
 
+import { MapEmblem } from "../tavern/MapEmblem";
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -145,8 +146,26 @@ function TownSquareRoom() {
   );
 }
 
+function SnowmanEmblem() {
+  return (
+    <MapEmblem title="Snowman">
+      <path d="M58 73 27 55m76 18 29-23" strokeWidth="6" />
+      <ellipse cx="80" cy="76" rx="32" ry="23" fill="#deedf1" />
+      <circle cx="80" cy="42" r="23" />
+      <path d="M62 26 60 7h40l-2 19Z" fill="#644034" />
+      <path d="M62 20h36" stroke="#e4aa43" strokeWidth="6" />
+      <path d="M51 27h58" strokeWidth="7" />
+      <path d="M64 61 55 83l11 3 8-22Z" fill="#bd363a" />
+      <path d="M58 54q21 8 44 0l3 11q-25 9-50 0Z" fill="#d4473f" />
+      <path d="M80 41 98 48l-18 2Z" fill="#fc8f2b" strokeWidth="2" />
+      <path d="M71 38h.1M88 38h.1M82 78h.1M82 89h.1" strokeWidth="7" />
+    </MapEmblem>
+  );
+}
+
 export default defineRoom({
   slug: "town-square",
+  map: { Preview: SnowmanEmblem },
   title: "Snowy Town Square",
   description:
     "A hushed square behind the Tavern: stroll around the frozen pond, warm up on a bench under the streetlamps, boop or smooch the snowman, or head through the east gate to the skating rink.",

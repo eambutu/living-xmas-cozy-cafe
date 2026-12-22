@@ -1,5 +1,6 @@
 "use client";
 
+import { MapEmblem } from "./MapEmblem";
 import { defineRoom, WallLightSwitch } from "@sdk";
 import { Interior } from "./Interior";
 import { Lounge } from "./Lounge";
@@ -19,8 +20,23 @@ function TavernRoom() {
   );
 }
 
+function CocoaMug() {
+  return (
+    <MapEmblem title="Hot cocoa">
+      <path d="M57 28C44 16 66 18 56 7m19 19C62 14 85 15 75 5m18 23c-12-12 10-11 1-20" fill="none" stroke="#a45c34" strokeWidth="6" />
+      <path d="M101 44h12c26 0 21 38-11 38l2-10c18-1 21-18 7-18h-9Z" fill="#d74f37" />
+      <path d="M34 41h75l-4 33q-3 21-33 21T38 74Z" fill="#b43636" />
+      <path d="M44 53q0 19 7 26" stroke="#fa9671" fill="none" strokeWidth="5" />
+      <ellipse cx="71.5" cy="41" rx="38" ry="9" />
+      <ellipse cx="72" cy="43" rx="29" ry="5" fill="#78422d" stroke="none" />
+      <path d="M72 83 60 71c-10-12 6-18 12-9 6-9 22-3 12 9Z" stroke="none" />
+    </MapEmblem>
+  );
+}
+
 export default defineRoom({
   slug: "tavern",
+  map: { Preview: CocoaMug },
   title: "The Hearth & Mug Tavern",
   hint: "Settle into a chair and pick a seated activity.",
   description:
