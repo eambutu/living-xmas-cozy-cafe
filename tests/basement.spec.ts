@@ -585,6 +585,17 @@ test.describe("basement disco ball on a phone", () => {
   test("tapping the globe grows it above the aisle, then bursts into sparkles", async ({ page }) => {
     test.setTimeout(120_000);
     await connectToParty(page, worker.port);
+    // Hold the first request to separate instant input feedback from confirmed growth.
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(async raw => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === "ns_state_set" && msg.key === "discoBall") await delayed;
+        server.send(raw);
+      });
+    });
     await visit(page);
     await waitForParty(page, "basement");
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
@@ -596,13 +607,22 @@ test.describe("basement disco ball on a phone", () => {
     expect(center[1] - 0.43 * 1.05 ** 16).toBeGreaterThan(2.68);
     const point = await project(page, center);
     const radius = () => page.evaluate(() => window.cafeScene.getObjectByName("basement-disco-ball")!.scale.x);
+    const tapped = await watchRender(page, "tap", scene => !!scene.getObjectByName("disco-tap")?.visible);
+    const confirmed = await watchRender(page, "growth", scene => !!scene.getObjectByName("disco-growth")?.visible);
     await page.touchscreen.tap(point.x, point.y);
+    await tapped();
+    expect(await radius()).toBe(0.43);
+    const growthVisible = () => page.evaluate(() => window.cafeScene.getObjectByName("disco-growth")!.visible);
+    expect(await growthVisible()).toBe(false);
+    release();
+    await confirmed();
     await expect.poll(radius).toBeCloseTo(0.43 * 1.05, 5);
     await page.screenshot({ path: "smoke-screenshots/basement-disco-phone.png" });
     const popped = await watchRender(page, "burst", scene => !!scene.getObjectByName("disco-sparkles")?.visible);
     for (let i = 1; i < 16; i++) await page.touchscreen.tap(point.x, point.y);
     await popped();
     await expect.poll(radius).toBe(0.43);
+    expect(await growthVisible()).toBe(false);
   });
 });
 
