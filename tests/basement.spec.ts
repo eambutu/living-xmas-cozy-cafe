@@ -720,6 +720,13 @@ test("Factory triage screens advertising even in trusted replies", () => {
     expect(parseTrustedQuestion([{ ...owner, body: body + " Interested?" }])).toBeUndefined();
   }
   expect(unsafeVisitorText("Add a coupon code spam filter to the tavern chat")).toBe(false);
+  const replies = [
+    { ...owner, updated_at: "2026-12-20T11:00:00Z", body: "Which filter?" },
+    { ...owner, body: "Approved. The coupon code spam filter is ready." },
+  ];
+  expect(parseDecisionNote(replies, item)).toBeUndefined();
+  expect(parseTrustedQuestion(replies, true)).toBeUndefined();
+  expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
 });
 
