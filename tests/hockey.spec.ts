@@ -98,6 +98,10 @@ test("desktop and phone share goals, the faceoff and leaving over PartyServer", 
     for (const dock of [rink, touch]) await expect(dock.getByRole("status")).toHaveText("Red 1 · 0 Blue", { timeout: 15000 });
     await touch.getByRole("button", { name: "Shoot puck" }).tap();
     for (const dock of [rink, touch]) await expect(dock.getByRole("status")).toHaveText("Red 1 · 1 Blue", { timeout: 15000 });
+    await expect(touch.getByRole("button", { name: "Shoot puck" })).toBeEnabled({ timeout: 15000 });
+    const puck = await project(phone, [RINK.x, 0.19, RINK.z]);
+    await phone.touchscreen.tap(puck.x, puck.y);
+    await phone.waitForFunction(() => window.cafeScene.getObjectByName("local-player")!.position.x < 0.7);
     await touch.getByRole("button", { name: "Leave hockey" }).tap();
     await expect(touch.getByRole("button", { name: "Join hockey" })).toBeVisible();
     await rink.getByRole("button", { name: "Leave hockey" }).click();

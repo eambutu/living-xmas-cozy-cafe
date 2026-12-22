@@ -88,7 +88,7 @@ export function PickupHockey() {
   return (
     <>
       {game && (
-        <group position={[RINK.x, 0.056, RINK.z]}>
+        <group position={[RINK.x, 0.056, RINK.z]} raycast={() => false}>
           {teams.map(side => (
             <group key={side}>
               <Goal team={side} lit={!!game.goal && game.goal !== side} />
