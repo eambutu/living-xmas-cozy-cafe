@@ -989,6 +989,9 @@ test("declined Factory and CI ideas stay in the pipeline but aren't optimization
   expect(health.pipeline).toContainEqual({ stage: "Declined", count: 2 });
   expect(health.optimizations).toEqual([]);
   expect(health.share).toBe("0%");
+  const pull = { ...sampleFeed.pulls[0], labels: [], linkedIssues: [200] };
+  const linked = factoryHealth({ sampleIssues: false, samplePulls: false, issues, pulls: [pull] });
+  expect(linked.optimizations).toEqual([pull]);
 });
 
 test("declines show the latest safe trusted reply, not an earlier question or visitor comment", () => {
