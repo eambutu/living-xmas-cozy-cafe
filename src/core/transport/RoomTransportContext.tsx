@@ -37,9 +37,10 @@ const PARTY_NAME = "cozy-room-server";
 const KILL_SWITCH_RETRY_MS = [2_000, 5_000, 15_000];
 const KILL_SWITCH_TIMEOUT_MS = 10_000;
 
-function predictedGesture(namespace: string, event: string) {
+function immediateAvatarCue(namespace: string, event: string) {
   return (namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT) ||
-    (namespace === "skating-rink" && event === "trick");
+    (namespace === "skating-rink" && event === "trick") ||
+    (namespace === "idea-intake" && event === "wisp");
 }
 
 export type EventHandler = (
@@ -598,8 +599,8 @@ function RoomTransportSession({
           }
           break;
         case "ns_event": {
-          // A late echo could restart a cancelled gesture.
-          if (predictedGesture(msg.namespace, msg.event) && msg.senderId === selfIdRef.current) {
+          // Avatar cues play immediately. A late echo could restart a finished gesture.
+          if (msg.senderId === selfIdRef.current && immediateAvatarCue(msg.namespace, msg.event)) {
             break;
           }
           const key = `${msg.namespace}:${msg.event}`;
@@ -714,10 +715,10 @@ function RoomTransportSession({
   const emitNamespaceEvent = useCallback(
     (namespace: string, event: string, payload: unknown) => {
       if (socketRef.current?.readyState === WebSocket.OPEN) {
-        const gesture = predictedGesture(namespace, event);
+        const avatarCue = immediateAvatarCue(namespace, event);
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
-        if (gesture || (namespace === "town-square" && event === "smooch")) {
+        if (avatarCue || (namespace === "town-square" && event === "smooch")) {
           hooksRef.current.flushWalkingPosition?.();
         }
         send({ type: "ns_event", namespace, event, payload });
@@ -726,7 +727,7 @@ function RoomTransportSession({
           activeRoom.slug === "beach" &&
           namespace === "beach" &&
           (event === "jump" || event === "bump" || event === "block" || event === "spikeWindup");
-        if (!gesture && !court) {
+        if (!avatarCue && !court) {
           return;
         }
       }

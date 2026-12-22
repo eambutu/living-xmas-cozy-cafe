@@ -23,7 +23,7 @@ import { issueNumbers } from "../src/sdk/submitIdea";
 import { bookmarkSnapshotKey, parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { factory } from "../src/content/interactables/world-feed/factory";
-import { connectToParty, observeWorld, project, openRooms } from "./world";
+import { connectToParty, observeWorld, project, openRooms, watchRender } from "./world";
 
 const prompt = "Let guests fold paper cranes by the fireplace.";
 const privacyNote = "Ideas are public. Don’t include your name, email address or phone number.";
@@ -628,6 +628,8 @@ async function fillPrompt(page: Page) {
   await page.getByLabel("Your idea").fill(prompt);
 }
 
+const wisp = { type: "ns_event", namespace: "idea-intake", event: "wisp", payload: null };
+
 async function observeBroadcasts(page: Page) {
   await page.setViewportSize({ width: 800, height: 600 });
   const broadcasts: unknown[] = [];
@@ -870,7 +872,7 @@ test("Idea Drop opens Factory on the submitted issue before the public feed refr
   await board.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(board.getByRole("link", { name: /#456.*Hang paper stars/ })).toBeVisible();
   expect(requests).toHaveLength(1);
-  expect(broadcasts).toEqual([]);
+  expect(broadcasts).toEqual([wisp]);
 });
 
 test("Factory looks up an unsaved receipt without storing a shipped snapshot", async ({ page }) => {
@@ -944,7 +946,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
   await expect(board).not.toContainText(prompt);
   await page.screenshot({ path: "smoke-screenshots/my-tasks-unknown.png" });
-  expect(broadcasts).toEqual([]);
+  expect(broadcasts).toEqual([wisp]);
 });
 
 test("GET /api/github/feed?ids= validates bounds, filters via parseIssue, and caches lookups", async () => {
@@ -1178,7 +1180,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await page.keyboard.press("/");
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("/");
-  await expect(list.getByRole("option")).toHaveCount(2);
+  await expect(list.getByRole("option")).toHaveCount(3);
   await chat.press("ArrowDown");
   await expect(factory).toHaveAttribute("aria-selected", "true");
   await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);
@@ -1572,7 +1574,7 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   await submit.click();
   await expect(link).toBeVisible();
   expect(requests).toEqual([{ anonymous: true, prompt: full }, { anonymous: true, prompt }]);
-  expect(broadcasts).toEqual([]);
+  await expect.poll(() => broadcasts).toEqual([wisp, wisp]);
 });
 
 test("Idea Drop shows the shortcut to send and start another idea without resubmitting", async ({ page }) => {
@@ -1695,7 +1697,7 @@ test("/idea previews one screenshot locally and uploads only on Send", async ({ 
   await expect(button("Submit another")).toBeVisible();
   expect(requests).toEqual([{ anonymous: true, prompt, screenshotUrl }, { anonymous: true, prompt }]);
   expect(uploads).toHaveLength(1);
-  expect(broadcasts).toEqual([]);
+  await expect.poll(() => broadcasts).toEqual([wisp, wisp]);
 });
 
 test("chat shows private screening, retry and receipt states", async ({ page }) => {
@@ -1723,6 +1725,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
   await submit.click();
   await expect(button("Sending…")).toBeDisabled();
+  expect(broadcasts).toEqual([]);
   await expect(dialog.getByLabel("Your idea")).toBeDisabled();
   await expect(button("Submit another")).toHaveCount(0);
   await button("Close").click();
@@ -1777,7 +1780,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await expect(button("View in Factory")).toHaveCount(0);
   await button("Close").click();
   await send("done");
-  await expect.poll(() => broadcasts).toEqual([{ type: "chat", text: "done" }]);
+  await expect.poll(() => broadcasts).toEqual([wisp, wisp, { type: "chat", text: "done" }]);
   expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ anonymous: true, prompt })));
 });
 
@@ -1828,6 +1831,47 @@ for (const entry of ["chat", "Basement"]) {
   });
 }
 
+test.describe("mobile idea light", () => {
+  test.use({ hasTouch: true });
+
+  test("a tap lights the phone and lands above the receipt", async ({ page }) => {
+    await observeWorld(page);
+    const { chat, dialog, button, broadcasts, url } = await openChat(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/api/github/intake", route => route.fulfill({ json: {
+      mode: "created", number: 123, issueUrl: url, queued: false, author: "Guest", snippet: prompt,
+    } }));
+    await chat.fill("/idea " + prompt);
+    await chat.press("Enter");
+    await page.waitForFunction(() => !!window.cafeScene);
+    const launch = await watchRender(page, "launch", scene => {
+      const screen = scene.getObjectByName("local-player")?.getObjectByName("activity:phone")?.getObjectByName("screen");
+      const light = scene.getObjectByName("idea-light");
+      return !!screen && !!light?.visible && light.scale.x > 0 &&
+        screen.localToWorld(screen.position.clone().set(0, 0.19, 0)).distanceTo(light.position) < 0.2;
+    });
+    const peak = await watchRender(page, "peak", (scene, camera) => {
+      const light = scene.getObjectByName("idea-light");
+      if (!light?.visible || light.position.y < 2.7) return false;
+      const point = light.position.clone().project(camera);
+      return Math.abs(point.x) < 1 && point.y > 0 && point.y < 1;
+    });
+    const impact = await watchRender(page, "impact", (scene, camera) => {
+      const ring = scene.getObjectByName("idea-impact");
+      if (!ring?.visible || ring.position.y > 0.1 || ring.scale.x < 0.4) return false;
+      const point = ring.position.clone().project(camera);
+      const sheet = document.querySelector('[data-overlay="idea-intake"]');
+      return !!sheet && Math.abs(point.x) < 1 && (1 - point.y) * innerHeight / 2 < sheet.getBoundingClientRect().top;
+    });
+    await button("Send request to factory").tap();
+    await expect(dialog.getByRole("status")).toContainText("not queued");
+    await Promise.all([launch(), peak(), impact()]);
+    await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-wisp"));
+    expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("activity:phone"))).toBe(false);
+    expect(broadcasts).toEqual([wisp]);
+  });
+});
+
 test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft private", async ({ page, context }) => {
   test.setTimeout(120_000);
   const worker = await unstable_dev("party/room.ts", {
@@ -1863,6 +1907,14 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       submissions.push(route.request().postDataJSON());
       return route.fulfill({ json: { mode: "prefill", fallbackUrl: draft } });
     });
+    // Wake the projected prompt if it faded while the two scenes loaded.
+    const target = mobile.locator('[data-target="idea-intake"]');
+    await mobile.keyboard.down("a");
+    try {
+      await expect(target).toHaveAttribute("aria-hidden", "true");
+    } finally {
+      await mobile.keyboard.up("a");
+    }
     await mobile.getByRole("button", { name: "Prompt a Change" }).click();
     const dialog = mobile.getByRole("dialog", { name: "Prompt a Change" });
     const submit = dialog.getByRole("button", { name: "Send request to factory" });
@@ -1887,6 +1939,7 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await submit.click();
     await expect(dialog.getByRole("status")).toContainText("not submitted");
     expect(await mobile.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
+    expect(await mobile.evaluate(() => !!window.cafeScene.getObjectByName("idea-wisp"))).toBe(false);
     await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
     await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
     expect(submissions).toEqual([{ prompt, anonymous: true }]);
@@ -1928,7 +1981,14 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       }
       return false;
     });
+    const remoteLight = await watchRender(mobile, "sender phone", scene => {
+      const sender = scene.getObjectByName("idea-wisp")?.parent;
+      const light = sender?.getObjectByName("idea-light");
+      return !!sender?.getObjectByName("activity:phone") && !sender.getObjectByName("local-player") &&
+        !!light?.visible && light.position.y > 2.5;
+    });
     await Promise.all([
+      remoteLight(),
       watchPulse(page).then(() => page.screenshot({ path: "smoke-screenshots/intake-pulse.png" })),
       watchPulse(mobile),
       page.getByRole("button", { name: "Send request to factory" }).click(),

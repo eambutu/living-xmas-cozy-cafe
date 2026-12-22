@@ -22,7 +22,7 @@ const STICK_KNOB_TRAVEL = 30;
 
 export function hudMenuOpen(ignoreRoomMenu = false) {
   const except = ignoreRoomMenu ? ':not([aria-controls="cafe-menu"])' : "";
-  return !!document.querySelector(`button[aria-expanded="true"]${except}, [role="dialog"], [role="menu"], [role="listbox"]`);
+  return !!document.querySelector(`button[aria-expanded="true"]:not([data-chat-bubble])${except}, [role="dialog"], [role="menu"], [role="listbox"]`);
 }
 
 export function WalkStick() {
