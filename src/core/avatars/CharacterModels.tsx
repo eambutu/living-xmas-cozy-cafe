@@ -299,7 +299,7 @@ function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }
     arms.current.position.set(0, -0.88 - (1 - weight), 0.49);
   });
   return createPortal(
-    <group ref={view} name="first-person-court-arms" visible={false}>
+    <group ref={view} name="first-person-court-arms" visible={false} raycast={() => false}>
       <group ref={arms}>{children}</group>
     </group>,
     scene,
