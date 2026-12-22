@@ -39,6 +39,7 @@ test("nearby voice tip follows audible guests until dismissed by touch", async (
   const participants = page.getByRole("button", { name: /Participants/ });
   await participants.tap();
   await expect(tip).toBeHidden();
+  await expect(page.getByTestId("voice-trigger")).toHaveAccessibleDescription("");
   await participants.tap();
   await expect(tip).toBeVisible();
   const voiceState = (enabled: boolean, speaking: boolean) =>

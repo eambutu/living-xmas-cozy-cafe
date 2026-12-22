@@ -265,10 +265,7 @@ export function VoiceControl() {
         aria-describedby={showTip ? "voice-tip" : undefined}
         aria-expanded={open}
         aria-label={voice.enabled ? `Proximity voice: ${statusLabel}` : "Proximity voice (off)"}
-        onClick={() => {
-          if (showTip) setTipDismissed(true);
-          setOpen((v) => !v);
-        }}
+        onClick={() => setOpen((v) => !v)}
         className={`${hudPill} ${hudPillAction} shrink-0 gap-1.5 px-2.5 hover:brightness-110 sm:px-3`}
       >
         <span
@@ -288,25 +285,28 @@ export function VoiceControl() {
       </button>
 
       {showTip && (
-        <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/top-bar:hidden group-has-[~[role=status]]/top-bar:hidden group-has-[~div_[role=dialog]]/top-bar:hidden`}>
-          <span aria-hidden="true" className="absolute -top-1.5 right-[65px] size-3 rotate-45 border-t border-l border-[#e5bd79] bg-[#fff6e4]" />
-          <div role="tooltip" id="voice-tip" className="text-xs leading-snug">
-            <strong className="block font-serif text-sm text-[#325545]">Voice chat nearby</strong>
-            Tap the mic to join in.
+        // A directly referenced hidden description is still read. Hide its contents instead.
+        <div id="voice-tip">
+          <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/top-bar:hidden group-has-[~[role=status]]/top-bar:hidden group-has-[~div_[role=dialog]]/top-bar:hidden`}>
+            <span aria-hidden="true" className="absolute -top-1.5 right-[65px] size-3 rotate-45 border-t border-l border-[#e5bd79] bg-[#fff6e4]" />
+            <div role="tooltip" className="text-xs leading-snug">
+              <strong className="block font-serif text-sm text-[#325545]">Voice chat nearby</strong>
+              Tap the mic to join in.
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss voice tip"
+              className="ml-1 grid size-11 cursor-pointer place-items-center rounded-full hover:bg-[#ebdcc4] focus-visible:outline-2 focus-visible:outline-[#912f27]"
+              onClick={() => {
+                setTipDismissed(true);
+                trigger.current?.focus();
+              }}
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
           </div>
-          <button
-            type="button"
-            aria-label="Dismiss voice tip"
-            className="ml-1 grid size-11 cursor-pointer place-items-center rounded-full hover:bg-[#ebdcc4] focus-visible:outline-2 focus-visible:outline-[#912f27]"
-            onClick={() => {
-              setTipDismissed(true);
-              trigger.current?.focus();
-            }}
-          >
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M4 4l8 8M12 4l-8 8" />
-            </svg>
-          </button>
         </div>
       )}
 
