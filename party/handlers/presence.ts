@@ -21,6 +21,7 @@ import {
 import { KEY_RE, NAMESPACE_RE, clamp, sanitizeVec3 } from "../storage";
 import type { MovementHandler } from "./movement";
 import type { ServingsHandler } from "./servings";
+import type { SnowballsHandler } from "./snowballs";
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const NAMETAG_INTERVAL_MS = 500;
@@ -70,8 +71,9 @@ function sanitizeOrder(order: Order | null): Order | null {
 export function createPresenceHandler(deps: {
   servings: ServingsHandler;
   movement: MovementHandler;
+  snowballs: SnowballsHandler;
 }): RoomFeatureHandler {
-  const { servings, movement } = deps;
+  const { servings, movement, snowballs } = deps;
   const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; apply: () => void }>();
 
   // Keep rapid changes out of movement and welcome snapshots until the interval elapses.
@@ -142,6 +144,16 @@ export function createPresenceHandler(deps: {
             rawHeldItem,
             rawPortionsLeft,
           );
+          const snowballsOff = msg.snowballsOff === true;
+          const carriedSnowball = snowballs.resolveJoinSnowball(
+            ctx,
+            sender.id,
+            previous,
+            msg.snowball,
+            msg.snowballRemainingMs,
+            snowballsOff,
+            now,
+          );
           if (!previous) movement.initStride(sender.id);
           const player: PlayerState = {
             id: sender.id,
@@ -165,7 +177,8 @@ export function createPresenceHandler(deps: {
             order: previous?.order,
             joinedAt: now,
             wispsAt: previous?.wispsAt ?? wispStartAt(msg.wispAgeMs, ctx.roomName, now),
-            snowballsOff: msg.snowballsOff === true || undefined,
+            snowballsOff: snowballsOff || undefined,
+            ...carriedSnowball,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
             nametagStatus: isNametagStatus(msg.nametagStatus) ? msg.nametagStatus : null,
@@ -243,7 +256,7 @@ export function createPresenceHandler(deps: {
           const { name, avatarId } = existing;
           if (typeof msg.snowballsOff === "boolean") {
             existing.snowballsOff = msg.snowballsOff || undefined;
-            if (msg.snowballsOff) existing.snowball = undefined;
+            if (msg.snowballsOff) snowballs.clear(ctx, existing);
           }
           if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
           if (msg.avatarId !== undefined) {

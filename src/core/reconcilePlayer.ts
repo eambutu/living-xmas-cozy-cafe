@@ -20,6 +20,9 @@ export function reconcileAuthoritativePlayer(
 ): Partial<PlayerState> | null {
   const patch: Partial<PlayerState> = {};
   if (local.snowball !== authoritative.snowball) patch.snowball = authoritative.snowball;
+  if (local.snowballMeltsAt !== authoritative.snowballMeltsAt) {
+    patch.snowballMeltsAt = authoritative.snowballMeltsAt;
+  }
   if (!sameOrder(local.order, authoritative.order)) patch.order = authoritative.order ?? null;
 
   const item = authoritative.heldItem ?? null;

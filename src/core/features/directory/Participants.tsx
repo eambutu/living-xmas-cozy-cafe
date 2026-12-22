@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { TapButton } from "../../TapButton";
-import { hasSnowballs } from "../../../../party/protocol";
 import { MenuSwitch } from "../../MenuSwitch";
 import { SnowballButton } from "../../SnowballButton";
 import { Sticker } from "../stickers/Sticker";
@@ -205,14 +204,12 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
         >
           {peer ? <Thread key={peer.id} peer={peer} back={() => onThreadChange(undefined)} /> : (
             <>
-              {hasSnowballs(roomSlug) && (
-                <MenuSwitch
-                  label="Snowball play"
-                  note="Pick one up at a pile, aim, then throw at a nearby guest."
-                  checked={!selfPlayer.snowballsOff}
-                  toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
-                />
-              )}
+              <MenuSwitch
+                label="Snowball play"
+                note="Pick one up at a snowy pile, carry it anywhere, and throw before it melts."
+                checked={!selfPlayer.snowballsOff}
+                toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
+              />
               <MenuRule><span className="font-mono">{count}</span> {label} here</MenuRule>
               <ul>
                 {guests.map((guest) => {

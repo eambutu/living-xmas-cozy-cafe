@@ -2,7 +2,7 @@
 
 import { hudParchment, hudEnamel, hudPillAction } from "../../hudStyles";
 import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { activities, hasSnowballs, TRICK_MS, type Activity, type SkateTrick } from "../../../../party/protocol";
+import { activities, snowballLife, TRICK_MS, type Activity, type SkateTrick } from "../../../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../../../party/servings";
 import { MAX_FRAME } from "../../floor";
 import { canSkateTrick } from "../../stride";
@@ -366,19 +366,57 @@ export function SkateActions() {
   );
 }
 
+function SnowballMeltBar({ meltsAt, roomSlug, serverNow }: {
+  meltsAt: number;
+  roomSlug: string;
+  serverNow: () => number;
+}) {
+  const fill = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const life = snowballLife(meltsAt, roomSlug, serverNow());
+      const bar = fill.current;
+      if (bar) {
+        bar.style.transform = `scaleX(${life})`;
+        bar.style.backgroundColor = life < 0.25 ? "#f3c16e" : "#a6d8f7";
+      }
+      if (life > 0) raf = window.requestAnimationFrame(tick);
+    };
+    tick();
+    return () => window.cancelAnimationFrame(raf);
+  }, [meltsAt, roomSlug, serverNow]);
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute right-2 bottom-0.5 left-2 h-[3px] overflow-hidden rounded-full bg-[#24130c]/55"
+    >
+      <span
+        ref={fill}
+        data-snowball-melt-bar
+        className="block h-full origin-left rounded-full"
+        style={{
+          transform: `scaleX(${snowballLife(meltsAt, roomSlug, serverNow())})`,
+          backgroundColor: "#a6d8f7",
+        }}
+      />
+    </span>
+  );
+}
+
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
   const { selfPlayer, players, taste, tasting } = usePresence();
-  const { setActivity, workspaceFull, snowballs, hasSnowballTarget, snowballTarget, nextSnowballTarget } = useActivities();
+  const { setActivity, workspaceFull, snowballs, activeSnowball, hasSnowballTarget, snowballTarget, nextSnowballTarget } = useActivities();
   const {
     primary, targets, interact, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
   } = useInteractions();
   const { stand, autoWalk } = useMovement();
   const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
-  const { disabledSlugs, emitNamespaceEvent, connected, roomSlug, send } = useRoomTransport();
+  const { disabledSlugs, emitNamespaceEvent, connected, roomSlug, serverNow, send } = useRoomTransport();
   const snowAction = useRef<HTMLButtonElement>(null);
-  const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
-  const snowOwnsKey = snowballOwnsInteractKey(!!snowball, hasSnowballTarget, primary);
+  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
+  const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const target = snowballTarget ? players[snowballTarget] : undefined;
   const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === snowballTarget);
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
@@ -483,7 +521,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
           <button
             ref={snowAction}
             type="button"
-            className={actionStyle + " min-w-0"}
+            className={actionStyle + " relative min-w-0 overflow-hidden"}
             aria-keyshortcuts={snowOwnsKey ? "E" : undefined}
             disabled={snowball === "aiming" && (!target || cooling)}
             onClick={() => {
@@ -496,6 +534,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
               {snowball === "held" ? "Aim snowball" : !target ? "No guests in range" :
                 cooling ? "Snowball cooldown" : "Throw at " + target.name}
             </span>
+            {selfPlayer.snowballMeltsAt !== undefined && (
+              <SnowballMeltBar meltsAt={selfPlayer.snowballMeltsAt} roomSlug={roomSlug} serverNow={serverNow} />
+            )}
           </button>
           {nextSnowballTarget && (
             <button type="button" className={actionStyle} onClick={nextSnowballTarget} aria-label="Next snowball target">
