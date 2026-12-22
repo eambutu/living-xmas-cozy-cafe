@@ -3,28 +3,39 @@ import { factory, type Feed } from "./factory";
 import { TaskRow, TaskSection } from "./TaskList";
 import { attentionItems, triageSummary } from "./triage";
 
-export function TriagePanel({ feed, attention }: { feed: Feed; attention: boolean }) {
+export function TriagePanel({
+  feed,
+  attention,
+  items: precomputed,
+}: {
+  feed: Feed;
+  attention: boolean;
+  items?: ReturnType<typeof attentionItems>;
+}) {
   const { linkedPulls } = factory(feed);
   function row(issue: RoadmapItem | Change, reasons?: string[]) {
     const note = "area" in issue ? issue.triageNote ?? issue.attentionQuestion : undefined;
+    const alert = !("area" in issue) ? issue.regressionAlert : undefined;
     return (
       <TaskRow key={issue.number} item={issue} title={cleanIdeaTitle(issue.title)} linkedPulls={linkedPulls.get(issue.number)}
         metadata={(
           <>
             {reasons && <b> · {reasons.join(" · ")}</b>}
-            {note ? " · " + note.author + ": " + note.snippet : !reasons && " · No public note in this feed."}
+            {note ? " · " + note.author + ": " + note.snippet
+              : alert ? " · " + alert.summary
+              : !reasons && " · No public note in this feed."}
           </>
         )} />
     );
   }
   if (attention) {
-    const items = attentionItems(feed);
+    const items = precomputed ?? attentionItems(feed);
     return (
-      <TaskSection name="Needs attention" count={items.length}
-        description="Based on public updates. Open an issue for the latest details.">
+      <TaskSection name="Needs human attention" count={items.length}
+        description="Items waiting on a human decision, input, or hold. Agent-handled triage, builds, and CI fixes stay out of this list.">
         {feed.sampleIssues && <p className="menu-aside">Live issue data is unavailable.</p>}
         {items.length ? items.map(({ issue, reasons }) => row(issue, reasons))
-          : !feed.sampleIssues && <p className="menu-aside">Nothing waiting for attention in this feed.</p>}
+          : !feed.sampleIssues && <p className="menu-aside">Nothing waiting on a human in this feed.</p>}
       </TaskSection>
     );
   }
