@@ -47,6 +47,15 @@ test.describe("short landscape", () => {
     await expect(page.getByRole("log", { name: "Direct messages" })).toBeVisible();
   });
 
+  test("character controls receive taps over Idea Drop", async ({ page }) => {
+    await page.goto("/?open=idea-intake", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('[data-overlay="idea-intake"]')).toBeVisible();
+    await page.getByRole("button", { name: /change character/ }).tap();
+    const name = page.getByRole("textbox", { name: "Display name" });
+    await name.tap({ timeout: 5000 });
+    await expect(name).toBeFocused();
+  });
+
   test("the guest card receives DM taps above the walk stick", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Participants.*in world/ })).toBeVisible();

@@ -17,9 +17,13 @@
     grid-column: 1;
   }
 
-  /* Dialogs sit above the composer (10), below Participants and Menu (20). */
+  /* Keep the composer and joystick below dialogs and top-bar menus. */
+  .controls {
+    isolation: isolate;
+  }
+
   .centerOverlay {
-    z-index: 15;
+    z-index: 1;
 
     & > [role="dialog"] {
       max-height: 100%;
