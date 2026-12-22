@@ -740,6 +740,7 @@ jobs:
               splitBatchForBisection,
               extractPlaywrightFailures,
               formatEjectionComment,
+              squashMergePr,
             } = require("./scripts/merge-train-batch.cjs");
 
             const { owner, repo } = context.repo;
@@ -836,12 +837,11 @@ jobs:
                 } else {
                   for (const { item, freshLabels } of validated) {
                     try {
-                      await github.rest.pulls.merge({
+                      await squashMergePr(github, {
                         owner,
                         repo,
-                        pull_number: item.number,
+                        pullNumber: item.number,
                         sha: item.headRefOid,
-                        merge_method: "squash",
                       });
                       mergedCount += 1;
                       if (item.touchesCiImage) anyTouchesCiImage = true;

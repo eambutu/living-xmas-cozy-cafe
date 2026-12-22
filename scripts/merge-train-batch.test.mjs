@@ -14,6 +14,8 @@ const {
   splitBatchForBisection,
   extractPlaywrightFailures,
   formatEjectionComment,
+  isStackedAsyncMergeError,
+  squashMergePr,
 } = require("./merge-train-batch.cjs");
 
 test("parseBatchPrInput parses, trims, deduplicates, and ignores invalid tokens", () => {
@@ -198,6 +200,97 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /splitBatchForBisection/);
   assert.match(workflow, /formatEjectionComment/);
   assert.match(workflow, /extractPlaywrightFailures/);
+  assert.match(workflow, /squashMergePr/);
   assert.match(workflow, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
   assert.match(workflow, /--subset=full --shard=\$\{\{\s*matrix\.shard\s*\}\}\/8/);
+});
+
+test("isStackedAsyncMergeError matches only 403 stacked/async merge rejections", () => {
+  assert.equal(
+    isStackedAsyncMergeError({
+      status: 403,
+      message:
+        "Merging stacked PRs via this endpoint is not supported. Use the asynchronous merge endpoint instead.",
+    }),
+    true,
+  );
+  assert.equal(
+    isStackedAsyncMergeError({ status: 403, message: "Resource not accessible by integration" }),
+    false,
+  );
+  assert.equal(
+    isStackedAsyncMergeError({ status: 405, message: "Pull Request is not mergeable" }),
+    false,
+  );
+});
+
+test("squashMergePr uses sync pulls.merge when supported", async () => {
+  const calls = [];
+  const github = {
+    rest: {
+      pulls: {
+        merge: async (args) => {
+          calls.push(args);
+        },
+        get: async () => {
+          throw new Error("should not poll");
+        },
+      },
+    },
+    request: async () => {
+      throw new Error("should not call merge-async");
+    },
+  };
+
+  const result = await squashMergePr(github, {
+    owner: "eambutu",
+    repo: "living-xmas-cozy-cafe",
+    pullNumber: 546,
+    sha: "abc123",
+  });
+  assert.deepEqual(result, { method: "sync" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].merge_method, "squash");
+});
+
+test("squashMergePr falls back to merge-async and polls until merged on stacked PR 403", async () => {
+  const requests = [];
+  let pollCount = 0;
+  const github = {
+    rest: {
+      pulls: {
+        merge: async () => {
+          const err = new Error(
+            "Merging stacked PRs via this endpoint is not supported. Use the asynchronous merge endpoint instead.",
+          );
+          err.status = 403;
+          throw err;
+        },
+        get: async () => {
+          pollCount += 1;
+          return { data: { state: pollCount >= 2 ? "closed" : "open", merged: pollCount >= 2 } };
+        },
+      },
+    },
+    request: async (route, params) => {
+      requests.push({ route, params });
+      return { data: { status: "pending" } };
+    },
+  };
+
+  const result = await squashMergePr(github, {
+    owner: "eambutu",
+    repo: "living-xmas-cozy-cafe",
+    pullNumber: 441,
+    sha: "39a1b6c",
+    pollIntervalMs: 0,
+    maxPollAttempts: 3,
+  });
+  assert.deepEqual(result, { method: "async" });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].route, "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async");
+  assert.equal(requests[0].params.merge_method, "squash");
+  assert.equal(requests[0].params.merge_action, "direct_merge");
+  assert.equal(requests[0].params.headers["X-GitHub-Api-Version"], "2026-03-10");
+  assert.equal(pollCount, 2);
 });

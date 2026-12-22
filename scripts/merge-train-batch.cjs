@@ -191,6 +191,61 @@ function formatEjectionComment({
   return lines.join("\n");
 }
 
+function isStackedAsyncMergeError(err) {
+  if (!err || typeof err !== "object") return false;
+  const status = err.status;
+  const message = String(err.message || "");
+  return (
+    status === 403 &&
+    /asynchronous merge|stacked pull request|stacked prs/i.test(message)
+  );
+}
+
+async function squashMergePr(
+  github,
+  { owner, repo, pullNumber, sha, pollIntervalMs = 2000, maxPollAttempts = 15 } = {},
+) {
+  try {
+    await github.rest.pulls.merge({
+      owner,
+      repo,
+      pull_number: pullNumber,
+      sha,
+      merge_method: "squash",
+    });
+    return { method: "sync" };
+  } catch (err) {
+    if (!isStackedAsyncMergeError(err)) throw err;
+  }
+
+  await github.request("PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge-async", {
+    owner,
+    repo,
+    pull_number: pullNumber,
+    sha,
+    merge_method: "squash",
+    merge_action: "direct_merge",
+    headers: { "X-GitHub-Api-Version": "2026-03-10" },
+  });
+
+  for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+    const { data: fresh } = await github.rest.pulls.get({
+      owner,
+      repo,
+      pull_number: pullNumber,
+    });
+    if (fresh?.merged) return { method: "async" };
+    if (fresh?.state === "closed") {
+      throw new Error(`PR #${pullNumber} closed without merging during async merge`);
+    }
+    if (attempt + 1 < maxPollAttempts && pollIntervalMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+    }
+  }
+
+  throw new Error(`Async merge for stacked PR #${pullNumber} did not complete in time`);
+}
+
 module.exports = {
   MAX_BATCH_SIZE,
   failureMarkerForSha,
@@ -200,4 +255,6 @@ module.exports = {
   cleanErrorLine,
   extractPlaywrightFailures,
   formatEjectionComment,
+  isStackedAsyncMergeError,
+  squashMergePr,
 };
