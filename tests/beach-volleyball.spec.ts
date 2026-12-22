@@ -778,6 +778,14 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await expect(records).toHaveAttribute("aria-expanded", "true");
   await records.click();
   await expect(records).not.toBeFocused();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.press("Space");
+  const menuPanel = page.getByRole("region", { name: "Cafe menu" });
+  const roomsToggle = menuPanel.locator("summary", { hasText: "Rooms" });
+  await roomsToggle.press("Space");
+  await expect(menuPanel.getByRole("button", { name: "The Hearth & Mug Tavern" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menuPanel).toBeHidden();
   const tips = page.getByRole("button", { name: "Volleyball tips" });
   await tips.click();
   await expect(tips).not.toBeFocused();
