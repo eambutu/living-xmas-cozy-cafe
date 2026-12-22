@@ -1,5 +1,5 @@
 import { repository, repoUrl } from "@/sdk/worldFeed";
-import { parseRegressionAlert, recentPrComments } from "../feed/parse";
+import { parseRegressionAlert, prReviewComments } from "../feed/parse";
 import {
   GITHUB_API_VERSION,
   clearSessionCookie,
@@ -139,9 +139,10 @@ export async function POST(request: Request) {
       );
       if (target.draft || target.head?.sha !== payload.headSha || !target.comments) return stale();
       // Match the live feed's trusted alert, including edits that kept the same head.
-      const comments = await recentPrComments(payload.number, target.comments, async path => {
+      const signal = AbortSignal.timeout(COMMENT_TIMEOUT_MS);
+      const comments = await prReviewComments(payload.number, target.comments, async path => {
         const response = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
-          headers: authHeaders, signal: AbortSignal.timeout(COMMENT_TIMEOUT_MS), redirect: "error", cache: "no-store",
+          headers: authHeaders, signal, redirect: "error", cache: "no-store",
         });
         return response.ok ? response.json() : null;
       });

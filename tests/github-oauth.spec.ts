@@ -486,9 +486,12 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
       const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "");
       expect(auth).toBe("Bearer ghu_comment_token");
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/pulls/386") {
-        return Response.json({ number: 386, state: "open", comments: 101, head: { sha: "abcdef1234567890" } });
+        return Response.json({ number: 386, state: "open", comments: 201, head: { sha: "abcdef1234567890" } });
       }
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments?per_page=100&page=2") {
+        return Response.json(Array(100).fill({ body: "Unrelated comment", user: { login: "visitor" } }));
+      }
+      if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments?per_page=100&page=3") {
         return Response.json([{ body: "Unrelated comment", user: { login: "visitor" }, updated_at: "2026-12-21T11:04:00Z" }]);
       }
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments?per_page=100&page=1") {
@@ -496,7 +499,7 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
           user: { login: "github-actions[bot]", type: "Bot" },
           updated_at: "2026-12-21T11:00:00Z",
           body: '<!-- pr-regression-alert:v1 {"headSha":"abcdef1234567890","affectedIssues":[350]} -->',
-        }]);
+        }, ...Array(99).fill({ body: "Unrelated comment", user: { login: "visitor" } })]);
       }
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386" && (!init?.method || init.method === "GET")) {
         return Response.json({ number: 386, state: issueState });

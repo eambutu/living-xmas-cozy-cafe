@@ -94,7 +94,7 @@ for (const workflow of ["merge-train"]) {
         paginate: async (method, params) => {
           if (method === "comments") {
             assert.equal(params.issue_number, pr.number);
-            return changes.comments.nodes;
+            return changes.comments.all ?? changes.comments.nodes;
           }
           assert.equal(params.ref, "head");
           return method === "checks" ? runs : statuses;
@@ -228,6 +228,18 @@ for (const workflow of ["merge-train"]) {
       delete context.payload.action;
       delete context.payload.comment;
       delete context.payload.issue;
+      // CI-triggered checks must see alerts older than the GraphQL comment window.
+      const buried = {
+        nodes: [...Array(99).fill({}), objection],
+        pageInfo: { hasPreviousPage: true },
+      };
+      assert.match(yaml, /comments\(last: 100\)\s*\{\s*pageInfo \{ hasPreviousPage \}/);
+      assert.deepEqual(await merges([main, cozy], undefined, {
+        comments: { ...buried, all: [alertComment, reply, ...buried.nodes] },
+      }), []);
+      assert.deepEqual(await merges([main, cozy], undefined, {
+        comments: { ...buried, all: [alertComment, reply, ...buried.nodes, followUp] },
+      }), ["head"]);
       // Unrelated human commenter cannot clear the regression alert.
       assert.deepEqual(
         await merges([main, cozy], undefined, {
