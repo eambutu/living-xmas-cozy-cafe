@@ -164,7 +164,7 @@ jobs:
             const repoFullName = `${owner}/${repo}`.toLowerCase();
             const HOLD_LABELS = new Set(["do-not-merge", "hold", "wip"]);
             const { issue, comment, action } = context.payload;
-            const ownerMerge = action === "created" && comment?.author_association === "OWNER" && comment.body.includes("/merge");
+            const ownerMerge = action === "created" && comment?.author_association === "OWNER" && /\/merge/i.test(comment.body);
             const replyPr = !ownerMerge && issue?.pull_request ? issue.number : null;
 
             // An objection can reopen an answered check after its label was removed.

@@ -222,6 +222,11 @@ for (const workflow of ["merge-train"]) {
       assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: reopened } }), []);
       assert.deepEqual(addedLabels, ["needs-regression-check"]);
       assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [...reopened, followUp] } }), ["head"]);
+      context.payload.action = "created";
+      context.payload.comment = { author_association: "OWNER", body: "/MeRgE" };
+      assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [] } }), ["head"]);
+      delete context.payload.action;
+      delete context.payload.comment;
       delete context.payload.issue;
       // Unrelated human commenter cannot clear the regression alert.
       assert.deepEqual(
