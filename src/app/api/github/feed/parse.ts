@@ -125,10 +125,11 @@ function* trustedComments(comments: unknown) {
   }
 }
 
-export function parseOpenTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
   // The notification feed prefers questions; the dashboard needs the latest reply.
   for (const { author, full } of trustedComments(comments)) {
-    return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
+    if (item.state === "closed" && full.endsWith("?")) continue;
+    return { author, snippet: truncateSnippet(full, 240), url: item.url };
   }
 }
 
