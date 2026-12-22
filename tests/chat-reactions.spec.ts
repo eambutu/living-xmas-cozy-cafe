@@ -102,6 +102,11 @@ test.describe("mobile", () => {
       await coffee.tap();
       await expect(log).toContainText("☕ 1");
       await expect.poll(() => updates.at(-1)).toEqual({ type: "chat_reaction", messageId, reactions: { maple: "☕" } });
+      await trigger.tap();
+      await expect(picker).toBeVisible();
+      maple.send(JSON.stringify({ type: "move", position: [-3.5, 0, 3], rotationY: 0 }));
+      await expect(trigger).not.toBeInViewport({ timeout: 15000 });
+      await expect(picker).toBeHidden();
       maple.close();
       await expect(log).not.toContainText("☕");
       await expect(log.locator("[data-chat-kind]")).toHaveCount(1);

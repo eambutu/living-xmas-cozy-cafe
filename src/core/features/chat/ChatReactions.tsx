@@ -43,6 +43,10 @@ export function ChatBubble({ message, selfId, reactToChat }: BubbleProps) {
     let frame: number;
     const position = () => {
       const rect = bubble.getBoundingClientRect();
+      if (rect.right <= 0 || rect.left >= window.innerWidth || rect.bottom <= 0 || rect.top >= window.innerHeight) {
+        setOpen(false);
+        return;
+      }
       const center = rect.left + rect.width / 2;
       const inset = picker.offsetWidth / 2 + 8;
       const below = rect.top < picker.offsetHeight + 8;
