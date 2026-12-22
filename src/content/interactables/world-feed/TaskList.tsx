@@ -38,7 +38,7 @@ function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; l
 }
 
 export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, metadata, children }: {
-  item: Change | RoadmapItem | { number: number; title: string };
+  item: Change | RoadmapItem | { number: number; title: string; missing: true };
   title?: string;
   linkedPulls?: Change[];
   sample?: boolean;
@@ -47,30 +47,41 @@ export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, 
   children?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const pull = "url" in item && !("area" in item);
+  const missing = "missing" in item;
+  const pull = !missing && !("area" in item);
   const issues = pull ? item.linkedIssues ?? [] : sample ? [] : [item.number];
   const prs = pull ? [item] : linkedPulls ?? [];
-  const badge = "area" in item ? item.area : pull ? "Pull request" : "Status unknown";
+  const badge = "area" in item ? item.area : "Pull request";
+  const extraLinks = Math.max(0, issues.length - 1) + Math.max(0, prs.length - 1);
   return (
     <article className="factory-ticket" data-stage={stage} data-expanded={expanded}>
-      <button className="factory-summary" type="button" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)} title={title}>
-        <strong>{title}</strong>
-        <span className="factory-meta menu-note">
-          <b>#{item.number}</b> <span className="factory-badge">{stage ?? badge}</span>
-          {stage && " · " + badge}
-          {metadata}
-        </span>
-      </button>
+      {missing ? <strong className="pl-4">{title}</strong> : (
+        <button className="factory-summary" type="button" aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)} title={title}>
+          <strong>{title}</strong>
+          <span className="factory-meta menu-note">
+            <b>#{item.number}</b> <span className="factory-badge">{stage ?? badge}</span>
+            {extraLinks > 0 && <b> +{extraLinks} more</b>}
+            {stage && " · " + badge}
+            {metadata}
+          </span>
+        </button>
+      )}
       <div className="factory-links">
-        {issues.map(id => (
-          <GitHubLink key={id} kind="issue" url={repoUrl + "/issues/" + id}
-            label={"Issue #" + id + (pull ? "" : " · " + title)} />
-        ))}
-        {prs.map(pr => (
-          <GitHubLink key={pr.number} kind="pr" url={pr.url} label={"PR #" + pr.number + " · " + pullLabel(pr)} />
-        ))}
+        {issues[0] && <GitHubLink kind="issue" url={repoUrl + "/issues/" + issues[0]}
+          label={"Issue #" + issues[0] + (pull || missing ? "" : " · " + title)} />}
+        {prs[0] && <GitHubLink kind="pr" url={prs[0].url} label={"PR #" + prs[0].number + " · " + pullLabel(prs[0])} />}
       </div>
+      {expanded && extraLinks > 0 && (
+        <div className="factory-details menu-note">
+          {issues.slice(1).map(id => (
+            <a key={id} className="underline" href={repoUrl + "/issues/" + id} target="_blank" rel="noopener noreferrer">Issue #{id}</a>
+          ))}
+          {prs.slice(1).map(pr => (
+            <a key={pr.number} className="underline" href={pr.url} target="_blank" rel="noopener noreferrer">PR #{pr.number} · {pullLabel(pr)}</a>
+          ))}
+        </div>
+      )}
       {children}
     </article>
   );

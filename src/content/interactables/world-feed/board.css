@@ -318,9 +318,6 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .factory-links {
   grid-area: 1 / 3;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: end;
-  max-width: 88px;
 }
 .factory-ticket .factory-links a {
   display: grid;
@@ -371,10 +368,13 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   flex-wrap: wrap;
   max-width: 180px;
 }
-.factory-comments:has(form, a) {
+.factory-comments:has(form, a), .factory-ticket[data-expanded="true"] .factory-comments {
   grid-area: auto / 1 / auto / -1;
   max-width: none;
   padding-inline: 6px;
+}
+.factory-ticket[data-expanded="false"] .factory-comments:not(:has(form, a)) .factory-comment:nth-child(n+3) {
+  display: none;
 }
 .factory-comment { min-width: 0; }
 .factory-comment:has(form) { flex-basis: 100%; }
@@ -415,6 +415,16 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   .factory-comment-trigger { flex-direction: column; gap: 0; padding: 0; font-size: 10px; }
   .factory-comment-trigger .factory-verb { display: none; }
   .factory-comments { max-width: 88px; }
+  .factory-ticket[data-expanded="false"] .factory-comments:not(:has(form, a)) .factory-comment:nth-child(n+2) {
+    display: none;
+  }
+  .factory-ticket[data-expanded="true"] .factory-summary {
+    grid-area: 1 / 1 / auto / -1;
+  }
+  .factory-ticket[data-expanded="true"] .factory-links { grid-row: 2; }
+  .factory-ticket[data-expanded="true"] .factory-comments:not(:has(form, a)) {
+    grid-area: 2 / 1 / auto / 3;
+  }
   .factory-summary strong { font-size: 15px; }
 }
 

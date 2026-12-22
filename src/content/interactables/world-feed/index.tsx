@@ -364,7 +364,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           {mine && !focus && !!filteredMissing.length && (
             <TaskSection name={resolving ? "Checking status…" : "Status unknown · not in the current feed"} count={filteredMissing.length}>
               {filteredMissing.map(id => (
-                <TaskRow key={id} item={{ number: id, title: "Issue #" + id }} />
+                <TaskRow key={id} item={{ number: id, title: "Issue #" + id, missing: true }} />
               ))}
             </TaskSection>
           )}

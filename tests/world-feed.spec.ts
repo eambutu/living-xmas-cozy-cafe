@@ -288,10 +288,17 @@ for (const [device, width, height] of [
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
 
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
-      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      // Leave room to scroll down after Playwright centers the first compact PR.
+      const extra = Array.from({ length: 12 }, (_, i) => ({
+        ...sampleFeed.pulls[0], number: 300 + i, title: "Archived task " + i, url: repoUrl + "/pull/" + (300 + i),
+      }));
+      await page.route("**/api/github/feed", route => route.fulfill({ json: {
+        ...sampleFeed, pulls: [...sampleFeed.pulls, ...extra],
+      } }));
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const cards = sheet.getByRole("article");
+      await expect(cards).toHaveCount(sampleFeed.pulls.length + extra.length + sampleFeed.issues.length);
       const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
       if (touch) await card.scrollIntoViewIfNeeded();
       else await card.hover();
@@ -362,7 +369,11 @@ for (const mobile of [false, true]) {
           { ...issue, number: 103, title: "Share a pot of tea", url: repoUrl + "/issues/103", state: "closed", status: "Shipped" },
           { ...issue, number: 104, title: "Fold a paper crane", url: repoUrl + "/issues/104", status: "Queued", labels: ["roadmap", "status:ready"] },
         ],
-        pulls: [pull, { ...pull, number: 202, title: "Polish the windows", url: repoUrl + "/pull/202", linkedIssues: [99] }],
+        pulls: [
+          pull,
+          { ...pull, number: 202, title: "Polish the windows", url: repoUrl + "/pull/202", linkedIssues: [99, 98] },
+          { ...pull, number: 203, title: "Add more lanterns", url: repoUrl + "/pull/203" },
+        ],
       };
       await page.addInitScript(() => localStorage.setItem("cozy-cafe:submitted-issues:v1", "[101,103,999]"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
@@ -379,18 +390,23 @@ for (const mobile of [false, true]) {
         await expectTaskList(sheet, count);
       }
       await page.goto("/?open=world-feed");
-      await expect(task.getByRole("button", { name: "Comment on PR #201" })).toBeVisible();
+      await expect(task.getByRole("button", { name: "Comment on issue #101" })).toBeVisible();
       await checkLinked(5);
       await expect(sheet.getByRole("link", { name: "Issue #99", exact: true })).toHaveAttribute("href", repoUrl + "/issues/99");
       await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);
       await expect(sheet.getByRole("article").filter({ hasText: "Hang stars" }).getByRole("link")).toHaveCount(1);
       await expect(sheet.getByRole("heading", { name: "Shipped · 1" })).toBeVisible();
+      if (mobile) await task.scrollIntoViewIfNeeded();
       await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Polish the windows/ }));
+      await expect(sheet.getByRole("link", { name: "Issue #98" })).toHaveAttribute("href", repoUrl + "/issues/98");
       const summary = task.getByRole("button", { name: new RegExp(title) });
       await expect(summary).toHaveAttribute("title", title);
       await expect(summary.locator("strong")).toHaveCSS("text-overflow", "ellipsis");
       await press(summary);
       await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(task.getByRole("link", { name: /^PR #203/ })).toHaveAttribute("href", repoUrl + "/pull/203");
+      await expect(task.getByRole("button", { name: "Comment on PR #203" })).toBeVisible();
       await expect(task.getByRole("link", { name: "Checks for PR #201" })).toHaveAttribute("href", pull.url + "/checks");
       await press(task.getByRole("button", { name: "Comment on PR #201" }));
       await expect(task.getByRole("textbox")).toBeVisible();
