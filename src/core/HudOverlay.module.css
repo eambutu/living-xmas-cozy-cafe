@@ -1,3 +1,11 @@
+/* Reserve the movement controls below and the room bar above the history. */
+.expandedChat {
+  --gap: var(--chat-gap, 0.5rem);
+  margin-bottom: var(--gap);
+  height: min(38rem, 68dvh);
+  max-height: max(6rem, 100dvh - var(--gap) - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
 /* The court dock needs one shared row for walking and chat, including the log. */
 @media (width < 40rem) {
   :global(body:has([data-court-dock])) .controls {

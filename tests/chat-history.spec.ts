@@ -76,7 +76,13 @@ for (const touch of [false, true]) {
       await expect(rows.last()).toBeInViewport({ ratio: 0.95 });
       const large = (await log.boundingBox())!;
       expect(large.height).toBeGreaterThan(compact.height * 2);
-      if (!touch) expect(large.width).toBeGreaterThan(compact.width);
+      if (touch) {
+        const stick = page.getByRole("group", { name: "Drag to walk" });
+        expect(large.y + large.height).toBeLessThan((await stick.boundingBox())!.y);
+        await page.locator("[data-walk-zone]").tap({ trial: true });
+      } else {
+        expect(large.width).toBeGreaterThan(compact.width);
+      }
       await page.screenshot({ path: `smoke-screenshots/chat-expanded-${device}.png` });
       await log.evaluate(el => { el.scrollTop = 0; });
       await expect(rows.first()).toBeInViewport({ ratio: 1 });
