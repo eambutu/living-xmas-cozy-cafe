@@ -16,8 +16,10 @@ on:
         required: false
         type: boolean
         default: false
+  schedule:
+    - cron: "*/15 * * * *"
   pull_request:
-    types: [labeled]
+    types: [labeled, unlabeled, ready_for_review]
   pull_request_review:
     types: [submitted]
   issue_comment:
@@ -38,7 +40,10 @@ permissions:
 concurrency:
   group: >-
     ${{ (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.label.name == 'ready-to-merge') ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event_name == 'pull_request' && github.event.action == 'unlabeled' && (github.event.label.name == 'hold' || github.event.label.name == 'do-not-merge' || github.event.label.name == 'wip')) ||
+      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review') ||
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '/merge')) ||
       (github.event_name == 'status' && startsWith(github.event.context, 'Devin Review') && github.event.state == 'success') ||
@@ -56,7 +61,10 @@ jobs:
   select-batch:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.label.name == 'ready-to-merge') ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event_name == 'pull_request' && github.event.action == 'unlabeled' && (github.event.label.name == 'hold' || github.event.label.name == 'do-not-merge' || github.event.label.name == 'wip')) ||
+      (github.event_name == 'pull_request' && github.event.action == 'ready_for_review') ||
       (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.author_association == 'OWNER' && contains(github.event.comment.body, '/merge')) ||
       (github.event_name == 'status' && startsWith(github.event.context, 'Devin Review') && github.event.state == 'success') ||
@@ -102,6 +110,7 @@ jobs:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             const {
+              isBlockedInRepoGreen,
               isVercelAuthOnlyUnstable,
               mergeBlocker,
             } = require("./scripts/review-gate.cjs");
@@ -109,6 +118,7 @@ jobs:
               failureMarkerForSha,
               findReusableVerification,
               GATE_PATH_RE,
+              isBlockedMergeCooldownActive,
               parseBatchPrInput,
               selectBatch,
             } = require("./scripts/merge-train-batch.cjs");
@@ -279,11 +289,15 @@ jobs:
                   number,
                 });
                 const pr = res.repository.pullRequest;
-                if (!pr || pr.state !== "OPEN" || pr.mergeable !== "UNKNOWN") {
+                if (
+                  !pr ||
+                  pr.state !== "OPEN" ||
+                  (pr.mergeable !== "UNKNOWN" && pr.mergeStateStatus !== "UNKNOWN")
+                ) {
                   return pr;
                 }
                 core.info(
-                  `PR #${number} mergeability is UNKNOWN — waiting 4s (attempt ${attempt + 1}/4)...`,
+                  `PR #${number} mergeability is settling (mergeable=${pr.mergeable}, mergeStateStatus=${pr.mergeStateStatus}) — waiting 4s (attempt ${attempt + 1}/4)...`,
                 );
                 await sleep(4000);
               }
@@ -376,17 +390,32 @@ jobs:
                 continue;
               }
 
+              const blockedButGreenInRepo =
+                pr.mergeStateStatus === "BLOCKED" &&
+                typeof isBlockedInRepoGreen === "function" &&
+                (await isBlockedInRepoGreen(github, context.repo, pr.headRefOid, {
+                  isInRepo,
+                  reviewDecision: pr.reviewDecision,
+                }));
+
               const stateReady =
                 pr.mergeStateStatus === "CLEAN" ||
                 pr.mergeStateStatus === "HAS_HOOKS" ||
                 (pr.mergeStateStatus === "UNSTABLE" &&
-                  (await isVercelAuthOnlyUnstable(github, context.repo, pr.headRefOid)));
+                  (await isVercelAuthOnlyUnstable(github, context.repo, pr.headRefOid))) ||
+                blockedButGreenInRepo;
 
               if (pr.mergeable !== "MERGEABLE" || !stateReady) {
                 core.info(
                   `PR #${pr.number} is not clean yet (mergeable=${pr.mergeable}, mergeStateStatus=${pr.mergeStateStatus}) — skipping without force-updating branch.`,
                 );
                 continue;
+              }
+
+              if (blockedButGreenInRepo) {
+                core.info(
+                  `PR #${pr.number} reports mergeStateStatus=BLOCKED to the workflow token, but all checks and Devin Review are green on ${pr.headRefOid.slice(0, 7)} — allowing in-repo PR into batch.`,
+                );
               }
 
               // Skip a head SHA that was already ejected by the batched merge train
@@ -407,6 +436,16 @@ jobs:
                 );
                 continue;
               }
+              if (
+                blockedButGreenInRepo &&
+                typeof isBlockedMergeCooldownActive === "function" &&
+                isBlockedMergeCooldownActive(comments, pr.headRefOid)
+              ) {
+                core.info(
+                  `PR #${pr.number} is still BLOCKED and GitHub recently rejected merging ${pr.headRefOid} — pausing until cooldown expires, CLEAN, or a new commit is pushed.`,
+                );
+                continue;
+              }
 
               eligible.push({
                 number: pr.number,
@@ -417,6 +456,7 @@ jobs:
                 touchesGate,
                 isInRepo,
                 contentOnly,
+                blockedButGreenInRepo: Boolean(blockedButGreenInRepo),
               });
             }
 
@@ -793,9 +833,11 @@ jobs:
             const fs = require("node:fs");
             const path = require("node:path");
             const {
+              blockedMergeMarkerForSha,
               failureMarkerForSha,
               splitBatchForBisection,
               extractPlaywrightFailures,
+              formatBlockedMergeComment,
               formatEjectionComment,
               squashMergePr,
               shouldDispatchReleaseTrain,
@@ -943,7 +985,62 @@ jobs:
                       core.warning(
                         `Could not merge PR #${item.number} (${err.status || "error"}): ${err.message}`,
                       );
-                      if (mergedCount > 0 || err.asyncPending) {
+                      const rejectedWhileBlocked =
+                        Boolean(item.blockedButGreenInRepo) &&
+                        mergedCount === 0 &&
+                        !err.asyncPending &&
+                        [403, 405, 422].includes(err.status);
+                      let recordedBlockedRejection = false;
+                      if (
+                        rejectedWhileBlocked &&
+                        typeof blockedMergeMarkerForSha === "function" &&
+                        typeof formatBlockedMergeComment === "function"
+                      ) {
+                        const blockedMarker = blockedMergeMarkerForSha(item.headRefOid);
+                        const commentBody = formatBlockedMergeComment({
+                          prNumber: item.number,
+                          headSha: item.headRefOid,
+                          status: err.status,
+                          message: err.message,
+                          runUrl,
+                        });
+                        try {
+                          const comments = await github.paginate(
+                            github.rest.issues.listComments,
+                            { owner, repo, issue_number: item.number, per_page: 100 },
+                          );
+                          const existing = comments.find(
+                            (c) =>
+                              (c.user?.type === "Bot" || c.user?.login === "github-actions[bot]") &&
+                              (c.body || "").includes(blockedMarker),
+                          );
+                          if (existing) {
+                            await github.rest.issues.updateComment({
+                              owner,
+                              repo,
+                              comment_id: existing.id,
+                              body: commentBody,
+                            });
+                          } else {
+                            await github.rest.issues.createComment({
+                              owner,
+                              repo,
+                              issue_number: item.number,
+                              body: commentBody,
+                            });
+                          }
+                          recordedBlockedRejection = true;
+                        } catch (commentErr) {
+                          core.warning(
+                            `Could not record blocked-merge rejection on PR #${item.number}: ${commentErr.message}`,
+                          );
+                        }
+                      }
+                      if (
+                        mergedCount > 0 ||
+                        err.asyncPending ||
+                        (recordedBlockedRejection && (remaining > 0 || validated.length > 1))
+                      ) {
                         shouldRequeue = true;
                       } else {
                         shouldRequeue = false;

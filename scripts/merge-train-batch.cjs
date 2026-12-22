@@ -1,10 +1,33 @@
 "use strict";
 
 const MAX_BATCH_SIZE = 6;
+const BLOCKED_MERGE_COOLDOWN_MS = 60 * 60 * 1000;
 const ANSI_RE = /\u001b\[[0-9;]*[a-zA-Z]/g;
 
 function failureMarkerForSha(headSha) {
   return `<!-- merge-train-batch-failed:${headSha} -->`;
+}
+
+function blockedMergeMarkerForSha(headSha) {
+  return `<!-- merge-train-blocked-rejected:${headSha} -->`;
+}
+
+function isBlockedMergeCooldownActive(
+  comments,
+  headSha,
+  { nowMs = Date.now(), cooldownMs = BLOCKED_MERGE_COOLDOWN_MS } = {},
+) {
+  const marker = blockedMergeMarkerForSha(headSha);
+  for (const c of comments || []) {
+    if (c?.user?.type !== "Bot" && c?.user?.login !== "github-actions[bot]") continue;
+    if (!(c.body || "").includes(marker)) continue;
+    const rawTs = c.updated_at || c.created_at;
+    if (!rawTs) return true;
+    const ts = Date.parse(rawTs);
+    if (!Number.isFinite(ts)) return true;
+    if (nowMs - ts < cooldownMs) return true;
+  }
+  return false;
 }
 
 function parseBatchPrInput(raw) {
@@ -191,6 +214,22 @@ function formatEjectionComment({
   return lines.join("\n");
 }
 
+function formatBlockedMergeComment({ prNumber, headSha, status, message, runUrl }) {
+  const shortSha = String(headSha || "").slice(0, 7);
+  const marker = blockedMergeMarkerForSha(headSha);
+  const detail = cleanErrorLine(message || "GitHub rejected merge");
+  const statusLabel = status ? `HTTP ${status}` : "error";
+  return [
+    marker,
+    `### Merge Train: GitHub rejected merging \`BLOCKED\` PR #${prNumber} at \`${shortSha}\``,
+    "",
+    `All checks on \`${shortSha}\` were green, but GitHub still rejected the merge (\`${statusLabel}\`${detail ? `: ${detail}` : ""}).`,
+    "",
+    `Inspect the logs in [the merge-train run](${runUrl}).`,
+    "This PR will pause for 60 minutes while GitHub reports `BLOCKED` at this commit so other PRs can keep merging; it will re-enter automatically once GitHub reports `CLEAN`, after the cooldown, or when a new commit is pushed.",
+  ].join("\n");
+}
+
 function isStackedAsyncMergeError(err) {
   if (!err || typeof err !== "object") return false;
   const status = err.status;
@@ -357,14 +396,18 @@ function shouldDispatchReleaseTrain(
 module.exports = {
   GATE_PATH_RE,
   findReusableVerification,
+  BLOCKED_MERGE_COOLDOWN_MS,
   MAX_BATCH_SIZE,
   RELEASE_TRAIN_INTERVAL_MS,
+  blockedMergeMarkerForSha,
+  isBlockedMergeCooldownActive,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
   splitBatchForBisection,
   cleanErrorLine,
   extractPlaywrightFailures,
+  formatBlockedMergeComment,
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,

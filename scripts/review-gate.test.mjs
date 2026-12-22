@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { regressionBlocker, reviewBlocker } from "./review-gate.cjs";
+import {
+  allChecksGreen,
+  canMergeWhenBlocked,
+  regressionBlocker,
+  reviewBlocker,
+} from "./review-gate.cjs";
 
 const url = "https://app.devin.ai/review/example/cafe/pull/7";
 const main = {
@@ -194,6 +199,71 @@ for (const workflow of ["merge-train"]) {
         [],
       );
 
+      // In-repo PRs reported as BLOCKED by GitHub to the workflow token still merge when all
+      // required checks, Devin Review, and every other check/status on the head SHA are green.
+      const blocked = { mergeStateStatus: "BLOCKED" };
+      const selfSelectRun = {
+        name: "select-batch",
+        app: { slug: "github-actions" },
+        status: "in_progress",
+        conclusion: null,
+      };
+      const spoofedSelectRun = {
+        name: "select-batch",
+        app: { slug: "other-app" },
+        status: "completed",
+        conclusion: "failure",
+      };
+      assert.deepEqual(await merges([main, cozy], [ci, roadmap], blocked), ["head"]);
+      assert.deepEqual(await merges([main, cozy], [ci, roadmap, selfSelectRun], blocked), ["head"]);
+      assert.deepEqual(await merges([main, cozy, vercelAuth], [ci, roadmap], blocked), ["head"]);
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap, spoofedSelectRun], blocked),
+        [],
+      );
+      assert.deepEqual(
+        await merges(
+          [main, cozy],
+          [ci, { name: "roadmap-issue", status: "completed", conclusion: "failure" }],
+          blocked,
+        ),
+        [],
+      );
+      assert.deepEqual(
+        await merges(
+          [main, cozy],
+          [ci, roadmap, { name: "other-check", status: "in_progress", conclusion: null }],
+          blocked,
+        ),
+        [],
+      );
+      assert.deepEqual(
+        await merges(
+          [main, cozy, { context: "other-status", state: "pending" }],
+          [ci, roadmap],
+          blocked,
+        ),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], { ...blocked, reviewDecision: "REVIEW_REQUIRED" }),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], { ...blocked, reviewDecision: "CHANGES_REQUESTED" }),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], { ...blocked, mergeable: "CONFLICTING" }),
+        [],
+      );
+      // External fork PRs with BLOCKED never use the in-repo green-blocked allowance.
+      assert.deepEqual(await merges([main, cozy], [ci, roadmap], { ...fork, ...blocked }), []);
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], { ...approved, ...blocked }, lockedFiles),
+        [],
+      );
+
       // Regression alerts do not currently block merge-train while the gate is disabled.
       const alertBody = '<!-- pr-regression-alert:v1 {"headSha":"head","affectedPrs":[365],"affectedIssues":[350],"affectedContributors":["ForisKuang"],"files":["src/core/volleyball.ts"],"summary":"May revert changes from #365"} -->\nPossible regression.';
       const alertComment = {
@@ -216,6 +286,44 @@ for (const workflow of ["merge-train"]) {
       };
       assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [botEjection]), []);
       assert.deepEqual(await merges([main, cozy], undefined, {}, undefined, [spoofedEjection]), ["head"]);
+
+      // Bot-authored blocked-merge rejection pauses the PR while still BLOCKED during cooldown,
+      // cannot be spoofed by untrusted users, expires after cooldown, and re-admits immediately once CLEAN.
+      const recentTs = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const staleTs = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+      const botBlockedReject = {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- merge-train-blocked-rejected:head -->\nRejected.",
+        updated_at: recentTs,
+      };
+      const staleBotBlockedReject = {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: "<!-- merge-train-blocked-rejected:head -->\nRejected earlier.",
+        updated_at: staleTs,
+      };
+      const spoofedBlockedReject = {
+        user: { login: "random-user", type: "User" },
+        body: "<!-- merge-train-blocked-rejected:head -->\nSpoofed.",
+        updated_at: recentTs,
+      };
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], blocked, undefined, [botBlockedReject]),
+        [],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], blocked, undefined, [staleBotBlockedReject]),
+        ["head"],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], blocked, undefined, [spoofedBlockedReject]),
+        ["head"],
+      );
+      assert.deepEqual(
+        await merges([main, cozy], [ci, roadmap], { mergeStateStatus: "CLEAN" }, undefined, [
+          botBlockedReject,
+        ]),
+        ["head"],
+      );
 
       // Keep regressionBlocker helper unit coverage intact for future re-enablement.
       assert.match(regressionBlocker([alertComment], "head") || "", /unresolved regression alert/);
@@ -304,3 +412,59 @@ for (const workflow of ["merge-train"]) {
     }
   });
 }
+
+test("allChecksGreen and canMergeWhenBlocked require green checks and in-repo PRs", () => {
+  const okRun = { name: "build-and-smoke", status: "completed", conclusion: "success" };
+  const skippedRun = { name: "smoke-test-content", status: "completed", conclusion: "skipped" };
+  const selfRun = {
+    name: "select-batch",
+    app: { slug: "github-actions" },
+    status: "in_progress",
+    conclusion: null,
+  };
+  const vercelAuth = {
+    context: "Vercel",
+    state: "failure",
+    description: "Authorization required to deploy.",
+    creator: { login: "vercel[bot]" },
+  };
+
+  assert.equal(allChecksGreen([], []), false);
+  assert.equal(allChecksGreen([main, cozy], [okRun, skippedRun, selfRun]), true);
+  // Prior cancelled/failed merge-train self-runs on the PR head do not block retries
+  // (actual ejections are tracked via failureMarkerForSha).
+  assert.equal(
+    allChecksGreen([main, cozy], [okRun, { ...selfRun, status: "completed", conclusion: "cancelled" }]),
+    true,
+  );
+  assert.equal(allChecksGreen([main, cozy, vercelAuth], [okRun]), true);
+  // Latest status per context wins (older failed attempt superseded by newer success).
+  assert.equal(
+    allChecksGreen([main, { ...main, state: "failure" }, cozy], [okRun]),
+    true,
+  );
+  assert.equal(
+    allChecksGreen([{ ...main, state: "pending" }, cozy], [okRun]),
+    false,
+  );
+  assert.equal(
+    allChecksGreen([main, cozy], [okRun, { name: "roadmap-issue", status: "queued", conclusion: null }]),
+    false,
+  );
+  assert.equal(
+    canMergeWhenBlocked([main, cozy], [okRun], { isInRepo: true, reviewDecision: null }),
+    true,
+  );
+  assert.equal(
+    canMergeWhenBlocked([main, cozy], [okRun], { isInRepo: false, reviewDecision: "APPROVED" }),
+    false,
+  );
+  assert.equal(
+    canMergeWhenBlocked([main, cozy], [okRun], { isInRepo: true, reviewDecision: "REVIEW_REQUIRED" }),
+    false,
+  );
+  assert.equal(
+    canMergeWhenBlocked([main, cozy], [okRun], { isInRepo: true, reviewDecision: "CHANGES_REQUESTED" }),
+    false,
+  );
+});
