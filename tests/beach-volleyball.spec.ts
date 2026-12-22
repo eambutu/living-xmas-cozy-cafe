@@ -345,11 +345,26 @@ test("alternating misses switch gestures without repeated taps restarting the sw
 test("a match confirmation does not replay a first-person reach", () => {
   const pose = new CourtPose();
   pose.reach("set", 1000, "pending");
-  pose.play({ hit: "set", launchedAt: 1140 }, 1200, -Infinity);
+  pose.play({ hit: "set", hitterId: "me", launchedAt: 1140 }, 1200, -Infinity);
   pose.update(1265, true, true);
   expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
   pose.update(1500, true, true);
   expect(pose.weight).toBe(0);
+});
+
+test("a delayed match reply cannot replay a finished reach or hide a later free-play hit", () => {
+  const pose = new CourtPose();
+  pose.reach("bump", 1000, "pending");
+  pose.update(1500, true, true);
+  expect(pose.weight).toBe(0);
+  pose.play({ hit: "bump", hitterId: "me", launchedAt: 1300 }, 1510, -Infinity);
+  pose.update(1520, true, true);
+  expect(pose.weight).toBe(0);
+
+  pose.reach("set", 1900, "pending");
+  pose.play({ hit: "set", launchedAt: 2500 }, 2500, -Infinity);
+  pose.update(2765, true, true);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
 });
 
 test("a missed block can follow a hit and does not suppress the next legal hit", () => {

@@ -79,9 +79,9 @@ export class CourtPose {
     this.launchedAt = launchedAt;
     // The interception counts as a hit but shouldn't restart an active brace.
     if (hit === "block" && this.gesture.kind === "block" && start - this.start < DURATION) return;
-    // Confirm the local swing without replaying it on the server's clock.
-    const confirming = "reach" in this.gesture && this.gesture.reach === "pending" &&
-      this.gesture.kind === hit && now - this.start < DURATION;
+    // Only match replies carry hitterId. Keep the original swing even if it already ended.
+    const confirming = "hitterId" in payload && this.start !== -Infinity &&
+      "reach" in this.gesture && this.gesture.reach === "pending" && this.gesture.kind === hit;
     if (!confirming) this.start = start;
     this.gesture = hit === "bump" && typeof diveYaw === "number" && Number.isFinite(diveYaw)
       ? { kind: "dive", yaw: diveYaw } : { kind: hit };
