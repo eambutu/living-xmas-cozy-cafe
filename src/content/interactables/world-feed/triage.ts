@@ -1,4 +1,4 @@
-import type { RoadmapItem } from "@sdk";
+import type { Change, RoadmapItem } from "@sdk";
 import { factory, type Feed } from "./factory";
 
 function holdReason(issue: RoadmapItem) {
@@ -36,12 +36,20 @@ export function triageSummary(feed: Feed) {
   return groups;
 }
 
+function pullReasons(pr: Change) {
+  const reasons: string[] = [];
+  if (pr.conflicts) reasons.push(`Resolve conflicts on PR #${pr.number}`);
+  if (pr.checks === "failed") reasons.push(`Fix checks on PR #${pr.number}`);
+  return reasons;
+}
+
 export function attentionItems(feed: Feed) {
-  if (feed.sampleIssues) return [];
   const { dependencies, linkedPulls } = factory(feed);
   const declined = new Set(feed.issues.filter(issue => issue.status === "Declined").map(issue => issue.number));
-  return feed.issues.flatMap(issue => {
-    if (issue.state !== "open") return [];
+  const represented = new Set<number>();
+  const items: { issue: Change | RoadmapItem; reasons: string[] }[] = [];
+  for (const issue of feed.sampleIssues ? [] : feed.issues) {
+    if (issue.state !== "open") continue;
     const pulls = linkedPulls.get(issue.number)?.filter(pr => pr.state === "open") ?? [];
     const reasons: string[] = [];
     for (const id of issue.dependsOn) {
@@ -53,12 +61,18 @@ export function attentionItems(feed: Feed) {
     if (hold) reasons.push(hold);
     else if (issue.status === "intake") reasons.push("Awaiting triage");
     for (const pr of pulls) {
-      if (pr.conflicts) reasons.push(`Resolve conflicts on PR #${pr.number}`);
-      if (pr.checks === "failed") reasons.push(`Fix checks on PR #${pr.number}`);
+      represented.add(pr.number);
+      reasons.push(...pullReasons(pr));
     }
     if (!reasons.length && issue.status === "Queued" && !pulls.length) {
       reasons.push(feed.samplePulls ? "Queued · PR data unavailable" : "Queued for a builder · no open PR in this feed");
     }
-    return reasons.length ? [{ issue, reasons }] : [];
-  });
+    if (reasons.length) items.push({ issue, reasons });
+  }
+  for (const pr of feed.samplePulls ? [] : feed.pulls) {
+    if (pr.state !== "open" || represented.has(pr.number)) continue;
+    const reasons = pullReasons(pr);
+    if (reasons.length) items.push({ issue: pr, reasons });
+  }
+  return items;
 }

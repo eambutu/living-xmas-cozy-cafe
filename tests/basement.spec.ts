@@ -663,6 +663,7 @@ test("Factory attention separates dependencies, input requests, triage, and work
     pulls: [
       { ...sampleFeed.pulls[0], state: "open", merged: false, linkedIssues: [17], checks: "passed" },
       { ...sampleFeed.pulls[1], state: "open", merged: false, linkedIssues: [18], checks: "failed" },
+      { ...sampleFeed.pulls[2], state: "open", merged: false, conflicts: true },
     ],
   };
   expect(attentionItems(feed).map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
@@ -671,8 +672,10 @@ test("Factory attention separates dependencies, input requests, triage, and work
     [15, ["Needs input"]],
     [16, ["Queued for a builder · no open PR in this feed"]],
     [18, ["Fix checks on PR #42"]],
+    [41, ["Resolve conflicts on PR #41"]],
   ]);
-  expect(attentionItems({ ...feed, sampleIssues: true })).toEqual([]);
+  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([42, 41]);
+  expect(attentionItems({ ...feed, sampleIssues: true, samplePulls: true })).toEqual([]);
 });
 
 test.describe("Factory health dashboard on a narrow phone", () => {

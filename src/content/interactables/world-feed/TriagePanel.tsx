@@ -1,9 +1,9 @@
-import { cleanIdeaTitle, MenuRule, type RoadmapItem } from "@sdk";
+import { cleanIdeaTitle, MenuRule, type Change, type RoadmapItem } from "@sdk";
 import type { Feed } from "./factory";
 import { attentionItems, triageSummary } from "./triage";
 
-function IssueRow({ issue, reasons }: { issue: RoadmapItem; reasons?: string[] }) {
-  const note = issue.triageNote ?? issue.attentionQuestion;
+function IssueRow({ issue, reasons }: { issue: Change | RoadmapItem; reasons?: string[] }) {
+  const note = "area" in issue ? issue.triageNote ?? issue.attentionQuestion : undefined;
   return (
     <a className="menu-row" href={issue.url} target="_blank" rel="noopener noreferrer">
       <span className="min-w-0">
@@ -19,18 +19,19 @@ function IssueRow({ issue, reasons }: { issue: RoadmapItem; reasons?: string[] }
 }
 
 export function TriagePanel({ feed, attention }: { feed: Feed; attention: boolean }) {
-  if (feed.sampleIssues) return <p className="menu-aside mt-4">Live issue data is unavailable.</p>;
   if (attention) {
     const items = attentionItems(feed);
     return (
       <>
         <MenuRule>Needs attention</MenuRule>
         <p className="menu-note">Based on public updates. Open an issue for the latest details.</p>
+        {feed.sampleIssues && <p className="menu-aside">Live issue data is unavailable.</p>}
         {items.length ? items.map(({ issue, reasons }) => <IssueRow key={issue.number} issue={issue} reasons={reasons} />)
-          : <p className="menu-aside">No issues waiting for attention in this feed.</p>}
+          : !feed.sampleIssues && <p className="menu-aside">Nothing waiting for attention in this feed.</p>}
       </>
     );
   }
+  if (feed.sampleIssues) return <p className="menu-aside mt-4">Live issue data is unavailable.</p>;
   const groups = triageSummary(feed);
   return (
     <>
