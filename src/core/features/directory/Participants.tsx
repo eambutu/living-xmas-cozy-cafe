@@ -173,7 +173,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                       <div className="grid shrink-0 place-items-center rounded-full border-2 bg-[#fff4d9]" style={{ borderColor: guest.color }}>
                         <Portrait small id={resolveAvatar(guest.avatarId)} />
                       </div>
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-36 flex-1">
                         <strong className="text-base">{guest.name}</strong>{self && <span className="menu-note"> (you)</span>}
                         <p className="menu-note">{room?.title ?? guest.roomSlug}</p>
                         <div className="flex flex-wrap gap-1">
@@ -182,7 +182,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                         </div>
                       </div>
                       {!self && (
-                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                        <div className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
                           <MenuAction className="relative" disabled={!online} onClick={() => onThreadChange(guest.id)}>
                             DM{guest.unread && <Unread />}
                           </MenuAction>

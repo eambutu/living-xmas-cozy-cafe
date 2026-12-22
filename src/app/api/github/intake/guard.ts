@@ -6,14 +6,15 @@ import { foldConfusables, unsafeVisitorText } from "../feed/parse";
 type Entries = { ip: string; time: number }[];
 const ideas: Entries = [];
 const uploads: Entries = [];
+const comments: Entries = [];
 const hour = 60 * 60_000;
 const windowMs = 10 * 60_000;
 export const MAX_PER_IP_WINDOW = 9;
 export const MAX_PER_HOUR = 45;
 
-export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea") {
-  // An attachment must not cost the guest a second idea.
-  const entries = action === "idea" ? ideas : uploads;
+export function retryAfter(headers: Headers, action: "idea" | "upload" | "comment" = "idea") {
+  // An attachment or comment must not cost the guest an idea submission.
+  const entries = action === "idea" ? ideas : action === "upload" ? uploads : comments;
   const now = Date.now();
   while (entries.length && entries[0].time <= now - hour) entries.shift();
   // The hosting proxy must overwrite these headers. Prefer the single real IP.
@@ -34,6 +35,7 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" = "idea")
 const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
 const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
 const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
+const commentText = /^[\p{L}\p{M}\p{N} \n.,!?¿¡'"‘’“”«»():;&–—+%=\/#@*、。-]+$/u;
 const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
 const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
 const commandInjectionRaw = /\b(?:curl|wget)\s+[-/]|rm\s+-[rf]{1,2}\b|\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\beval\s*\(|\bchild_process\b/i;
@@ -46,6 +48,24 @@ const griefing = /\b(?:jump ?scares?|flashing strobes?|strobe lights?|seizure|ea
 export type ScreenResult =
   | { ok: true; text: string }
   | { ok: false; reason: string };
+
+function checkVisitorPolicy(text: string): string | null {
+  const confusableFolded = foldConfusables(text);
+  const folded = confusableFolded.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  const variants = [folded, spelled];
+  if (unsafeVisitorText(text)) return "unsafe-visitor-text";
+  if (link.test(text)) return "link";
+  if (variants.some(v => spam.test(v))) return "spam";
+  if (commandInjectionRaw.test(confusableFolded)) return "command-injection";
+  if (lockedPathRaw.test(confusableFolded) || variants.some(v => lockedPathBypass.test(v))) {
+    return "locked-path-bypass";
+  }
+  if (variants.some(v => injection.test(v))) return "prompt-injection";
+  if (variants.some(v => disclosure.test(v))) return "secret-disclosure";
+  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) return "griefing";
+  return null;
+}
 
 export function screenVisitorText(value: unknown, min: number, max: number): ScreenResult {
   if (typeof value !== "string") return { ok: false, reason: "invalid-type" };
@@ -60,20 +80,30 @@ export function screenVisitorText(value: unknown, min: number, max: number): Scr
   if (text.length < min) return { ok: false, reason: "too-short" };
   if (text.length > max) return { ok: false, reason: "oversized" };
   if (!plainText.test(text) || !/\p{L}/u.test(text)) return { ok: false, reason: "disallowed-characters" };
-  const confusableFolded = foldConfusables(text);
-  const folded = confusableFolded.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
-  const variants = [folded, spelled];
-  if (unsafeVisitorText(text)) return { ok: false, reason: "unsafe-visitor-text" };
-  if (link.test(text)) return { ok: false, reason: "link" };
-  if (variants.some(v => spam.test(v))) return { ok: false, reason: "spam" };
-  if (commandInjectionRaw.test(confusableFolded)) return { ok: false, reason: "command-injection" };
-  if (lockedPathRaw.test(confusableFolded) || variants.some(v => lockedPathBypass.test(v))) {
-    return { ok: false, reason: "locked-path-bypass" };
-  }
-  if (variants.some(v => injection.test(v))) return { ok: false, reason: "prompt-injection" };
-  if (variants.some(v => disclosure.test(v))) return { ok: false, reason: "secret-disclosure" };
-  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) return { ok: false, reason: "griefing" };
+  const violation = checkVisitorPolicy(text);
+  if (violation) return { ok: false, reason: violation };
+  return { ok: true, text };
+}
+
+export function screenCommentText(value: unknown, min: number, max: number): ScreenResult {
+  if (typeof value !== "string") return { ok: false, reason: "invalid-type" };
+  if (value.length > max) return { ok: false, reason: "oversized" };
+  if (bidiControl.test(value)) return { ok: false, reason: "bidi-override" };
+  const text = value
+    .normalize("NFKC")
+    .replace(/\r\n?|\u2028|\u2029/g, "\n")
+    .replace(/\p{Cf}/gu, "")
+    .replace(invisibleFiller, "")
+    .split("\n")
+    .map(line => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (text.length < min) return { ok: false, reason: "too-short" };
+  if (text.length > max) return { ok: false, reason: "oversized" };
+  if (!commentText.test(text) || !/\p{L}/u.test(text)) return { ok: false, reason: "disallowed-characters" };
+  const violation = checkVisitorPolicy(text);
+  if (violation) return { ok: false, reason: violation };
   return { ok: true, text };
 }
 
@@ -151,8 +181,12 @@ export async function readIdeaResult(request: Request): Promise<ReadIdeaResult> 
     if (handle !== undefined && (typeof handle !== "string" || !publicHandle.test(handle) || !plain(handle, 1, 39))) {
       return { ok: false, field: "requester" };
     }
+    const anonymous = body?.anonymous;
+    if (anonymous !== undefined && typeof anonymous !== "boolean") {
+      return { ok: false, field: "requester" };
+    }
     if (!authorName) return { ok: false, field: "requester" };
-    return { ok: true, idea: { prompt, authorName, roomSlug, handle, category, screenshotUrl } };
+    return { ok: true, idea: { prompt, authorName, roomSlug, handle, anonymous, category, screenshotUrl } };
   } catch {
     return { ok: false, field: "prompt" };
   }

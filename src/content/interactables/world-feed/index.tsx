@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MenuRule, MenuSheet, MenuTabs, paint, repoUrl, usePainting, useWorldFeed, useCozySfx,
+  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuRule, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
+  useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed, useCozySfx,
   useFactoryNotifications, useSubmittedIssues, type Change, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
@@ -43,14 +44,125 @@ const descriptions: Record<Stage, string> = {
   Shipped: "Merged pull requests",
 };
 
-function Card({ item, dependencies, linkedPulls, feed }: {
+function CommentComposer({
+  number,
+  signedIn,
+  author,
+  onSignIn,
+}: {
+  number: number;
+  signedIn: boolean;
+  author?: string;
+  onSignIn: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [postedUrl, setPostedUrl] = useState("");
+  const trimmed = body.trim();
+  const valid = trimmed.length >= 2 && body.length <= MAX_GITHUB_COMMENT_LENGTH;
+
+  async function onSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (sending || !valid || !signedIn) return;
+    setSending(true);
+    setError("");
+    try {
+      const result = await postGitHubComment(number, trimmed);
+      setBody("");
+      setOpen(false);
+      setPostedUrl(result.url);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to post comment right now.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="factory-comment">
+      {!open ? (
+        signedIn && author ? (
+          <div className="factory-comment-actions">
+            <button
+              type="button"
+              className="menu-key"
+              onClick={() => {
+                setOpen(true);
+                setError("");
+              }}
+            >
+              Comment
+            </button>
+            {postedUrl && (
+              <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
+                Comment posted ↗
+              </a>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="factory-signin-link"
+            onClick={onSignIn}
+          >
+            Sign in with GitHub to comment
+          </button>
+        )
+      ) : (
+        <form onSubmit={onSubmit}>
+          <textarea
+            aria-label={"Comment on #" + number}
+            rows={2}
+            maxLength={MAX_GITHUB_COMMENT_LENGTH}
+            disabled={sending}
+            placeholder={author ? "Comment as @" + author + "…" : "Your comment…"}
+            value={body}
+            onChange={event => {
+              setBody(event.target.value);
+              setError("");
+            }}
+          />
+          {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
+          <div className="factory-comment-actions">
+            {signedIn ? (
+              <button type="submit" className="menu-key" disabled={sending || !valid}>
+                {sending ? "Posting…" : "Post comment"}
+              </button>
+            ) : (
+              <button type="button" className="menu-key" onClick={onSignIn}>
+                Sign in with GitHub
+              </button>
+            )}
+            <button
+              type="button"
+              className="menu-key"
+              disabled={sending}
+              onClick={() => {
+                setOpen(false);
+                setError("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Card({ item, dependencies, linkedPulls, feed, auth }: {
   item: Change | RoadmapItem;
   dependencies: ReturnType<typeof factory>["dependencies"];
   linkedPulls: ReturnType<typeof factory>["linkedPulls"];
   feed: Feed;
+  auth: ReturnType<typeof useGitHubAuth>;
 }) {
   const issue = "area" in item;
   const sample = issue && feed.sampleIssues;
+  const commentable = auth.configured && (issue ? !sample && item.state === "open" : !feed.samplePulls && !item.merged);
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
   const linkedIssues = !issue ? (item.linkedIssues ?? []) : [];
   const heading = (
@@ -100,6 +212,22 @@ function Card({ item, dependencies, linkedPulls, feed }: {
           ))}
         </div>
       )}
+      {!issue && item.state === "open" && item.regressionAlert && (
+        <p className="menu-note mt-2 break-words text-[var(--berry)]">
+          Possible regression · {item.regressionAlert.summary}{" "}
+          <a href={repoUrl + "/pull/" + item.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
+            Comment ↗
+          </a>
+        </p>
+      )}
+      {issue && prs.filter(pr => pr.state === "open" && pr.regressionAlert).map(pr => (
+        <p key={"reg-" + pr.number} className="menu-note mt-2 break-words text-[var(--berry)]">
+          Possible regression (PR #{pr.number}) · {pr.regressionAlert?.summary}{" "}
+          <a href={repoUrl + "/pull/" + pr.number + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
+            Comment ↗
+          </a>
+        </p>
+      ))}
       {issue && item.attentionQuestion && (
         <p className="menu-note mt-2 break-words text-[var(--berry)]">
           Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
@@ -110,17 +238,32 @@ function Card({ item, dependencies, linkedPulls, feed }: {
       )}
       {issue && item.requester && <p className="menu-note mt-2 break-words">Requested by: {item.requester}</p>}
       <p className="menu-note mt-2">{sample ? "Sample issue" : "@" + item.author}</p>
+      {commentable && (
+        <CommentComposer
+          number={item.number}
+          signedIn={auth.signedIn}
+          author={auth.user?.login}
+          onSignIn={() => auth.signIn("/?open=world-feed")}
+        />
+      )}
     </article>
   );
 }
 
 function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const feed = useWorldFeed();
+  const githubAuth = useGitHubAuth();
   const saved = useSubmittedIssues();
   const { unreadCount } = useFactoryNotifications();
+  const { resolved, resolving } = useBookmarkedIssues(feed, saved);
   const [mine, setMine] = useState(section === "mine");
   const tab = useTab();
-  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(feed, mine ? "My Tasks" : tab === "Health" ? "All" : tab, saved);
+  const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
+    feed,
+    mine ? "My Tasks" : tab === "Health" ? "All" : tab,
+    saved,
+    resolved,
+  );
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const [query, setQuery] = useState("");
@@ -166,7 +309,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [query]);
   function ticket(item: Change | RoadmapItem) {
-    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} />;
+    return <Card key={item.number} item={item} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
   const body = !mine && tab === "Health" ? <HealthPanel feed={feed} /> : (
     <>
@@ -224,7 +367,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           )}
           {mine && !focus && !!filteredMissing.length && (
             <>
-              <MenuRule>Status unknown · not in the current feed</MenuRule>
+              <MenuRule>{resolving ? "Checking status…" : "Status unknown · not in the current feed"}</MenuRule>
               <div className="factory-cards">
                 {filteredMissing.map(id => (
                   <article key={id} className="factory-ticket">
@@ -294,6 +437,25 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           Propose an Idea ↗
         </a>
       </div>
+      {githubAuth.configured && (
+        <div className="factory-auth-bar" data-testid="world-feed-github-auth">
+          {githubAuth.signedIn && githubAuth.user ? (
+            <>
+              <span>Signed in as <strong>@{githubAuth.user.login}</strong></span>
+              <button type="button" className="menu-key" onClick={() => void githubAuth.signOut()}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+              <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
+                Sign in with GitHub
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {body}
     </MenuSheet>
   );

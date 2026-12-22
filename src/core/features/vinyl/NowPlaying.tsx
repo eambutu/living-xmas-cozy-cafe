@@ -11,28 +11,55 @@ export function NowPlaying() {
   const { selfId } = usePresence();
   const { roomState } = useRoomTransport();
   const { spinning } = useHudUi();
-  const { record, source, listening, soundMuted, musicVolume, updatePrefs, disco, youtubeStop } = useVinyl();
+  const {
+    record,
+    source,
+    listening,
+    soundMuted,
+    musicVolume,
+    updatePrefs,
+    disco,
+    audioStatus,
+    retryAudio,
+  } = useVinyl();
   if (!spinning) return null;
 
-  const awaitingSong = disco && selfId === "local-guest" && !roomState["arcade-disco"]?.song && !listening;
+  const awaitingSong =
+    disco &&
+    selfId === "local-guest" &&
+    !roomState["arcade-disco"]?.song &&
+    !listening;
   const title = awaitingSong ? "Arcade Disco" : record.title;
   const percent = Math.round(musicVolume * 100);
-  const retry = source === "youtube" && !!youtubeStop && !soundMuted;
-  const stoppedCaption = youtubeStop === "failed" ? "YouTube unavailable" : "YouTube closed";
-  // YouTube's native controls can pause the local video independently.
-  const caption = listening ? (source === "youtube" ? "Room platter" : "Now playing") : "Muted";
-  const action = retry ? "Retry YouTube playback"
-    : (listening ? "Mute " : "Unmute ") + (disco ? "arcade music" : "record player");
+  const retry =
+    source === "ambient" && audioStatus === "unavailable" && !soundMuted;
+  const caption = retry
+    ? "Audio unavailable"
+    : source === "ambient" && audioStatus === "retrying" && listening
+      ? "Reconnecting…"
+      : source === "ambient" && audioStatus === "awaiting-gesture" && listening
+        ? "Tap to play"
+        : listening
+          ? "Now playing"
+          : "Muted";
+  const action = retry
+    ? "Retry ambient audio"
+    : (listening ? "Mute " : "Unmute ") +
+      (disco ? "arcade music" : "record player");
   return (
     <div
       role="group"
       aria-label="Now playing in the room"
-      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur max-[360px]:p-0.5"
+      className="pointer-events-auto flex min-w-0 max-w-[17rem] items-center rounded-full border border-[#e5bd79] bg-[#fff6e4]/95 p-1 shadow-lg backdrop-blur"
     >
       <button
         type="button"
         title={title}
-        aria-label={awaitingSong ? "Open Arcade Disco" : `Open ${disco ? "Arcade Disco" : "Vinyl Record Player"} · ${title}`}
+        aria-label={
+          awaitingSong
+            ? "Open Arcade Disco"
+            : `Open ${disco ? "Arcade Disco" : "Vinyl Record Player"} · ${title}`
+        }
         onClick={() => {
           setActivePortalPrompt(null);
           setActiveInteractableSlug(disco ? "arcade-disco" : "record-player");
@@ -41,15 +68,20 @@ export function NowPlaying() {
       >
         <span
           aria-hidden="true"
-          className={`platter-record aspect-square max-h-8 shrink-0 max-sm:max-h-7 max-[360px]:max-h-6 ${listening ? "motion-safe:animate-[spin_4s_linear_infinite]" : "opacity-65"}`}
+          className={`platter-record pointer-events-none aspect-square max-h-8 shrink-0 max-sm:max-h-7 max-[360px]:max-h-6 ${listening ? "motion-safe:animate-[spin_4s_linear_infinite]" : "opacity-65"}`}
         >
           <span style={{ backgroundColor: record.labelColor }} />
         </span>
         <span className="min-w-0">
-          <span aria-live="polite" className="block truncate text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden">
-            {retry ? stoppedCaption : `${caption} · ${percent}%`}
+          <span
+            aria-live="polite"
+            className="block truncate text-[9px] leading-3 font-bold tracking-[0.14em] text-[#912f27] uppercase max-sm:hidden"
+          >
+            {retry ? caption : `${caption} · ${percent}%`}
           </span>
-          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">{title}</span>
+          <span className="block truncate font-serif text-sm leading-tight font-bold sm:text-[15px]">
+            {title}
+          </span>
         </span>
       </button>
       <button
@@ -57,17 +89,39 @@ export function NowPlaying() {
         aria-label={action}
         title={`${soundMuted ? "Enable Cafe sound in Your character to listen" : action} · ${percent}%`}
         disabled={soundMuted}
-        onClick={() => updatePrefs({ muted: listening })}
-        className={`grid h-10 shrink-0 cursor-pointer place-items-center rounded-full focus-visible:outline-[#912f27] disabled:cursor-default ${retry
-          ? "bg-[#1b483b] px-3 text-sm font-bold text-[#fff6e4] hover:bg-[#325545]"
-          : "w-10 text-[#1b483b] hover:bg-[#ebdcc4] max-[360px]:w-7"}`}
+        onClick={() => (retry ? retryAudio() : updatePrefs({ muted: listening }))}
+        className={`grid h-10 shrink-0 cursor-pointer place-items-center rounded-full focus-visible:outline-[#912f27] disabled:cursor-default ${
+          retry
+            ? "bg-[#1b483b] px-3 text-sm font-bold text-[#fff6e4] hover:bg-[#325545]"
+            : "w-10 text-[#1b483b] hover:bg-[#ebdcc4] max-[360px]:w-7"
+        }`}
       >
-        {retry ? "Retry" : (
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {retry ? (
+          "Retry"
+        ) : (
+          <svg
+            aria-hidden="true"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <path d="M11 4 5.5 9H2v6h3.5l5.5 5z" fill="currentColor" />
             {listening && percent > 0 ? (
-              <path d={percent < 50 ? "M15 8a6 6 0 0 1 0 8" : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"} />
-            ) : <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />}
+              <path
+                d={
+                  percent < 50
+                    ? "M15 8a6 6 0 0 1 0 8"
+                    : "M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"
+                }
+              />
+            ) : (
+              <path stroke="#912f27" d="m16 9 6 6m0-6-6 6" />
+            )}
           </svg>
         )}
       </button>

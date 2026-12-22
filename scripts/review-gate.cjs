@@ -127,9 +127,119 @@ async function isVercelAuthOnlyUnstable(github, { owner, repo }, ref) {
   return onlyVercelAuthFailure(statuses, runs);
 }
 
+const REGRESSION_ALERT_RE = /<!--\s*pr-regression-alert:v1\s+(\{[\s\S]*?\})\s*-->/;
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const TRUSTED_BOT_LOGINS = new Set(["devin-ai-integration[bot]", "github-actions[bot]"]);
+const AUTOMATED_BOILERPLATE_RE = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start|pr-regression-alert:)\s*/;
+
+function commentAuthorLogin(comment) {
+  return (comment?.author?.login || comment?.user?.login || "").trim();
+}
+
+function isBotComment(comment) {
+  const typename = comment?.author?.__typename;
+  const userType = comment?.user?.type;
+  const login = commentAuthorLogin(comment).toLowerCase();
+  return typename === "Bot" || userType === "Bot" || login.endsWith("[bot]");
+}
+
+function isTrustedCommenter(comment) {
+  const assoc = comment?.authorAssociation || comment?.author_association || "";
+  if (TRUSTED_ASSOCIATIONS.has(assoc)) return true;
+  if (isBotComment(comment)) {
+    const login = commentAuthorLogin(comment).toLowerCase();
+    return TRUSTED_BOT_LOGINS.has(login) || login === "github-actions" || login === "devin-ai-integration";
+  }
+  return false;
+}
+
+function commentTimestamp(comment) {
+  const raw = comment?.updatedAt || comment?.updated_at || comment?.createdAt || comment?.created_at || "";
+  const time = Date.parse(raw);
+  return Number.isFinite(time) ? time : NaN;
+}
+
+const REGRESSION_OBJECTION_RE =
+  /\b(?:do\s*not\s*merge|don'?t\s*merge|hold\s+off|wait\s+to\s+merge|please\s+(?:don'?t|do\s+not|fix|keep|restore|revert|wait|hold)|breaks?|broken|needs?\s+(?:changes?|fix(?:es|ing)?)|request(?:ing)?\s+changes?)\b/i;
+
+function isRegressionObjection(body) {
+  if (typeof body !== "string") return false;
+  const visible = body
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith(">"))
+    .join("\n");
+  return REGRESSION_OBJECTION_RE.test(visible);
+}
+
+// Block auto-merge when a trusted regression alert matches the current PR head
+// until an affected contributor or maintainer leaves a newer non-objection comment.
+function regressionBlocker(comments, headRefOid) {
+  if (!Array.isArray(comments) || !comments.length || typeof headRefOid !== "string" || !headRefOid) {
+    return null;
+  }
+  const normalizedHead = headRefOid.toLowerCase();
+  let latestAlert = null;
+  for (const comment of comments) {
+    if (!comment || typeof comment.body !== "string" || !isTrustedCommenter(comment)) continue;
+    const match = comment.body.match(REGRESSION_ALERT_RE);
+    if (!match) continue;
+    const time = commentTimestamp(comment);
+    if (!Number.isFinite(time)) continue;
+    try {
+      const payload = JSON.parse(match[1]);
+      if (typeof payload?.headSha !== "string" || payload.headSha.toLowerCase() !== normalizedHead) continue;
+      if (!latestAlert || time >= latestAlert.time) {
+        latestAlert = { time, payload };
+      }
+    } catch {
+      // Ignore malformed markers.
+    }
+  }
+  if (!latestAlert) return null;
+
+  const affectedContributors = new Set(
+    Array.isArray(latestAlert.payload.affectedContributors)
+      ? latestAlert.payload.affectedContributors
+          .filter((handle) => typeof handle === "string" && handle.trim())
+          .map((handle) => handle.trim().toLowerCase())
+      : [],
+  );
+
+  let latestResponse = null;
+  for (const comment of comments) {
+    if (!comment || typeof comment.body !== "string") continue;
+    if (AUTOMATED_BOILERPLATE_RE.test(comment.body)) continue;
+    if (isBotComment(comment)) continue;
+    const time = commentTimestamp(comment);
+    if (!Number.isFinite(time) || time <= latestAlert.time) continue;
+    const assoc = comment.authorAssociation || comment.author_association || "";
+    const login = commentAuthorLogin(comment).toLowerCase();
+    const authorized = TRUSTED_ASSOCIATIONS.has(assoc) || Boolean(login && affectedContributors.has(login));
+    if (!authorized) continue;
+    if (!latestResponse || time >= latestResponse.time) {
+      latestResponse = { time, objection: isRegressionObjection(comment.body) };
+    }
+  }
+
+  if (latestResponse && !latestResponse.objection) return null;
+  const prs = Array.isArray(latestAlert.payload.affectedPrs)
+    ? latestAlert.payload.affectedPrs.filter((n) => Number.isSafeInteger(n) && n > 0).map((n) => `#${n}`).join(", ")
+    : "";
+  if (latestResponse?.objection) {
+    return prs
+      ? `regression hold (${prs}) — contributor or maintainer requested changes`
+      : "regression hold — contributor or maintainer requested changes";
+  }
+  return prs
+    ? `unresolved regression alert (${prs}) — waiting for contributor or maintainer comment`
+    : "unresolved regression alert — waiting for contributor or maintainer comment";
+}
+
 module.exports = {
   isVercelAuthOnlyUnstable,
   mergeBlocker,
   onlyVercelAuthFailure,
+  regressionBlocker,
   reviewBlocker,
 };

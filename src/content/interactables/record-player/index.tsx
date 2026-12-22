@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
+  AMBIENT_CATALOG,
   defineInteractable,
   MenuSheet,
   MenuRule,
@@ -13,10 +14,8 @@ import {
   type InteractableOverlayProps,
   MUSIC_BOX_TRACKS,
   MAX_QUEUE_LENGTH,
-  MAX_TITLE_LENGTH,
   fitsQueuePayloadBudget,
-  parseYouTubeVideoId,
-  pickPaletteForIndex,
+  resolveSyncedPlayback,
   type QueueTrack,
 } from "@sdk";
 import { MusicVolumeSlider, useVinyl } from "@sdk/vinyl/player";
@@ -446,37 +445,65 @@ function RecordPlayerMesh() {
 }
 
 function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
-  const { selfPlayer } = useWorld();
+  const { selfPlayer, serverNow } = useWorld();
   const {
-    tracks, currentTrack, currentIndex, playback, setRoomTracks, setRoomPlayback,
-    listening, soundMuted, source, activeMusicBoxTrack, record, updatePrefs, youtubeStop,
+    tracks,
+    playback,
+    syncedTrack,
+    syncedIndex,
+    setRoomTracks,
+    setRoomPlayback,
+    listening,
+    soundMuted,
+    source,
+    activeMusicBoxTrack,
+    activeAmbientTrack,
+    record,
+    updatePrefs,
+    audioStatus,
+    retryAudio,
   } = useVinyl();
 
   const addButton = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
-  const [urlInput, setUrlInput] = useState("");
-  const [titleInput, setTitleInput] = useState("");
-  const [queueError, setQueueError] = useState<string | null>(null);
 
   const actorName = selfPlayer.name.slice(0, 32) || "Cafe Guest";
+  const missingCatalogTracks = AMBIENT_CATALOG.filter(
+    (item) => !tracks.some((queued) => queued.id === item.id),
+  );
 
   const handleTogglePlay = () => {
-    const nextPlaying = !playback.isPlaying;
+    const now = serverNow();
+    if (playback.isPlaying) {
+      const synced = resolveSyncedPlayback(tracks, playback, now);
+      setRoomPlayback({
+        currentTrackId: synced.track.id,
+        isPlaying: false,
+        startedAt: null,
+        pausedAtSec: synced.positionSec,
+        updatedBy: actorName,
+      });
+      return;
+    }
+    const resumeOffset = playback.pausedAtSec || 0;
     setRoomPlayback({
-      ...playback,
-      currentTrackId: currentTrack.id,
-      isPlaying: nextPlaying,
+      currentTrackId: syncedTrack.id,
+      isPlaying: true,
+      startedAt: now - Math.round(resumeOffset * 1000),
+      pausedAtSec: resumeOffset,
       updatedBy: actorName,
     });
   };
 
   const handleStepTrack = (delta: number) => {
     if (tracks.length === 0) return;
-    const nextIndex = (currentIndex + delta + tracks.length) % tracks.length;
-    const nextTrack = tracks[nextIndex] ?? currentTrack;
+    const nextIndex = (syncedIndex + delta + tracks.length) % tracks.length;
+    const nextTrack = tracks[nextIndex] ?? syncedTrack;
     setRoomPlayback({
       currentTrackId: nextTrack.id,
       isPlaying: true,
+      startedAt: serverNow(),
+      pausedAtSec: 0,
       updatedBy: actorName,
     });
   };
@@ -484,79 +511,65 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   const handleSelectQueueTrack = (index: number) => {
     const target = tracks[index];
     if (!target) return;
-    if (target.id === currentTrack.id && playback.isPlaying) return;
+    if (target.id === syncedTrack.id && playback.isPlaying) return;
     setRoomPlayback({
       currentTrackId: target.id,
       isPlaying: true,
+      startedAt: serverNow(),
+      pausedAtSec: 0,
       updatedBy: actorName,
     });
   };
 
   const handleRemoveQueueTrack = (index: number) => {
     if (tracks.length <= 1) return;
+    const now = serverNow();
+    const synced = resolveSyncedPlayback(tracks, playback, now);
     const removed = tracks[index];
     const nextTracks = tracks.filter((_, i) => i !== index);
     setRoomTracks(nextTracks);
-    if (removed && removed.id === currentTrack.id) {
+    if (removed && removed.id === synced.track.id) {
       const nextTrack = nextTracks[index % nextTracks.length] ?? nextTracks[0];
       setRoomPlayback({
-        ...playback,
         currentTrackId: nextTrack.id,
+        isPlaying: playback.isPlaying,
+        startedAt: playback.isPlaying ? now : null,
+        pausedAtSec: 0,
+        updatedBy: actorName,
+      });
+    } else if (playback.isPlaying) {
+      // Re-anchor to the song currently playing so editing earlier crate entries never jumps playback.
+      setRoomPlayback({
+        currentTrackId: synced.track.id,
+        isPlaying: true,
+        startedAt: now - Math.round(synced.positionSec * 1000),
+        pausedAtSec: synced.positionSec,
         updatedBy: actorName,
       });
     }
   };
 
-  const handleAddYouTube = (e: React.FormEvent) => {
-    e.preventDefault();
-    setQueueError(null);
-
-    if (tracks.length >= MAX_QUEUE_LENGTH) {
-      setQueueError(
-        `The record crate is full (${MAX_QUEUE_LENGTH} tracks). Remove one to add another.`,
-      );
-      return;
-    }
-
-    const videoId = parseYouTubeVideoId(urlInput);
-    if (!videoId) {
-      setQueueError(
-        "Please paste a valid YouTube link (youtube.com/watch?v=..., youtu.be/..., or youtube.com/embed/...).",
-      );
-      return;
-    }
-
-    if (tracks.some((t) => t.videoId === videoId)) {
-      setQueueError("That YouTube record is already in the room queue.");
-      return;
-    }
-
-    const cleanTitle =
-      titleInput.trim().slice(0, MAX_TITLE_LENGTH) ||
-      `YouTube Vinyl #${tracks.length + 1}`;
-    const palette = pickPaletteForIndex(tracks.length);
-
-    const newTrack: QueueTrack = {
-      id: `yt-${videoId}-${Date.now()}`,
-      videoId,
-      title: cleanTitle,
-      addedBy: actorName,
-      ...palette,
-    };
-
-    const nextTracks = [...tracks, newTrack];
-    if (!fitsQueuePayloadBudget(nextTracks)) {
-      setQueueError(
-        "Queue size limit reached—remove an older record or use a shorter title.",
-      );
-      return;
-    }
-
+  const handleAddCatalogTrack = (track: QueueTrack) => {
+    if (tracks.length >= MAX_QUEUE_LENGTH) return;
+    if (tracks.some((t) => t.id === track.id)) return;
+    const nextTracks = [...tracks, track];
+    if (!fitsQueuePayloadBudget(nextTracks)) return;
+    const now = serverNow();
+    const synced = resolveSyncedPlayback(tracks, playback, now);
     setRoomTracks(nextTracks);
-    setUrlInput("");
-    setTitleInput("");
-    setAdding(false);
-    addButton.current?.focus();
+    if (playback.isPlaying) {
+      setRoomPlayback({
+        currentTrackId: synced.track.id,
+        isPlaying: true,
+        startedAt: now - Math.round(synced.positionSec * 1000),
+        pausedAtSec: synced.positionSec,
+        updatedBy: actorName,
+      });
+    }
+    if (missingCatalogTracks.length <= 1) {
+      setAdding(false);
+      addButton.current?.focus();
+    }
   };
 
   const handleToggleListen = () => {
@@ -565,10 +578,13 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
       return;
     }
     if (!playback.isPlaying) {
+      const now = serverNow();
+      const resumeOffset = playback.pausedAtSec || 0;
       setRoomPlayback({
-        ...playback,
-        currentTrackId: currentTrack.id,
+        currentTrackId: syncedTrack.id,
         isPlaying: true,
+        startedAt: now - Math.round(resumeOffset * 1000),
+        pausedAtSec: resumeOffset,
         updatedBy: actorName,
       });
     }
@@ -576,22 +592,44 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
   };
 
   return (
-    <MenuSheet className="listening-bar" title="Vinyl Record Player" eyebrow="Listening bar" onClose={onClose}>
+    <MenuSheet
+      className="listening-bar"
+      title="Vinyl Record Player"
+      eyebrow="Listening bar"
+      onClose={onClose}
+    >
       <MenuTabs label="Music source">
-        <button type="button" aria-pressed={source === "youtube"} onClick={() => updatePrefs({ source: "youtube" })}>
-          YouTube Jukebox
+        <button
+          type="button"
+          aria-pressed={source === "ambient"}
+          onClick={() => updatePrefs({ source: "ambient" })}
+        >
+          Tavern Radio
         </button>
-        <button type="button" aria-pressed={source === "music-box"} onClick={() => updatePrefs({ source: "music-box" })}>
+        <button
+          type="button"
+          aria-pressed={source === "music-box"}
+          onClick={() => updatePrefs({ source: "music-box" })}
+        >
           Cozy Music Box<span className="sr-only"> (Built-in)</span>
         </button>
       </MenuTabs>
 
       <div className="flex items-center gap-3 py-2">
-        <div className="platter" aria-hidden="true" data-playing={playback.isPlaying}>
+        <div
+          className="platter"
+          aria-hidden="true"
+          data-playing={playback.isPlaying}
+        >
           <div className="platter-record">
             <span style={{ backgroundColor: record.labelColor }} />
           </div>
-          <svg viewBox="0 0 34 80" fill="none" stroke="#59391e" strokeLinejoin="round">
+          <svg
+            viewBox="0 0 34 80"
+            fill="none"
+            stroke="#59391e"
+            strokeLinejoin="round"
+          >
             <circle cx="23" cy="11" r="10" fill="#9e6d3d" />
             <path d="M23 10v39L9 68" strokeWidth="6" />
             <path d="M23 10v39L9 68" stroke="#f2c779" strokeWidth="3.5" />
@@ -601,94 +639,200 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
           </svg>
         </div>
         <div className="min-w-0" aria-live="polite">
-          <p className="menu-caption text-[var(--berry)]">{playback.isPlaying ? "Now spinning" : "On the platter"}</p>
-          <h3 className="font-serif text-lg leading-[1.12] font-semibold tracking-tight text-balance">{record.title}</h3>
+          <p className="menu-caption text-[var(--berry)]">
+            {playback.isPlaying ? "Now spinning" : "On the platter"}
+          </p>
+          <h3 className="font-serif text-lg leading-[1.12] font-semibold tracking-tight text-balance">
+            {record.title}
+          </h3>
+          {source === "ambient" && (
+            <p className="mt-0.5 truncate text-xs text-[var(--cocoa)]">
+              {activeAmbientTrack.artist} · {activeAmbientTrack.license}
+            </p>
+          )}
         </div>
       </div>
 
       <div className="transport" role="group" aria-label="Playback controls">
-        <MenuAction onClick={handleToggleListen} aria-pressed={listening} disabled={soundMuted}>
-          {listening ? "Mute Local Audio" : playback.isPlaying ? "Listen Locally" : "Play & Listen"}
+        <MenuAction
+          onClick={handleToggleListen}
+          aria-pressed={listening}
+          disabled={soundMuted}
+        >
+          {listening
+            ? "Mute Local Audio"
+            : playback.isPlaying
+              ? "Listen Locally"
+              : "Play & Listen"}
         </MenuAction>
-        {source === "youtube" && (
-          <button type="button" aria-label="Prev" title="Prev" onClick={() => handleStepTrack(-1)} disabled={tracks.length <= 1} className="menu-key">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h2v12H2zm12 0L5 8l9 6z" /></svg>
+        {source === "ambient" && (
+          <button
+            type="button"
+            aria-label="Prev"
+            title="Prev"
+            onClick={() => handleStepTrack(-1)}
+            disabled={tracks.length <= 1}
+            className="menu-key"
+          >
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="currentColor"
+            >
+              <path d="M2 2h2v12H2zm12 0L5 8l9 6z" />
+            </svg>
           </button>
         )}
-        <button type="button" onClick={handleTogglePlay} title={playback.isPlaying ? "Pause for the room" : "Play for the room"} className="menu-key gap-1.5">
-          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-            <path d={playback.isPlaying ? "M1 1h4v10H1zm6 0h4v10H7z" : "M1 0v12l10-6z"} />
+        <button
+          type="button"
+          onClick={handleTogglePlay}
+          title={
+            playback.isPlaying ? "Pause for the room" : "Play for the room"
+          }
+          className="menu-key gap-1.5"
+        >
+          <svg
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="currentColor"
+          >
+            <path
+              d={
+                playback.isPlaying
+                  ? "M1 1h4v10H1zm6 0h4v10H7z"
+                  : "M1 0v12l10-6z"
+              }
+            />
           </svg>
           {playback.isPlaying ? "Pause" : "Play"}
         </button>
-        {source === "youtube" && (
-          <button type="button" aria-label="Skip / Next" title="Skip / Next" onClick={() => handleStepTrack(1)} disabled={tracks.length <= 1} className="menu-key">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M12 2h2v12h-2zM2 2l9 6-9 6z" /></svg>
+        {source === "ambient" && (
+          <button
+            type="button"
+            aria-label="Skip / Next"
+            title="Skip / Next"
+            onClick={() => handleStepTrack(1)}
+            disabled={tracks.length <= 1}
+            className="menu-key"
+          >
+            <svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="currentColor"
+            >
+              <path d="M12 2h2v12h-2zM2 2l9 6-9 6z" />
+            </svg>
           </button>
         )}
       </div>
 
       <MusicVolumeSlider />
-      {youtubeStop && (
-        <button type="button" className="menu-key" onClick={() => updatePrefs({ muted: true })}>
-          Keep music muted
-        </button>
+      {source === "ambient" && audioStatus === "unavailable" && !soundMuted && (
+        <div className="mt-2 flex flex-wrap items-center gap-2" role="status">
+          <span className="menu-note flex-1">
+            Ambient audio couldn&apos;t load right now.
+          </span>
+          <button type="button" className="menu-key" onClick={retryAudio}>
+            Retry audio
+          </button>
+          <button
+            type="button"
+            className="menu-key"
+            onClick={() => updatePrefs({ muted: true })}
+          >
+            Keep music muted
+          </button>
+        </div>
       )}
-      {soundMuted && <p className="menu-note mt-2">Enable Cafe sound in Your character to listen.</p>}
-      {source === "youtube" && !listening && !soundMuted && (
-        <p className="menu-note">Listening loads YouTube on this device.</p>
+      {soundMuted && (
+        <p className="menu-note mt-2">
+          Enable Cafe sound in Your character to listen.
+        </p>
       )}
-      {source === "youtube" ? (
+      {source === "ambient" ? (
         <>
           <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)]">
-            <h3 className="menu-caption text-[var(--pine)]">Shared crate · {tracks.length}/{MAX_QUEUE_LENGTH}</h3>
-            <button
-              ref={addButton}
-              type="button"
-              aria-expanded={adding}
-              aria-controls="queue-track"
-              className="min-h-10 font-bold text-[var(--berry)]"
-              onClick={() => setAdding(!adding)}
-            >
-              {adding ? "Cancel" : "+ Add track"}
-            </button>
+            <h3 className="menu-caption text-[var(--pine)]">
+              Shared crate · {tracks.length}/{MAX_QUEUE_LENGTH}
+            </h3>
+            {missingCatalogTracks.length > 0 && (
+              <button
+                ref={addButton}
+                type="button"
+                aria-expanded={adding}
+                aria-controls="restore-crate-tracks"
+                className="min-h-10 font-bold text-[var(--berry)]"
+                onClick={() => setAdding(!adding)}
+              >
+                {adding ? "Done" : "+ Add from library"}
+              </button>
+            )}
           </div>
-          <div id="queue-track" hidden={!adding}>
-            <form onSubmit={handleAddYouTube} className="menu-bar queue-bar">
-              <input
-                type="url"
-                value={urlInput}
-                onChange={(e) => {
-                  setUrlInput(e.target.value);
-                  if (queueError) setQueueError(null);
-                }}
-                placeholder="YouTube URL"
-                aria-label="YouTube URL"
-              />
-              <input
-                type="text"
-                value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
-                maxLength={MAX_TITLE_LENGTH}
-                placeholder="Optional title"
-                aria-label="Optional track title"
-              />
-              <MenuAction type="submit" disabled={!urlInput.trim() || tracks.length >= MAX_QUEUE_LENGTH}>Queue</MenuAction>
-            </form>
-            {queueError && <p role="alert" className="mt-2 text-xs text-[var(--berry)]">{queueError}</p>}
-          </div>
+          {missingCatalogTracks.length > 0 && (
+            <div id="restore-crate-tracks" hidden={!adding}>
+              <ul aria-label="House crate library" className="mb-2">
+                {missingCatalogTracks.map((track) => (
+                  <li key={track.id} className="menu-row">
+                    <span
+                      className="size-3.5 shrink-0 rounded-full border-[3px] border-[#29221e]"
+                      style={{ backgroundColor: track.labelColor }}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <strong className="block truncate leading-tight">
+                        {track.title}
+                      </strong>
+                      <span className="block truncate text-xs text-[var(--cocoa)]">
+                        {track.artist} · {track.license}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="menu-key"
+                      onClick={() => handleAddCatalogTrack(track)}
+                    >
+                      Add
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <ol aria-label="Shared record crate">
             {tracks.map((track, idx) => (
               <li key={track.id} className="menu-row">
                 <button
                   type="button"
-                  aria-current={idx === currentIndex}
+                  aria-current={idx === syncedIndex}
                   onClick={() => handleSelectQueueTrack(idx)}
                   className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[var(--pine)] aria-current:text-[var(--berry)]"
                 >
-                  <span aria-hidden="true" className="shrink-0 font-mono text-sm">{String(idx + 1).padStart(2, "0")}</span>
-                  <span className="size-3.5 shrink-0 rounded-full border-[3px] border-[#29221e]" style={{ backgroundColor: track.labelColor }} aria-hidden="true" />
-                  <strong className="min-w-0 leading-tight">{idx === currentIndex && playback.isPlaying ? "♪ " : ""}{track.title}</strong>
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 font-mono text-sm"
+                  >
+                    {String(idx + 1).padStart(2, "0")}
+                  </span>
+                  <span
+                    className="size-3.5 shrink-0 rounded-full border-[3px] border-[#29221e]"
+                    style={{ backgroundColor: track.labelColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <strong className="block leading-tight">
+                      {idx === syncedIndex && playback.isPlaying ? "♪ " : ""}
+                      {track.title}
+                    </strong>
+                    <span className="block truncate text-[11px] font-normal text-[var(--cocoa)]">
+                      {track.artist} · {track.license}
+                    </span>
+                  </span>
                 </button>
                 {tracks.length > 1 && (
                   <button
@@ -698,14 +842,26 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
                     title={`Remove ${track.title}`}
                     className="grid size-9 shrink-0 place-items-center text-[var(--cocoa)] hover:text-[var(--berry)]"
                   >
-                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18" stroke="currentColor" fill="none" strokeWidth="1.5">
-                      <circle cx="9" cy="9" r="7" /><path d="M5 9h8" />
+                    <svg
+                      aria-hidden="true"
+                      width="17"
+                      height="17"
+                      viewBox="0 0 18 18"
+                      stroke="currentColor"
+                      fill="none"
+                      strokeWidth="1.5"
+                    >
+                      <circle cx="9" cy="9" r="7" />
+                      <path d="M5 9h8" />
                     </svg>
                   </button>
                 )}
               </li>
             ))}
           </ol>
+          <p className="menu-note mt-2">
+            {activeAmbientTrack.attribution} ({activeAmbientTrack.license}).
+          </p>
         </>
       ) : (
         <>
@@ -718,10 +874,18 @@ function RecordPlayerOverlay({ onClose }: InteractableOverlayProps) {
               onClick={() => updatePrefs({ musicBoxTrackId: track.id })}
               className="menu-row"
             >
-              <span className="size-4 shrink-0 rounded-full border-4 border-[#29221e]" style={{ backgroundColor: track.labelColor }} aria-hidden="true" />
+              <span
+                className="size-4 shrink-0 rounded-full border-4 border-[#29221e]"
+                style={{ backgroundColor: track.labelColor }}
+                aria-hidden="true"
+              />
               <span>
-                <strong className="block font-serif text-base">{track.title}</strong>
-                <span className="block text-xs font-semibold">{track.subtitle}</span>
+                <strong className="block font-serif text-base">
+                  {track.title}
+                </strong>
+                <span className="block text-xs font-semibold">
+                  {track.subtitle}
+                </span>
               </span>
             </button>
           ))}

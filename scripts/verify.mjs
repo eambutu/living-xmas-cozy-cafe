@@ -59,6 +59,7 @@ async function main() {
     runStep("test:visual-scoring", process.execPath, ["--test", "scripts/score-visual-satisfaction.test.mjs"]),
     runStep("test:holdout-scenarios", process.execPath, ["--test", "scripts/holdout-scenarios.test.mjs"]),
     runStep("test:review-gate", process.execPath, ["--test", "scripts/review-gate.test.mjs"]),
+    runStep("test:pr-regression", process.execPath, ["--test", "scripts/detect-pr-regression.test.mjs"]),
     runStep("test:content", process.execPath, ["scripts/validate-content.mjs"]),
     runStep("test:guardrails", process.execPath, ["scripts/test-content-guardrails.mjs"]),
     runStep("test:worker-imports", process.execPath, ["scripts/check-worker-imports.mjs"]),

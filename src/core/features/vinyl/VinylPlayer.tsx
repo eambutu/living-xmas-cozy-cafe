@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getTrackById } from "@/sdk/vinyl/audio";
 import { discoSong } from "@/sdk/vinyl/disco";
 import {
-  VinylContext, useTurntable, type ListeningPrefs, type YouTubeStop,
+  VinylContext,
+  useTurntable,
+  type AmbientAudioStatus,
+  type ListeningPrefs,
 } from "@/sdk/vinyl/player";
+import { resolveSyncedPlayback } from "@/sdk/vinyl/playlist";
 import { useWorldContext } from "../../WorldProvider";
 
 const preferenceKey = "cozy-cafe:vinyl:v1";
@@ -30,40 +34,68 @@ function readPreferences(): ListeningPrefs {
     const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? "{}");
     return {
       muted: saved.muted !== false,
-      source: saved.source === "music-box" ? "music-box" : "youtube",
+      source: saved.source === "music-box" ? "music-box" : "ambient",
       musicBoxTrackId: getTrackById(saved.musicBoxTrackId).id,
     };
   } catch {
-    return { muted: true, source: "youtube", musicBoxTrackId: "silent-night" };
+    return { muted: true, source: "ambient", musicBoxTrackId: "silent-night" };
   }
 }
 
 export function VinylPlayer({ children }: { children: ReactNode }) {
-  const { roomInteractables, roomState, soundMuted, serverNow } = useWorldContext();
-  const disco = roomInteractables.some(item => item.slug === "arcade-disco")
-    ? discoSong(roomState["arcade-disco"]?.song, serverNow()) : null;
-  const enabled = !!disco || roomInteractables.some(item => item.slug === "record-player");
+  const { roomInteractables, roomState, soundMuted, serverNow } =
+    useWorldContext();
+  const disco = roomInteractables.some((item) => item.slug === "arcade-disco")
+    ? discoSong(roomState["arcade-disco"]?.song, serverNow())
+    : null;
+  const enabled =
+    !!disco || roomInteractables.some((item) => item.slug === "record-player");
   const turntable = useTurntable();
   const [discoMuted, setDiscoMuted] = useState(true);
   const [discoVolume, setDiscoVolume] = useState(0.7);
   const [prefs, setPrefs] = useState(readPreferences);
   const [musicVolume, setMusicVolume] = useState(readMusicVolume);
   const [unlocked, setUnlocked] = useState(false);
-  const [stopped, setStopped] = useState<"dismissed" | { id: string; videoId: string } | null>(null);
-  const { id, videoId } = turntable.currentTrack;
-  const youtubeStop = stopped && (stopped === "dismissed" ? "dismissed" : "failed");
+  const [audioStatus, setAudioStatus] = useState<AmbientAudioStatus>("idle");
+  const [retryToken, setRetryToken] = useState(0);
+  const [activeAmbientTrackId, setActiveAmbientTrackId] = useState<
+    string | null
+  >(null);
+  const [, setPlaylistTick] = useState(0);
 
-  function stopYouTube(reason: YouTubeStop) {
-    setStopped(reason === "failed" ? { id, videoId } : "dismissed");
-  }
+  const synced = resolveSyncedPlayback(
+    turntable.tracks,
+    turntable.playback,
+    serverNow(),
+  );
+  const activeAmbientTrack =
+    (activeAmbientTrackId &&
+      turntable.tracks.find((track) => track.id === activeAmbientTrackId)) ||
+    synced.track;
 
-  // An error belongs to one record; a guest's dismissal survives a skip.
+  // Schedule a lightweight tick at each continuous playlist track boundary so
+  // the HUD pill, platter, and audio element advance together.
+  const { isPlaying, startedAt } = turntable.playback;
+  const boundaryDelayMs = isPlaying
+    ? Math.max(
+        250,
+        Math.ceil((synced.track.durationSec - synced.positionSec) * 1000) + 60,
+      )
+    : null;
+
   useEffect(() => {
-    if (!stopped || stopped === "dismissed") return;
-    if (stopped.id === id && stopped.videoId === videoId) return;
-    // A room skip shouldn't start the local music box.
-    setStopped(prefs.source === "youtube" ? null : "dismissed");
-  }, [id, videoId, prefs.source, stopped]);
+    if (boundaryDelayMs === null || !enabled || disco) return;
+    const timer = window.setTimeout(
+      () => setPlaylistTick((tick) => tick + 1),
+      boundaryDelayMs,
+    );
+    return () => window.clearTimeout(timer);
+  }, [boundaryDelayMs, enabled, disco, synced.track.id, startedAt]);
+
+  // Clear an unavailable error when the room changes track or pauses.
+  useEffect(() => {
+    setAudioStatus((prev) => (prev === "unavailable" ? "idle" : prev));
+  }, [turntable.playback.currentTrackId, turntable.playback.startedAt, turntable.playback.isPlaying]);
 
   // A new visit starts silently, even before the room sends its song.
   const inDisco = !!disco;
@@ -87,7 +119,13 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
       if (event instanceof KeyboardEvent && event.key === "Escape") return;
       // A button's click handles the gesture. Don't flip its action between
       // touchend (or Space) and click.
-      if (event.type !== "click" && event.target instanceof Element && event.target.closest("button")) return;
+      if (
+        event.type !== "click" &&
+        event.target instanceof Element &&
+        event.target.closest("button")
+      ) {
+        return;
+      }
       setUnlocked(true);
     }
     window.addEventListener("click", unlock);
@@ -100,6 +138,12 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     };
   }, [unlocked, prefs.muted]);
 
+  const retryAudio = useCallback(() => {
+    setUnlocked(true);
+    setAudioStatus("idle");
+    setRetryToken((token) => token + 1);
+  }, []);
+
   function updatePrefs(patch: Partial<ListeningPrefs>) {
     if (disco) {
       if (patch.muted !== undefined) setDiscoMuted(patch.muted);
@@ -107,7 +151,10 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     }
     const next = { ...prefs, ...patch };
     setPrefs(next);
-    if (patch.muted !== undefined) setStopped(null);
+    if (patch.muted !== undefined || patch.source !== undefined) {
+      setAudioStatus("idle");
+      setRetryToken((token) => token + 1);
+    }
     if (patch.muted === false) setUnlocked(true);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
@@ -116,24 +163,63 @@ export function VinylPlayer({ children }: { children: ReactNode }) {
     }
   }
 
-  const listening = enabled && !soundMuted && (disco ? !discoMuted : unlocked && !prefs.muted && !youtubeStop);
-  const playback = disco ? { ...turntable.playback, isPlaying: true } : turntable.playback;
+  const ambientUnavailable =
+    !disco && prefs.source === "ambient" && audioStatus === "unavailable";
+  const listening =
+    enabled &&
+    !soundMuted &&
+    (disco
+      ? !discoMuted
+      : unlocked && !prefs.muted && !ambientUnavailable);
+  const playback = disco
+    ? { ...turntable.playback, isPlaying: true }
+    : turntable.playback;
   const volumeLevel = disco ? discoVolume : musicVolume;
 
   function changeMusicVolume(volume: number) {
     if (disco) setDiscoVolume(volume);
     else setMusicVolume(volume);
-    if (!disco && !youtubeStop && volume > volumeLevel && enabled && playback.isPlaying && !soundMuted && !listening) {
+    if (
+      !disco &&
+      !ambientUnavailable &&
+      volume > volumeLevel &&
+      enabled &&
+      playback.isPlaying &&
+      !soundMuted &&
+      !listening
+    ) {
       updatePrefs({ muted: false });
     }
   }
 
   return (
-    <VinylContext.Provider value={{
-      ...turntable, ...prefs, playback, disco, enabled, listening, soundMuted, updatePrefs,
-      musicVolume: volumeLevel, changeMusicVolume, youtubeStop, stopYouTube,
-      ...(disco && { source: "music-box", musicBoxTrackId: disco.track.id, muted: discoMuted }),
-    }}>
+    <VinylContext.Provider
+      value={{
+        ...turntable,
+        ...prefs,
+        playback,
+        disco,
+        syncedTrack: synced.track,
+        syncedIndex: synced.index,
+        audioStatus,
+        setAudioStatus,
+        activeAmbientTrack,
+        setActiveAmbientTrackId,
+        retryToken,
+        retryAudio,
+        enabled,
+        listening,
+        soundMuted,
+        updatePrefs,
+        musicVolume: volumeLevel,
+        changeMusicVolume,
+        ...(disco && {
+          source: "music-box" as const,
+          musicBoxTrackId: disco.track.id,
+          muted: discoMuted,
+        }),
+      }}
+    >
       {children}
     </VinylContext.Provider>
   );

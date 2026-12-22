@@ -557,26 +557,25 @@ test("music volume fits the record player and carries over an existing music-box
   }
 });
 
-test("the vinyl queue fits its sheet and accepts long titles on narrow screens", async ({ page }) => {
+test("the vinyl queue fits its sheet and supports crate edits on narrow screens", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.goto("/?interactable=record-player");
   const player = page.getByRole("dialog", { name: "Vinyl Record Player" });
-  await player.getByRole("button", { name: /Add track/ }).click();
-  const queue = player.getByRole("button", { name: "Queue", exact: true });
-  await expect(queue).toBeDisabled();
-  await player.getByLabel("YouTube URL").fill("https://youtu.be/abcdefghijk");
-  const title = "Winter".repeat(10);
-  await player.getByLabel("Optional track title").fill(title);
-  await expect(queue).toBeEnabled();
+  await player.getByRole("button", { name: "Remove Winter Study Lo-Fi" }).click();
+  const addFromLibrary = player.getByRole("button", { name: "+ Add from library" });
+  await addFromLibrary.click();
+  const addTrack = player.getByRole("list", { name: "House crate library" }).getByRole("button", { name: "Add" });
+  await expect(addTrack).toBeEnabled();
 
   for (const width of [1280, 640, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(queue).toBeInViewport({ ratio: 1 });
+    await expect(addTrack).toBeInViewport({ ratio: 1 });
     expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   }
 
-  await queue.click();
-  await expect(player.getByRole("button", { name: "Remove " + title })).toBeAttached();
+  await addTrack.click();
+  await expect(player.getByRole("button", { name: "Remove Winter Study Lo-Fi" })).toBeAttached();
   expect(await player.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await player.getByRole("button", { name: /Cozy Music Box/ }).click();
   const volume = player.getByRole("slider", { name: "Music volume" });

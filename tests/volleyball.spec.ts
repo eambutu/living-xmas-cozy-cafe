@@ -233,6 +233,37 @@ test("matches cap touches per side at three: a fourth touch loses the rally whil
   expect(w4.serving).toBe("east");
 });
 
+test("scored matches support set, spike (with touch count & net/out calls), and net blocks on spikes", () => {
+  const match = join(join(join(join(null, "west", "W1", 2), "west", "W2", 2), "east", "E1", 2), "east", "E2", 2);
+  // Cannot set or spike on an unserved ball (rally === 0).
+  expect(courtAction(match, guest("W1", "west"), { action: "set", deadline: match.deadline }, 2000)).toBe(match);
+  expect(courtAction(match, guest("W1", "west"), { action: "spike", deadline: match.deadline }, 2000)).toBe(match);
+
+  const served = hit(match, "W1", 4, 0, 2000);
+  // East receives with a same-side bump to the net (1st touch), sets (2nd touch), then spikes (3rd touch).
+  const bumped = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.2, z: 0 }, 3200)!;
+  expect(bumped.ball?.sideTouches).toBe(1);
+
+  const setUp = courtAction(bumped, { id: "E2", position: [2.2, 0, 0] }, { action: "set", deadline: bumped.deadline }, 4400)!;
+  expect(setUp.ball?.hit).toBe("set");
+  expect(setUp.ball?.lastSide).toBe("east");
+  expect(setUp.ball?.sideTouches).toBe(2);
+
+  // E1 spikes the set in the sweet spot (~3.0m height) across the net, resetting sideTouches to 0.
+  const spiked = courtAction(setUp, { id: "E1", position: [2.2, 0, 0] }, { action: "spike", deadline: setUp.deadline }, 4720)!;
+  expect(spiked.ball?.hit).toBe("spike");
+  expect(spiked.ball?.lastSide).toBe("west");
+  expect(spiked.ball?.sideTouches).toBe(0);
+  expect(spiked.ball?.velocity[1]).toBeLessThan(0);
+
+  // West net blocker stuffs the incoming scored-match spike back onto East's court.
+  const crossMs = Math.round(((1 - spiked.ball!.origin[0]) / spiked.ball!.velocity[0]) * 1000);
+  const stuffed = courtAction(spiked, { id: "W2", position: [0.4, 0, 0] }, { action: "block", deadline: spiked.deadline }, 4720 + crossMs)!;
+  expect(stuffed.ball?.hit).toBe("block");
+  expect(stuffed.ball?.lastSide).toBe("east");
+  expect(stuffed.ball?.sideTouches).toBe(0);
+});
+
 test("free play is unaffected by the three-touch cap", () => {
   let ball = { ...INITIAL_BALL, origin: [-2, 1, 0] as [number, number, number], target: [-2, 0.24, 0] as [number, number, number], launchedAt: 1000, rally: 1 };
   let now = 1500;
@@ -471,12 +502,18 @@ test("the scoreboard opens match setup and both guests see seven points, a remat
     await expect(west).toContainText("West serve: You");
     await expect(start).toHaveCount(0);
     const controls = west.getByRole("group", { name: "Volleyball controls" });
-    for (const name of ["Bump · H", "Send over · G", "Block"]) {
+    for (const name of ["Bump · H", "Send over · G"]) {
       await expect(controls.getByRole("button", { name })).toBeEnabled();
       await expect(east.getByRole("button", { name })).toBeDisabled();
     }
-    for (const name of ["Jump", "Set", "Spike"]) {
+    for (const name of ["Jump", "Block"]) {
+      await expect(controls.getByRole("button", { name })).toBeEnabled();
+      await expect(east.getByRole("button", { name })).toBeEnabled();
+    }
+    // Set and Spike unlock once the rally is in flight (disabled on initial serve).
+    for (const name of ["Set", "Spike"]) {
       await expect(controls.getByRole("button", { name })).toBeDisabled();
+      await expect(east.getByRole("button", { name })).toBeDisabled();
     }
     await page.keyboard.press("j");
     const saved = page.waitForResponse(response =>

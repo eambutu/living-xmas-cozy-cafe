@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -61,7 +61,11 @@ export function isTrustedActor(row: Record<string, unknown>): boolean {
   return false;
 }
 
-const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start)\s*-->|\[vc\]:\s*#/;
+const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start|pr-regression-alert:)|\[vc\]:\s*#/;
+const regressionAlertMarker = /<!--\s*pr-regression-alert:v1\s+(\{[\s\S]*?\})\s*-->/;
+const hexSha = /^[0-9a-f]{7,40}$/i;
+const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
+export const regressionCheckLabel = /^needs-regression-check$/i;
 
 function stripQuestionMarkdown(body: string): string {
   return body
@@ -78,7 +82,7 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/[*_`~]/g, "");
 }
 
-function unsafeQuestionText(text: string): boolean {
+function unsafePublicText(text: string): boolean {
   if (unsafeVisitorText(text)) return true;
   const folded = fold(text.replace(/\p{Cf}/gu, ""));
   const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
@@ -96,7 +100,7 @@ function truncateSnippet(normalized: string, limit: number): string {
 export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   if (typeof body !== "string") return "";
   const full = clean(stripQuestionMarkdown(body), 2000);
-  if (!full || unsafeQuestionText(full)) return "";
+  if (!full || unsafePublicText(full)) return "";
   return truncateSnippet(full, limit);
 }
 
@@ -117,7 +121,7 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
-    if (!full || unsafeQuestionText(full)) continue;
+    if (!full || unsafePublicText(full)) continue;
     const hasQuestion = full.includes("?");
     if (requireQuestionMark) {
       if (!hasQuestion) return undefined;
@@ -134,6 +138,135 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     fallback ??= question;
   }
   return fallback;
+}
+
+export function parseRegressionAlert(comments: unknown, headSha: string): RegressionAlert | undefined {
+  if (!Array.isArray(comments) || typeof headSha !== "string" || !hexSha.test(headSha)) return undefined;
+  const normalizedHead = headSha.toLowerCase();
+
+  let latest: {
+    time: number;
+    row: Record<string, unknown>;
+    payload: Record<string, unknown>;
+  } | undefined;
+
+  for (const entry of comments) {
+    if (!record(entry) || !isTrustedActor(entry) || typeof entry.body !== "string") continue;
+    const match = entry.body.match(regressionAlertMarker);
+    if (!match) continue;
+    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const time = Date.parse(rawTime);
+    if (!Number.isFinite(time)) continue;
+    try {
+      const parsed: unknown = JSON.parse(match[1]);
+      if (!record(parsed) || typeof parsed.headSha !== "string" || parsed.headSha.toLowerCase() !== normalizedHead) {
+        continue;
+      }
+      if (!latest || time >= latest.time) {
+        latest = { time, row: entry, payload: parsed };
+      }
+    } catch {
+      // Ignore malformed marker JSON.
+    }
+  }
+  if (!latest) return undefined;
+
+  const uniquePositiveInts = (value: unknown, max: number): number[] => {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set<number>();
+    const out: number[] = [];
+    for (const item of value) {
+      if (typeof item === "number" && Number.isSafeInteger(item) && item > 0 && !seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+        if (out.length >= max) break;
+      }
+    }
+    return out;
+  };
+
+  const affectedPrs = uniquePositiveInts(latest.payload.affectedPrs, 10);
+  const affectedIssues = uniquePositiveInts(latest.payload.affectedIssues, 10);
+
+  const affectedContributors: string[] = [];
+  const seenContributors = new Set<string>();
+  if (Array.isArray(latest.payload.affectedContributors)) {
+    for (const item of latest.payload.affectedContributors) {
+      const handle = clean(item, 40);
+      const lower = handle.toLowerCase();
+      if (handle && publicHandle.test(handle) && !unsafe(handle) && !seenContributors.has(lower)) {
+        seenContributors.add(lower);
+        affectedContributors.push(handle);
+        if (affectedContributors.length >= 10) break;
+      }
+    }
+  }
+  if (!affectedPrs.length && !affectedIssues.length && !affectedContributors.length) return undefined;
+
+  const files: string[] = [];
+  const seenFiles = new Set<string>();
+  if (Array.isArray(latest.payload.files)) {
+    for (const item of latest.payload.files) {
+      const file = clean(item, 140);
+      if (file && safeRepoPath.test(file) && !file.includes("..") && !file.startsWith("/") && !unsafe(file) && !seenFiles.has(file)) {
+        seenFiles.add(file);
+        files.push(file);
+        if (files.length >= 8) break;
+      }
+    }
+  }
+
+  // The latest human comment from an affected contributor or trusted maintainer resolves
+  // the alert unless it asks for changes or tells merge-train not to merge.
+  const objectionRe =
+    /\b(?:do\s*not\s*merge|don'?t\s*merge|hold\s+off|wait\s+to\s+merge|please\s+(?:don'?t|do\s+not|fix|keep|restore|revert|wait|hold)|breaks?|broken|needs?\s+(?:changes?|fix(?:es|ing)?)|request(?:ing)?\s+changes?)\b/i;
+  let latestResponse: { time: number; objection: boolean } | null = null;
+  for (const entry of comments) {
+    if (!record(entry) || typeof entry.body !== "string") continue;
+    if (automatedBoilerplate.test(entry.body)) continue;
+    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const time = Date.parse(rawTime);
+    if (!Number.isFinite(time) || time <= latest.time) continue;
+    const isBot = record(entry.user) && entry.user.type === "Bot";
+    if (isBot) continue;
+    const login = record(entry.user) ? clean(entry.user.login, 64).toLowerCase() : "";
+    const authorized =
+      (typeof entry.author_association === "string" && trustedAssociations.has(entry.author_association)) ||
+      Boolean(login && seenContributors.has(login));
+    if (!authorized) continue;
+    if (!latestResponse || time >= latestResponse.time) {
+      const visible = entry.body
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .split(/\r?\n/)
+        .filter(line => !line.trim().startsWith(">"))
+        .join("\n");
+      latestResponse = { time, objection: objectionRe.test(visible) };
+    }
+  }
+  if (latestResponse && !latestResponse.objection) return undefined;
+
+  const fallbackSummary = [
+    affectedPrs.length ? `May revert changes from ${affectedPrs.slice(0, 3).map(n => `#${n}`).join(", ")}` : "May revert recently merged changes",
+    files.length ? `in ${files.slice(0, 2).join(", ")}` : "",
+    "— comment before it merges.",
+  ].filter(Boolean).join(" ");
+  const summary =
+    sanitizeQuestionSnippet(latest.payload.summary, 160) ||
+    sanitizeQuestionSnippet(fallbackSummary, 160) ||
+    "May revert recently merged changes — comment before it merges.";
+  const rawUrl = typeof latest.row.html_url === "string" ? latest.row.html_url : "";
+  const url = rawUrl.startsWith(repoUrl + "/pull/") || rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
+
+  return {
+    headSha,
+    affectedPrs,
+    affectedIssues,
+    affectedContributors,
+    files,
+    summary,
+    updatedAt: new Date(latest.time).toISOString(),
+    ...(url ? { url } : {}),
+  };
 }
 
 function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
@@ -275,6 +408,10 @@ function requesterLine(body: unknown) {
   return rawRequester;
 }
 
+export function isTriage(item: Change) {
+  return item.labels.some(label => label.toLowerCase() === "status:triage");
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
@@ -282,14 +419,13 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
-  // Untriaged GitHub issues stay off the public roadmap until a maintainer or
-  // Devin reviews them and removes `status:triage`.
-  if (labels.includes("status:triage")) return [];
-  if (!area && !labels.includes("roadmap")) {
+  const triage = isTriage(item);
+  if (triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
-    if (!labels.includes("intake") || item.state !== "open") return [];
-    if (unsafeVisitorText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
-    return [{ ...item, requester, area: "AI Triage", status: "intake", dependsOn: [] }];
+    if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
+    if (triage ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
+    if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
+    return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";

@@ -24,17 +24,32 @@ export { DISCO_COOLDOWN_MS, DISCO_LEAD_MS } from "../../party/protocol";
 export { DancingPlush } from "@/core/avatars/DancingPlush";
 export { DiscoListeningControls, useDiscoSong } from "./vinyl/player";
 export {
-  MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget, parseYouTubeVideoId,
-  pickPaletteForIndex, type QueueTrack,
+  AMBIENT_CATALOG, MAX_QUEUE_LENGTH, MAX_TITLE_LENGTH, fitsQueuePayloadBudget,
+  pickPaletteForIndex, resolveSyncedPlayback, resolveTrackAudioUrl, type QueueTrack,
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
+export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
-export { submitIdea, useSubmittedIssues } from "./submitIdea";
+export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
+export {
+  consumeIdeaDraftForSignIn,
+  MAX_GITHUB_COMMENT_LENGTH,
+  postGitHubComment,
+  refreshGitHubSession,
+  saveIdeaDraftForSignIn,
+  signInWithGitHub,
+  signOutOfGitHub,
+  useGitHubAuth,
+  type GitHubAuthSnapshot,
+  type GitHubCommentReceipt,
+  type GitHubUser,
+  type SavedIdeaDraft,
+} from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
-export { areas, repoUrl, type AttentionQuestion, type Change, type RoadmapItem } from "./worldFeed";
+export { areas, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
   useFactoryNotifications,
   type FactoryNotification,

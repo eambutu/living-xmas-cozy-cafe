@@ -18,6 +18,9 @@ import {
   persistRoomStateKey,
 } from "../storage";
 import {
+  SERVER_SPIKE_TIMING_TOLERANCE_MS,
+  SPIKE_WINDUP_MAX_MS,
+  SPIKE_WINDUP_MS,
   canStartSpikeWindup,
   courtAction,
   courtSide,
@@ -157,7 +160,27 @@ export function createNamespaceHandler(): NamespaceHandler {
       if (msg.event === "court") {
         const player = ctx.players.get(sender.id);
         if (!player) return "handled";
-        const next = courtAction(match, player, msg.payload, Date.now());
+        const now = Date.now();
+        const isCourtSpike = Boolean(
+          msg.payload &&
+          typeof msg.payload === "object" &&
+          (msg.payload as { action?: unknown }).action === "spike",
+        );
+        if (isCourtSpike) {
+          const jumpedAt = beachJumps.get(sender.id);
+          const windupAt = beachSpikeWindups.get(sender.id);
+          if (
+            jumpedAt === undefined ||
+            windupAt === undefined ||
+            windupAt < jumpedAt - 20 ||
+            now - jumpedAt > 950 ||
+            now - windupAt < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS ||
+            now - windupAt > SPIKE_WINDUP_MAX_MS
+          ) {
+            return "handled";
+          }
+        }
+        const next = courtAction(match, player, msg.payload, now);
         // Limit successful joins without delaying leaves, hits or other players.
         if (
           next !== match &&
@@ -166,6 +189,10 @@ export function createNamespaceHandler(): NamespaceHandler {
           !ctx.takeCooldown("court-join:" + sender.id, 2000)
         ) {
           return "handled";
+        }
+        if (isCourtSpike && next !== match) {
+          beachSpikeWindups.delete(sender.id);
+          beachLastSpikeAt.set(sender.id, now);
         }
         updateCourt(ctx, next, sender.id);
         return "handled";
@@ -185,7 +212,7 @@ export function createNamespaceHandler(): NamespaceHandler {
         }
       }
       if (msg.event === "spikeWindup") {
-        if (match?.ball) return "drop";
+        if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
         const at = msg.payload && typeof msg.payload === "object" ? (msg.payload as { at?: unknown }).at : undefined;
         if (typeof at !== "number" || !Number.isFinite(at)) return "drop";
         const player = ctx.players.get(sender.id);
@@ -309,6 +336,105 @@ export function createNamespaceHandler(): NamespaceHandler {
       const previous = ctx.roomState.get(msg.namespace)?.visit as CatVisit | undefined;
       const visit = chooseVisit(serverTime, previous, ctx.players.values());
       return visit ? { allow: true, value: visit, serverTime } : { allow: false };
+    },
+  });
+
+  const AMBIENT_TRACK_IDS = new Set([
+    "curated-cafe-jazz",
+    "curated-lofi-winter",
+    "curated-chillhop",
+    "curated-hearth",
+  ]);
+
+  registerNamespaceStateHook({
+    namespace: "record-player",
+    beforePersist(ctx, _sender, msg) {
+      if (msg.key === "queue") {
+        if (!Array.isArray(msg.value) || msg.value.length === 0 || msg.value.length > 20) {
+          return { allow: false };
+        }
+        const seen = new Set<string>();
+        const canonicalIds: Array<{ id: string }> = [];
+        for (const item of msg.value) {
+          if (!item || typeof item !== "object" || !("id" in item)) return { allow: false };
+          const id = typeof item.id === "string" ? item.id.trim() : "";
+          if (!AMBIENT_TRACK_IDS.has(id) || seen.has(id)) return { allow: false };
+          seen.add(id);
+          canonicalIds.push({ id });
+        }
+        return { allow: true, value: canonicalIds };
+      }
+      if (msg.key !== "playback") return { allow: true };
+      const raw = msg.value;
+      if (!raw || typeof raw !== "object") return { allow: false };
+      const candidate = raw as Record<string, unknown>;
+      const currentTrackId =
+        typeof candidate.currentTrackId === "string" &&
+        candidate.currentTrackId.trim().length > 0 &&
+        candidate.currentTrackId.trim().length <= 64
+          ? candidate.currentTrackId.trim()
+          : null;
+      if (!currentTrackId || typeof candidate.isPlaying !== "boolean") {
+        return { allow: false };
+      }
+
+      const serverTime = Date.now();
+      const prev = ctx.roomState.get("record-player")?.playback as
+        | { currentTrackId?: unknown; isPlaying?: unknown; startedAt?: unknown; pausedAtSec?: unknown }
+        | undefined;
+      const requestedOffset =
+        typeof candidate.pausedAtSec === "number" &&
+        Number.isFinite(candidate.pausedAtSec) &&
+        candidate.pausedAtSec >= 0
+          ? Math.min(candidate.pausedAtSec, 86400)
+          : null;
+      const updatedBy =
+        typeof candidate.updatedBy === "string"
+          ? candidate.updatedBy.slice(0, 32)
+          : null;
+
+      if (candidate.isPlaying) {
+        const samePausedTrack =
+          prev &&
+          prev.isPlaying === false &&
+          prev.currentTrackId === currentTrackId &&
+          typeof prev.pausedAtSec === "number" &&
+          Number.isFinite(prev.pausedAtSec) &&
+          prev.pausedAtSec >= 0;
+        const resumeOffset =
+          requestedOffset ?? (samePausedTrack ? Math.min(prev.pausedAtSec as number, 86400) : 0);
+        return {
+          allow: true,
+          value: {
+            currentTrackId,
+            isPlaying: true,
+            startedAt: serverTime - Math.round(resumeOffset * 1000),
+            pausedAtSec: 0,
+            updatedBy,
+          },
+          serverTime,
+        };
+      }
+
+      const elapsedFromPrev =
+        prev &&
+        prev.isPlaying === true &&
+        prev.currentTrackId === currentTrackId &&
+        typeof prev.startedAt === "number" &&
+        Number.isFinite(prev.startedAt)
+          ? Math.max(0, (serverTime - prev.startedAt) / 1000)
+          : 0;
+      return {
+        allow: true,
+        value: {
+          currentTrackId,
+          isPlaying: false,
+          startedAt: null,
+          pausedAtSec: requestedOffset ?? Math.min(elapsedFromPrev, 86400),
+          updatedBy,
+        },
+        serverTime,
+      };
     },
   });
 

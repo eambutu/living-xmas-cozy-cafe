@@ -65,9 +65,10 @@ export interface Idea {
   authorName?: string;
   roomSlug?: string;
   handle?: string;
+  anonymous?: boolean;
   category?: typeof ideaCategories[number];
 }
 
 export type Receipt =
   | { mode: "prefill"; fallbackUrl: string; bodyToCopy?: string }
-  | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; pulse?: string };
+  | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; pulse?: string; postedAs?: string };

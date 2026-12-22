@@ -233,6 +233,58 @@
 }
 .factory-cards .menu-aside { text-align: center; padding: 18px 0; }
 
+.factory-auth-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: #fffaf0b8;
+  font-size: 13px;
+}
+
+.factory-comment {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--hairline);
+}
+
+.factory-comment textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid #b08a56;
+  border-radius: 4px;
+  background: #fffdf7;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.factory-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.factory-signin-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pine);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 @container (width < 940px) {
   .factory-lanes { grid-template-columns: 1fr; gap: 18px; }
   .factory-stages { gap: 5px; grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }

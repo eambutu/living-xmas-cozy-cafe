@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
-import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage } from "../party/protocol";
+import { ROOM_JOIN_TIMEOUT_MS, type ClientMessage, type WorldEvent } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
@@ -45,6 +45,48 @@ async function capture(page: Page, view: string) {
     if (width !== 320) await page.screenshot({ path: `smoke-screenshots/participants-${view}-${width}.png` });
   }
 }
+
+test("phone Participants keeps guest details readable and actions inside the sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
+    socket.send(JSON.stringify({ type: "presence", roomSlug: "tavern", playerId: "me", token: "test" }));
+  });
+  await page.routeWebSocket("**/parties/world-server/**", (socket) => {
+    const guest = { roomSlug: "skating-rink", color: "#387779", hatColor: "#97435a" };
+    socket.send(JSON.stringify({
+      type: "directory", selfId: "me", guests: [
+        { ...guest, id: "jun", playerId: "jun", name: "Juniper" },
+        { ...guest, id: "pip", playerId: "pip", name: "Pippin", away: true },
+      ],
+    } satisfies WorldEvent));
+  });
+  await page.goto("/");
+  await expect(pill(page)).toHaveAccessibleName(/2 guests in world/, { timeout: 20_000 });
+  await pill(page).click();
+  await expect(row(page, "Pippin").getByRole("button", { name: "Tap on shoulder" })).toBeVisible();
+  await page.screenshot({ path: "smoke-screenshots/participants-phone.png" });
+  expect(await panel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  for (const name of ["Juniper", "Pippin"]) {
+    const guest = row(page, name);
+    const room = guest.getByRole("paragraph");
+    await expect(room).toHaveText("Snowy Skating Rink");
+    for (const label of [guest.getByRole("strong"), room]) {
+      expect(await label.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      })).toBe(1);
+    }
+    const roomBottom = await room.evaluate((el) => el.getBoundingClientRect().bottom);
+    const actions = guest.getByRole("button");
+    await expect(actions).toHaveCount(name === "Pippin" ? 5 : 4);
+    for (const button of await actions.all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      expect(await button.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(roomBottom);
+    }
+  }
+});
 
 test("world guests, private delivery, unread badges and walks across and within rooms", async ({ page, browser }) => {
   test.setTimeout(240_000);
