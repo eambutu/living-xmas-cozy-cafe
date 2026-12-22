@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useGitHubAuth } from "@/sdk/githubAuth";
+import { trackGitHubAuthRequest, useGitHubAuth } from "@/sdk/githubAuth";
 import { isMaintainerLogin } from "../../../../party/moderation-token";
 import type {
   MaintainerAction,
@@ -48,27 +48,31 @@ interface ModTokenState {
 const TOKEN_REFRESH_LEAD_MS = 30_000;
 
 async function fetchModerationToken(signal?: AbortSignal): Promise<ModTokenState | null> {
-  try {
-    const response = await fetch("/api/auth/github/mod-token", {
-      method: "POST",
-      cache: "no-store",
-      signal: signal ?? AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { token?: unknown; expiresAt?: unknown };
-    if (
-      typeof data?.token === "string" &&
-      data.token.length > 0 &&
-      typeof data?.expiresAt === "number" &&
-      Number.isFinite(data.expiresAt) &&
-      data.expiresAt > Date.now()
-    ) {
-      return { token: data.token, expiresAt: data.expiresAt };
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return trackGitHubAuthRequest(
+    (async () => {
+      try {
+        const response = await fetch("/api/auth/github/mod-token", {
+          method: "POST",
+          cache: "no-store",
+          signal: signal ?? AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) return null;
+        const data = (await response.json()) as { token?: unknown; expiresAt?: unknown };
+        if (
+          typeof data?.token === "string" &&
+          data.token.length > 0 &&
+          typeof data?.expiresAt === "number" &&
+          Number.isFinite(data.expiresAt) &&
+          data.expiresAt > Date.now()
+        ) {
+          return { token: data.token, expiresAt: data.expiresAt };
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    })(),
+  );
 }
 
 export interface ModerationContextValue {
