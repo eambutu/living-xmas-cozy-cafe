@@ -3,7 +3,7 @@ import type { Feed } from "./factory";
 import { attentionItems, triageSummary } from "./triage";
 
 function IssueRow({ issue, reasons }: { issue: RoadmapItem; reasons?: string[] }) {
-  const note = issue.attentionQuestion ?? issue.triageNote;
+  const note = issue.triageNote ?? issue.attentionQuestion;
   return (
     <a className="menu-row" href={issue.url} target="_blank" rel="noopener noreferrer">
       <span className="min-w-0">

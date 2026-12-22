@@ -125,8 +125,8 @@ function* trustedComments(comments: unknown) {
   }
 }
 
-export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
-  // Unlike clarification requests, an older question must not outrank the closing reply.
+export function parseOpenTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
+  // The notification feed prefers questions; the dashboard needs the latest reply.
   for (const { author, full } of trustedComments(comments)) {
     return { author, snippet: truncateSnippet(full, 240), url: issueUrl };
   }

@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNote, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parseOpenTriageNote, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -131,8 +131,7 @@ async function roadmap(token: string | null) {
       const hasLabel = item.labels.some(label => needsAttentionLabel.test(label));
       const question = parseTrustedQuestion(comments, !hasLabel);
       if (question) item.attentionQuestion = question;
-      // A public hold or acceptance note need not be a question.
-      else item.triageNote = parseTriageNote(comments, item.url);
+      item.triageNote = parseOpenTriageNote(comments, item.url);
     }));
   }
   return { health, issues: [...items.values()] };

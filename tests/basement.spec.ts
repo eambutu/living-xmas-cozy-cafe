@@ -425,14 +425,21 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
         }
         return Response.json(Array.from({ length: 30 }, (_, i) => ({
           number: 500 + i, state: "open", title: `Task ${i}`, updated_at: nowIso,
-          labels: i ? ["roadmap", "area:factory"] : ["intake", "status:triage"], user: { login: "Cedar" },
-          comments: i ? 0 : 2,
+          labels: i === 0 ? ["intake", "status:triage"] : i === 1 ? ["roadmap", "status:blocked"] : ["roadmap", "area:factory"],
+          user: { login: "Cedar" }, comments: i < 2 ? 2 : 0,
         })));
       }
       if (url.pathname.endsWith("/issues/500/comments")) {
         return Response.json([
           { user: { login: "guest" }, updated_at: nowIso, body: "Untrusted update" },
           { user: { login: "eambutu" }, author_association: "OWNER", updated_at: nowIso, body: "Waiting on an owner decision." },
+        ]);
+      }
+      if (url.pathname.endsWith("/issues/501/comments")) {
+        const owner = { user: { login: "eambutu" }, author_association: "OWNER" };
+        return Response.json([
+          { ...owner, updated_at: "2026-01-01T00:00:00Z", body: "Which garden?" },
+          { ...owner, updated_at: nowIso, body: "Waiting on the winter garden." },
         ]);
       }
       if (url.pathname.endsWith("/pulls")) {
@@ -466,7 +473,9 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.pulls[0].checks).toBe("running");
     expect(feed.issues[0].triageNote?.snippet).toBe("Waiting on an owner decision.");
     expect(feed.issues[0].attentionQuestion).toBeUndefined();
-    expect(triageSummary(feed).Held.map(issue => issue.number)).toEqual([500]);
+    expect(feed.issues[1].attentionQuestion?.snippet).toBe("Which garden?");
+    expect(feed.issues[1].triageNote?.snippet).toBe("Waiting on the winter garden.");
+    expect(triageSummary(feed).Held.map(issue => issue.number)).toEqual([500, 501]);
   } finally {
     feedCache.until = 0;
     clearInstallationTokenCache();
