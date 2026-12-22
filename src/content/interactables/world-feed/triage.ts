@@ -71,7 +71,7 @@ function pullReasons(pr: Change) {
   const reasons: string[] = [];
   const labels = pr.labels.map(label => label.toLowerCase());
   if (labels.includes("status:blocked")) reasons.push(`PR #${pr.number} marked blocked`);
-  if (labels.some(label => ["hold", "status:hold", "status:on-hold"].includes(label))) {
+  if (labels.some(label => ["hold", "status:hold", "status:on-hold", "do-not-merge"].includes(label))) {
     reasons.push(`PR #${pr.number} on hold`);
   }
   if (labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {

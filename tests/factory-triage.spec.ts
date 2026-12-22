@@ -161,6 +161,7 @@ test("Factory attention includes only human-needed items and excludes agent-hand
       { ...sampleFeed.pulls[0], number: 43, state: "open", merged: false, linkedIssues: [21], regressionAlert },
       { ...sampleFeed.pulls[1], number: 44, state: "open", merged: false, labels: ["status:on-hold"] },
       { ...sampleFeed.pulls[2], number: 45, state: "open", merged: false, regressionAlert },
+      { ...sampleFeed.pulls[0], number: 46, state: "open", merged: false, labels: ["do-not-merge"] },
     ],
   };
   expect(attentionItems(feed).map(({ issue, reasons }) => [issue.number, reasons])).toEqual([
@@ -169,8 +170,9 @@ test("Factory attention includes only human-needed items and excludes agent-hand
     [21, ["Review regression alert on PR #43"]],
     [44, ["PR #44 on hold"]],
     [45, ["Review regression alert on PR #45"]],
+    [46, ["PR #46 on hold"]],
   ]);
-  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([43, 44, 45]);
+  expect(attentionItems({ ...feed, sampleIssues: true }).map(({ issue }) => issue.number)).toEqual([43, 44, 45, 46]);
   expect(attentionItems({ ...feed, sampleIssues: true, samplePulls: true })).toEqual([]);
 });
 
