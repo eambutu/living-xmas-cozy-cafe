@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { TapButton } from "./TapButton";
+import { hasSnowballs } from "../../party/protocol";
+import { MenuSwitch } from "./MenuSwitch";
+import { SnowballButton } from "./SnowballButton";
 import { Sticker } from "./Sticker";
 import { StickerPicker } from "./StickerPicker";
 import { Portrait } from "./avatars/CharacterPicker";
@@ -85,7 +88,7 @@ interface ParticipantsProps {
 
 export function Participants({ compact, open, thread, onOpenChange, onThreadChange }: ParticipantsProps) {
   const { directory } = useDirectoryStore();
-  const { players, selfId } = usePresence();
+  const { players, selfId, selfPlayer, updateProfile } = usePresence();
   const { roomSlug, rooms, connected } = useRoomTransport();
   const { locateGuest } = useMovement();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
@@ -162,6 +165,14 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
         >
           {peer ? <Thread key={peer.id} peer={peer} back={() => onThreadChange(undefined)} /> : (
             <>
+              {hasSnowballs(roomSlug) && (
+                <MenuSwitch
+                  label="Snowball play"
+                  note="Throw and receive snowballs with nearby guests."
+                  checked={!selfPlayer.snowballsOff}
+                  toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
+                />
+              )}
               <MenuRule><span className="font-mono">{count}</span> {label} here</MenuRule>
               <ul>
                 {guests.map((guest) => {
@@ -213,6 +224,9 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                           >
                             {voice.isPeerMuted(guest.playerId) ? "Unmute voice" : "Mute voice"}
                           </button>
+                          {guest.roomSlug === roomSlug && (
+                            <SnowballButton target={players[guest.playerId]} close={close} />
+                          )}
                           {online && guest.away && <TapButton guest={guest} directory={directory} />}
                         </div>
                       )}

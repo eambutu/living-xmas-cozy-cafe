@@ -264,7 +264,7 @@ export function Interior() {
       <OutdoorWinterScene />
       <Sunlight />
       <Scenery build={architecture} />
-      <Scenery build={pendants} overhead />
+      <Scenery build={pendants} overhead shadows={false} />
     </>
   );
 }

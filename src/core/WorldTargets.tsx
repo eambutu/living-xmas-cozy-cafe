@@ -4,11 +4,11 @@ import { hudParchment } from "./hudStyles";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
+import { MathUtils, Matrix4, PlaneGeometry, type Mesh, type MeshBasicMaterial, type Texture } from "three";
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
-import type { RoomProp, Target } from "./interactions";
+import type { propActionKeys, RoomProp, Target } from "./interactions";
 import { propPresses } from "./useLookAround";
 import styles from "./WorldTargets.module.css";
 
@@ -27,6 +27,8 @@ function paintHalo() {
     ctx.fillRect(0, 0, 256, 256);
   });
 }
+
+const sharedHaloGeometry = new PlaneGeometry();
 
 function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }: {
   id: string;
@@ -56,11 +58,11 @@ function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }
       ref={ref}
       name={"halo:" + id}
       visible={false}
+      geometry={sharedHaloGeometry}
       position={vertical ? [0, 0, 0.08] : [0, height, 0]}
       rotation={[vertical ? 0 : -Math.PI / 2, 0, 0]}
       raycast={() => null}
     >
-      <planeGeometry />
       <meshBasicMaterial map={texture} transparent opacity={0} depthWrite={false} toneMapped={false} />
     </mesh>
   );
@@ -73,32 +75,45 @@ interface Cue {
   vertical?: boolean;
 }
 
-export interface RoomPropTargetProps extends RoomProp {
+export interface RoomPropAction {
+  label: string;
+  shortcut: typeof propActionKeys[number];
+  onInteract: RoomProp["onInteract"];
+}
+
+/** First row owns E, hover Q and direct model clicks. Extra rows are nearby only. */
+type PropActions = readonly [Omit<RoomPropAction, "shortcut">, RoomPropAction, ...RoomPropAction[]];
+
+export type RoomPropTargetProps = Omit<RoomProp, "onInteract"> & {
   children: ReactNode;
   rotationY?: number;
   /** Local tooltip anchor and halo size. Set vertical for wall plates. */
   cue?: Cue;
-}
+} & (
+  | { onInteract: RoomProp["onInteract"]; actions?: never }
+  | { actions: PropActions; onInteract?: never }
+);
 
-const RenderTarget = createContext<((target: Target, model: ReactNode, cue?: Cue, rotationY?: number) => ReactNode) | null>(null);
+const RenderTarget = createContext<((target: Target, model: ReactNode, cue?: Cue, rotationY?: number, actions?: PropActions) => ReactNode) | null>(null);
 
 /** Place at the room root. Children keep their room context and use local coordinates. */
 export function RoomPropTarget({
-  id, position: [x, y, z], label, interactionRadius, onInteract, rotationY, cue, children,
+  id, position: [x, y, z], label, interactionRadius, onInteract, actions, rotationY, cue, children,
 }: RoomPropTargetProps) {
   const { registerRoomProp, targets } = useWorldContext();
   const render = useContext(RenderTarget);
   // Inline handlers and position tuples are common. Only re-register when
   // ranking data changes, while always invoking the latest committed callback.
-  const action = useRef(onInteract);
-  useLayoutEffect(() => { action.current = onInteract; }, [onInteract]);
+  const primary = actions ? actions[0].onInteract : onInteract;
+  const action = useRef(primary);
+  useLayoutEffect(() => { action.current = primary; }, [primary]);
   useLayoutEffect(() => registerRoomProp({
     id, position: [x, y, z], label, interactionRadius, onInteract: () => action.current(),
   }), [registerRoomProp, id, x, y, z, label, interactionRadius]);
   const target = targets.find((item) => item.kind === "prop" && item.id === id);
   // Throw before commit so a plugin cannot register against the room's IDs.
   if (!render) throw new Error("RoomPropTarget requires a room component");
-  return target ? render(target, children, cue, rotationY) : null;
+  return target ? render(target, children, cue, rotationY, actions) : null;
 }
 
 function placement(target: Target): Cue {
@@ -193,6 +208,57 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
   );
 }
 
+function PropMenu({ target, actions, quiet, interact }: {
+  target: Extract<Target, { kind: "prop" }>;
+  actions: PropActions;
+  quiet: boolean;
+  interact: (target: Target) => void;
+}) {
+  const [first, ...rest] = actions;
+  return (
+    <div
+      role="group"
+      aria-label={target.label}
+      aria-hidden={quiet || undefined}
+      inert={quiet}
+      data-target={target.id}
+      onPointerMove={(event) => event.stopPropagation()}
+      className={`${styles.prompt} pointer-events-auto w-40 max-w-[85vw] overflow-hidden rounded-2xl border-2 border-[#e5bd79] bg-[#204438] text-[#fff4d9] shadow-[0_3px_0_#432619,0_6px_16px_#24130855] select-none`}
+    >
+      <div className="flex items-center justify-center gap-2 px-3 py-1.5 font-serif text-base font-semibold">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rotate-45 bg-[#e5bd79]" />
+        <span className="truncate">{target.label}</span>
+        <span aria-hidden="true" className="size-1.5 shrink-0 rotate-45 bg-[#e5bd79]" />
+      </div>
+      <div
+        onWheel={(event) => event.stopPropagation()}
+        className="max-h-[45dvh] divide-y divide-[#e5bd79]/60 overflow-y-auto overscroll-contain bg-[#fff6e4] text-[#452d21]"
+      >
+        {[{ ...first, shortcut: "E" }, ...rest].map(({ label, shortcut, onInteract }) => (
+          <button
+            key={shortcut}
+            type="button"
+            aria-keyshortcuts={shortcut}
+            onClick={(event) => {
+              event.stopPropagation();
+              interact(shortcut === "E" ? target : { ...target, secondary: true, onInteract });
+            }}
+            className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 px-3 text-sm font-semibold hover:bg-[#ffedc3] focus-visible:bg-[#ffedc3] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#912f27] active:bg-[#f4dfb6] pointer-coarse:min-h-11"
+          >
+            <kbd aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-md bg-[#395944] text-xs text-[#fff6e4] pointer-coarse:hidden">
+              {shortcut}
+            </kbd>
+            <span className="truncate">{label}</span>
+            <svg aria-hidden="true" className="ml-auto shrink-0 text-[#966531]" width="14" height="14" viewBox="0 0 16 16">
+              <path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
     roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
@@ -253,7 +319,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     return () => { canvas.style.cursor = ""; };
   }, [canvas, hovering]);
 
-  function renderTarget(target: Target, content: ReactNode, cue = placement(target), rotationY = 0) {
+  function renderTarget(target: Target, content: ReactNode, cue = placement(target), rotationY = 0, actions?: PropActions) {
     const { id, position, kind } = target;
     if (kind === "object" && target.inactive) {
       return <group key={id} position={position}>{content}</group>;
@@ -318,13 +384,17 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
       >
         {content}
         {highlight}
-        {lit && bright && (
+        {lit && ownsKey && actions && target.kind === "prop" ? (
+          <Html position={anchor} zIndexRange={[5, 4]} style={{ pointerEvents: "none", transform: "translate(-50%, calc(-100% - 8px))" }}>
+            <PropMenu target={target} actions={actions} quiet={quiet} interact={interact} />
+          </Html>
+        ) : lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>
             <PromptButton
               autoFade={settled && !promoted}
               deferFade={cameraMoving}
               seatId={selfPlayer.seatId}
-              label={target.label}
+              label={actions?.[0].label ?? target.label}
               type="button"
               data-target={id}
               disabled={hint}

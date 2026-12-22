@@ -4,6 +4,10 @@ import type { InteractableDefinition, PlayerState, PortalDefinition, Seat, Stati
 import { candleTargets, type CandleTarget } from "./candleTargets";
 import type { CandleState } from "../../party/candles";
 import { toWorld, doorwayApproach, SEAT_REACH, type Floor } from "./floor";
+
+// Reserve movement, chat, HUD, emotes (1–9) and the E/Q world shortcuts.
+export const propActionKeys = ["J", "K", "L", "U", "I", "O"] as const;
+
 export interface RoomProp {
   id: string;
   position: Vec3;
@@ -24,7 +28,7 @@ export type Target = {
   | { kind: "object"; item: InteractableDefinition; inactive?: boolean }
   | { kind: "station"; item: InteractableDefinition; station: Station; spot: Vec3; viewAngle?: number }
   | ServingTarget
-  | ({ kind: "prop" } & RoomProp)
+  | ({ kind: "prop"; secondary?: boolean } & RoomProp)
   | { kind: "firewood" }
   | CandleTarget
 );

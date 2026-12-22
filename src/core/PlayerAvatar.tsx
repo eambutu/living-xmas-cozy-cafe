@@ -10,11 +10,17 @@ import { CourtPose } from "./avatars/courtPose";
 import { CharacterModel, type Motion } from "./avatars/CharacterModels";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
+import { StinkyWisps } from "./avatars/StinkyWisps";
+import { usePresence } from "./features/presence/PresenceProvider";
+import { SnowballToss } from "./avatars/SnowballToss";
+import { useActivities } from "./features/activities/ActivitiesProvider";
+import { useMovement } from "./features/movement/MovementProvider";
 import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./soundEffects";
 import { useWorldContext } from "./WorldProvider";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
+import { MicIcon } from "./voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
@@ -25,8 +31,14 @@ import { useDiscoSong } from "@/sdk/vinyl/player";
 import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
-const SEAT_OFFSET = 0.26;
+export const SEAT_OFFSET = 0.26;
 export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
+
+const nametagCues = {
+  typing_idea: { label: "Typing an idea", prop: "phone" },
+  viewing_factory: { label: "Viewing the Factory", prop: "book" },
+  typing_chat: { label: "Typing in chat…", prop: undefined },
+} as const;
 
 interface PlayerAvatarProps {
   player: PlayerState;
@@ -38,9 +50,13 @@ interface PlayerAvatarProps {
 }
 
 export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark }: PlayerAvatarProps) {
+  const { firstPerson } = useMovement();
+  const hidden = isSelf && firstPerson;
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
+  const { snowballs } = useActivities();
+  const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
   const walkEpoch = useRef(player.walkEpoch);
   const facing = useRef(player.rotationY);
@@ -55,6 +71,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
+  const { hideWisps } = usePresence();
   const hovered = useRef(false);
   const Lighter = activeRoom.candleKit?.Lighter;
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
@@ -69,11 +86,28 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   useEffect(() => () => {
     if (hovered.current && document.body.style.cursor === "pointer") document.body.style.cursor = "";
   }, []);
+  const cue = !player.away && player.nametagStatus ? nametagCues[player.nametagStatus] : undefined;
+  const status = player.away ? "Away from tab" : cue?.label;
+  const speaking = isSelf
+    ? voice.enabled && voice.speaking
+    : player.voiceEnabled && player.voiceSpeaking && !voice.isPeerMuted(player.id);
+  const mic = speaking && (
+    <span role="img" aria-label="Speaking" className="shrink-0 text-[#79ffe5]">
+      <MicIcon />
+    </span>
+  );
+  const statusBadge = status && (
+    <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
+  );
+  // Keep the current seat, serving and selected activity intact under this temporary pose.
+  const prop = cue?.prop;
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
   const spot = seat && activeRoom.servingSpots?.[seat.id];
-  const activityPose = useMemo(() => activity && seat
-    ? new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide) : undefined, [activity, seat, spot, slide]);
+  const activityPose = useMemo(() => {
+    if (prop) return new ActivityPose(prop);
+    if (activity && seat) return new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide);
+  }, [prop, activity, seat, spot, slide]);
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -158,7 +192,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = gap * follow;
     actor.position.lerp(target, follow);
-    const dancing = song && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
+    const dancing = song && !prop && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
     motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined);
     if (burst && !motion.emote.active) setBurst(null);
     const angle = poseSource.rotationY - actor.rotation.y;
@@ -173,7 +207,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       const onCourt = onBeachCourt(poseSource);
       const time = serverNow();
       if (onCourt) figure.current.position.y += beachHopHeight(time - jumpedAt.current);
-      const playing = onCourt && !transitioning && !poseSource.heldItem && lighterSpark === undefined;
+      const playing = onCourt && !transitioning && !prop && !poseSource.heldItem && lighterSpark === undefined;
       court.update(time, playing);
       // Keep the same stride radius between hits without shortening unrelated emotes.
       motion.court = playing && (court.weight || !motion.emote.pose.weight) ? court : undefined;
@@ -191,8 +225,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const step = Math.floor(motion.phase / Math.PI);
     motion.sit = pose;
     const gazeDelta = Math.min(delta, 0.12);
-    motion.headYaw = THREE.MathUtils.damp(motion.headYaw, THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
-    motion.headPitch = THREE.MathUtils.damp(motion.headPitch, THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
+    motion.headYaw = THREE.MathUtils.damp(motion.headYaw, prop ? 0 : THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
+    motion.headPitch = THREE.MathUtils.damp(motion.headPitch, prop ? 0 : THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
     const skating = isSkating(poseSource.gait, actor.position, floor);
     const glide = skating ? THREE.MathUtils.smoothstep(speed, 0.05, 1.6) : 0;
     motion.phase += travel * Math.PI / (skating ? 2.2 : 0.96);
@@ -226,7 +260,10 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   return (
     <group>
-      <group ref={puffs} name="heel-puffs">
+      {incoming && !player.snowballsOff && (
+        <SnowballToss key={incoming.at} ball={incoming} target={root} />
+      )}
+      <group ref={puffs} name="heel-puffs" visible={!hidden}>
         {puffTimes.map((_, i) => (
           <mesh key={i} visible={false}>
             <icosahedronGeometry args={[1, 1]} />
@@ -234,7 +271,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </mesh>
         ))}
       </group>
-      <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current} rotation-y={facing.current}>
+      <group ref={root} name={isSelf ? "local-player" : player.id} visible={!hidden} position={start.current} rotation-y={facing.current}>
         <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
@@ -263,22 +300,23 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           }}
         >
           {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
+          {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
           <CharacterModel
             motion={motion}
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
-            lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
+            lighter={!prop && Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}
             outfit={player.outfit}
-            heldItem={player.heldItem}
+            heldItem={prop ? null : player.heldItem}
             portionsLeft={player.portionsLeft}
             item={item}
           />
-          <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
+          {!hidden && <Html position={[0, NAMEPLATE_HEIGHT, 0]} center zIndexRange={[8, 6]} style={{ pointerEvents: "none" }}>
             {isSelf ? (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
                 {bubble && (
@@ -290,10 +328,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   </div>
                 )}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
-                {voice.enabled && voice.speaking && (
-                  <span aria-label="Speaking" className="inline-block size-2 rounded-full bg-[#79ffe5] shadow-[0_0_6px_#79ffe5]" />
-                )}
-                {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+                {mic}
+                {statusBadge}
                 {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
                 {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
               </div>
@@ -317,11 +353,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                   className="pointer-events-auto flex cursor-pointer items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none transition hover:border-[#fff3c8] hover:bg-[#573322] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff4d9]"
                 >
                   <span className="max-w-[28vw] truncate">{player.name}</span>
-                  {player.voiceEnabled && player.voiceSpeaking && !voice.isPeerMuted(player.id) && (
-                    <span aria-label="Speaking" className="inline-block size-2 rounded-full bg-[#79ffe5] shadow-[0_0_6px_#79ffe5]" />
-                  )}
+                  {mic}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
-                  {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+                  {statusBadge}
                   {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
                   {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
                 </button>
@@ -332,7 +366,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                 )}
               </div>
             )}
-          </Html>
+          </Html>}
         </group>
       </group>
     </group>

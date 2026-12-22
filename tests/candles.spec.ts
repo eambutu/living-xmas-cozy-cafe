@@ -99,6 +99,18 @@ test("blow, carry, relight and return with shared wicks, paw, smoke and mute", a
     await expect.poll(async () => (await sounds()).slice(3)).toEqual(["tone", "tone", "tone"]);
     await expect(world.locator('[data-target="lighter-stand"]')).toBeHidden();
     await page.screenshot({ path: "smoke-screenshots/candle-carried.png" });
+    await test.step("Drafting an idea temporarily stows the lighter without returning it", async () => {
+      const chat = page.getByRole("textbox", { name: "Spatial chat" });
+      await chat.fill("/idea More candle colors");
+      await page.waitForFunction(() => {
+        const guest = window.cafeScene.getObjectByName("local-player");
+        return guest?.getObjectByName("activity:phone") && !guest.getObjectByName("brass-lighter");
+      });
+      await chat.clear();
+      await chat.blur();
+      await page.waitForFunction(() => !!window.cafeScene.getObjectByName("local-player")
+        ?.getObjectByName("left-paw")?.getObjectByName("brass-lighter"));
+    });
     const candle = await hoverPoint(page, [2.69, 1.42, 2.535]);
     // Latch inside onAfterRender before clicking so a slow software renderer
     // cannot miss the brief overlap of the lighter tip and candle flame.

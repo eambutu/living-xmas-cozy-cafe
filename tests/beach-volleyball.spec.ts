@@ -4,7 +4,7 @@ import { unstable_dev } from "wrangler";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { solveArmIk } from "../src/core/avatars/armIk";
 import { CourtPose } from "../src/core/avatars/courtPose";
-import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt } from "../src/sdk/beachCourt";
+import { BEACH_COURT, beachHopHeight, beachMoveStart, onBeachCourt, onBeachSand } from "../src/sdk/beachCourt";
 import {
   BALL_RADIUS, INITIAL_BALL, SPIKE_NET_DIST, SPIKE_REACH, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_WINDUP_MS,
   blockBall, canBlockBall, computeRestPosition, launchBall, sampleBallPosition, sanitizeBallState,
@@ -13,6 +13,13 @@ import {
   canSpikeBall, canStartSpikeWindup, contact as volleyContact, courtSide, netImpact, validateServerSpike,
 } from "../party/volleyball";
 import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty } from "./world";
+
+test("walkable sand includes the sidelines but not seats or the boardwalk step", () => {
+  expect(onBeachSand({ position: [-7.25, 0, 0] })).toBe(false);
+  expect(onBeachSand({ position: [-7.23, 0, 0] })).toBe(true);
+  expect(onBeachSand({ position: [7, 0, 4] })).toBe(true);
+  expect(onBeachSand({ position: [7, 0, 4], seatId: "lounger" })).toBe(false);
+});
 
 test("the hop is confined to standing guests on the chalk and hits share reach and cooldown", () => {
   expect(onBeachCourt({ position: [-4.6, 0, 3.2] })).toBe(true);
@@ -75,6 +82,11 @@ test("server spike validation enforces jump, wind-up duration, cooldown, and ser
   expect(validateServerSpike({
     player: nearNet, prevBall: setBall, prevBallUpdatedAt: 1000,
     jumpedAt: 3100, windupAt: 3200, lastSpikeAt: undefined, now: 3200 + SPIKE_WINDUP_MS,
+  })).toBe(false);
+  // Fourth touch on the same side -> rejected.
+  expect(validateServerSpike({
+    player: nearNet, prevBall: { ...setBall, sideTouches: 3 }, prevBallUpdatedAt: 1000,
+    jumpedAt: 1100, windupAt: 1300, lastSpikeAt: undefined, now: 1300 + SPIKE_WINDUP_MS,
   })).toBe(false);
   // Valid jump -> wind-up -> wait SPIKE_WINDUP_MS -> in reach -> accepted.
   expect(validateServerSpike({
@@ -651,28 +663,31 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
     await step(1600);
     await page.keyboard.press("j");
+    await Promise.all(guests.map(tab => tab.evaluate(time => {
+      performance.now = () => time - performance.timeOrigin;
+    }, start + 2700)));
     await page.keyboard.press("Space");
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-    }, start + 1650);
+    }, start + 2750);
     await page.keyboard.press("k");
     await page.waitForTimeout(240);
     await peer.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-    }, start + 2150);
+    }, start + 3000);
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
       return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    }, start + 2150);
+    }, start + 3000);
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
-    await step(2280);
+    await step(3130);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);
       expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await read(tab)).hop).toBeGreaterThan(0.5);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-spike.png" });
-    await step(2450);
+    await step(3300);
     for (const tab of guests) {
       await expect.poll(async () => (await read(tab)).x).toBeGreaterThan(1);
       expect((await read(tab)).y).toBeGreaterThan(BALL_RADIUS);
@@ -681,12 +696,13 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     await step(5000);
     for (const tab of guests) {
       await expect.poll(() => read(tab)).toMatchObject({ y: BALL_RADIUS, hop: 0 });
+      await expect(tab.getByRole("region", { name: "Beach volleyball" })).toContainText("Free play · Rally 0");
     }
     expect(await read(peer)).toEqual(await read(page));
     expect((await read(peer)).x).toBeGreaterThan(5);
     await page.setViewportSize({ width: 1280, height: 800 });
     await peer.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
+    await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
     await step(5240);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab, junX)).width).toBeLessThan(0.4);
@@ -696,7 +712,7 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
     await step(7000);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
-    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 5");
+    await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 1");
     await step(7120);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);
@@ -723,16 +739,44 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
   }
 });
 
-test("off-court guests keep normal keyboard input and have no volleyball pad", async ({ page }) => {
+test.describe("desktop sand controls", () => {
+  test.use({ hasTouch: false, viewport: { width: 1280, height: 800 } });
+
+  test("walking off court keeps the dock until the boardwalk", async ({ page }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
+    await enter(page, -4.4, 0);
+    const dock = page.getByRole("region", { name: "Beach volleyball" });
+    const controls = dock.getByRole("group", { name: "Volleyball controls" });
+    const jump = controls.getByRole("button", { name: "Jump" });
+    await expect(jump).toBeEnabled();
+    await page.keyboard.down("a");
+    await expect(jump).toBeDisabled();
+    await page.keyboard.up("a");
+    await expect(controls.locator("button:disabled")).toHaveCount(6);
+    await expect(dock).toContainText("Step inside the court lines");
+    await page.screenshot({ path: "smoke-screenshots/volleyball-sand-desktop.png" });
+    await page.keyboard.down("a");
+    await expect(dock).toHaveCount(0);
+    await page.keyboard.up("a");
+    await page.keyboard.down("d");
+    await expect(jump).toBeDisabled();
+    await expect(jump).toBeEnabled();
+    await page.keyboard.up("d");
+  });
+});
+
+test("off-court guests keep normal keyboard input with the volleyball pad visible", async ({ page }) => {
   await page.clock.install();
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await enter(page, -1.8, 3.3);
-  await expect(page.getByRole("group", { name: "Volleyball controls" })).toHaveCount(0);
+  const controls = page.getByRole("group", { name: "Volleyball controls" });
+  await expect(controls).toBeVisible();
+  await expect(controls.locator("button:disabled")).toHaveCount(6);
   expect(await page.evaluate(() => [" ", "j", "k", "l", "h", "g"].every(key =>
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true })),
   ))).toBe(true);
   await page.keyboard.down("w");
-  await expect(page.getByRole("group", { name: "Volleyball controls" })).toBeVisible();
+  await expect(controls.getByRole("button", { name: "Jump" })).toBeEnabled();
   await page.keyboard.up("w");
   const emotes = page.getByRole("button", { name: "Emotes", exact: true });
   await emotes.click();

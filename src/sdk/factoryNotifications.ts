@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useGitHubAuth } from "./githubAuth";
 import { getSubmittedIssues, useGithubHandle, useSubmittedIssues } from "./submitIdea";
 import { useBookmarkedIssues } from "./useBookmarkedIssues";
 import { useWorldFeed } from "./useWorldFeed";
@@ -230,7 +231,9 @@ async function persistEntry(storageKey: string, entryKey: string, version: strin
 
 export function useFactoryNotifications() {
   const saved = useSubmittedIssues();
-  const viewerHandle = useGithubHandle();
+  const { user, loading } = useGitHubAuth();
+  const savedHandle = useGithubHandle();
+  const viewerHandle = loading ? "" : user?.login ?? savedHandle;
   const feed = useWorldFeed(saved.length > 0 || Boolean(viewerHandle));
   const { resolved } = useBookmarkedIssues(feed, saved);
   const notifications = useMemo(

@@ -214,9 +214,11 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
         travelToRoom(target.portal.targetRoomSlug, target.portal, true, false);
         return;
       }
-      stopFollowing();
-      cancelTransition(true);
-      autoWalk.current = null;
+      if (target.kind !== "prop" || !target.secondary) {
+        stopFollowing();
+        cancelTransition(true);
+        autoWalk.current = null;
+      }
       switch (target.kind) {
         case "prop":
           if (target.onInteract() !== false) complete("interact");

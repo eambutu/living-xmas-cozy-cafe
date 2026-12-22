@@ -12,12 +12,16 @@ import {
   MAX_STATE_BYTES,
   NAMESPACE_RE,
   STATE_NAMESPACES,
+  discoBallKey,
   jsonByteLength,
   namespaceUsage,
   overQuota,
   persistRoomStateKey,
 } from "../storage";
 import {
+  SERVER_SPIKE_TIMING_TOLERANCE_MS,
+  SPIKE_WINDUP_MAX_MS,
+  SPIKE_WINDUP_MS,
   canStartSpikeWindup,
   courtAction,
   courtSide,
@@ -32,6 +36,8 @@ import {
   type VolleyResult,
 } from "../volleyball";
 import { atCooler } from "../water-cooler";
+import { growDiscoBall } from "../disco-ball";
+import { snowman } from "../snowman";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
 
 const MAX_EVENT_BYTES = 4096;
@@ -142,6 +148,18 @@ export function createNamespaceHandler(): NamespaceHandler {
 
   // Built-in room-scoped namespace hooks.
   registerNamespaceEventHook({
+    namespace: "town-square",
+    beforeBroadcast(ctx, sender, msg) {
+      if (msg.event !== "smooch") return { allow: true };
+      const player = ctx.players.get(sender.id);
+      if (ctx.roomName !== "town-square" || !player || player.away || msg.payload !== null) return { allow: false };
+      const [x, , z] = player.position;
+      const nearby = Math.hypot(x - snowman.x, z - snowman.z) <= snowman.interactionRadius;
+      return { allow: nearby && ctx.takeCooldown(snowman.id, snowman.cooldownMs) };
+    },
+  });
+
+  registerNamespaceEventHook({
     namespace: "cafe-cat",
     beforeBroadcast(ctx, sender, msg) {
       if (msg.event !== "pet") return { allow: true };
@@ -157,7 +175,27 @@ export function createNamespaceHandler(): NamespaceHandler {
       if (msg.event === "court") {
         const player = ctx.players.get(sender.id);
         if (!player) return "handled";
-        const next = courtAction(match, player, msg.payload, Date.now());
+        const now = Date.now();
+        const isCourtSpike = Boolean(
+          msg.payload &&
+          typeof msg.payload === "object" &&
+          (msg.payload as { action?: unknown }).action === "spike",
+        );
+        if (isCourtSpike) {
+          const jumpedAt = beachJumps.get(sender.id);
+          const windupAt = beachSpikeWindups.get(sender.id);
+          if (
+            jumpedAt === undefined ||
+            windupAt === undefined ||
+            windupAt < jumpedAt - 20 ||
+            now - jumpedAt > 950 ||
+            now - windupAt < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS ||
+            now - windupAt > SPIKE_WINDUP_MAX_MS
+          ) {
+            return "handled";
+          }
+        }
+        const next = courtAction(match, player, msg.payload, now);
         // Limit successful joins without delaying leaves, hits or other players.
         if (
           next !== match &&
@@ -166,6 +204,10 @@ export function createNamespaceHandler(): NamespaceHandler {
           !ctx.takeCooldown("court-join:" + sender.id, 2000)
         ) {
           return "handled";
+        }
+        if (isCourtSpike && next !== match) {
+          beachSpikeWindups.delete(sender.id);
+          beachLastSpikeAt.set(sender.id, now);
         }
         updateCourt(ctx, next, sender.id);
         return "handled";
@@ -185,7 +227,7 @@ export function createNamespaceHandler(): NamespaceHandler {
         }
       }
       if (msg.event === "spikeWindup") {
-        if (match?.ball) return "drop";
+        if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
         const at = msg.payload && typeof msg.payload === "object" ? (msg.payload as { at?: unknown }).at : undefined;
         if (typeof at !== "number" || !Number.isFinite(at)) return "drop";
         const player = ctx.players.get(sender.id);
@@ -412,6 +454,17 @@ export function createNamespaceHandler(): NamespaceHandler {
   });
 
   registerNamespaceStateHook({
+    namespace: "basement",
+    beforePersist(ctx, _sender, msg) {
+      if (msg.key !== "discoBall") return { allow: true };
+      if (ctx.roomName !== "basement" || msg.value !== "grow") return { allow: false };
+      const serverTime = Date.now();
+      const value = growDiscoBall(ctx.roomState.get("basement")?.discoBall, serverTime);
+      return { allow: true, value, serverTime };
+    },
+  });
+
+  registerNamespaceStateHook({
     namespace: "arcade-disco",
     beforePersist(ctx, _sender, msg) {
       const pick = msg.value;
@@ -572,14 +625,16 @@ export function createNamespaceHandler(): NamespaceHandler {
         return;
       }
       const existing = bucket ?? {};
-      // The room's boolean light switch is exempt so guest data can't disable it.
+      // Guest data cannot crowd out the room's built-in controls.
+      const discoBall = discoBallKey(ctx.roomName, msg.namespace);
       if (
-        !overhead &&
+        !overhead && msg.key !== discoBall &&
         overQuota(
           namespaceUsage(
             existing,
             msg.key,
             msg.namespace === ctx.roomName ? "overheadLightsOn" : undefined,
+            discoBall,
           ),
           size,
         )

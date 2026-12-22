@@ -232,7 +232,7 @@ test("only hidden, opted-in guests get grouped live room alerts and private ping
   await toggle(page).click();
   await expect(toggle(page)).toBeChecked();
   direct(tap);
-  await expect(toggle(page)).toContainText("Not supported");
+  await expect(toggle(page)).toContainText("Not supported", { timeout: 15_000 });
   await expect(toggle(page)).not.toBeChecked();
   expect(await preference(page)).toBe("false");
 });

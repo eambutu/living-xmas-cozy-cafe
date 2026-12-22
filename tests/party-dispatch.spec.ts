@@ -21,6 +21,7 @@ import { createDmHandler } from "../party/handlers/world/dm";
 import { createFollowHandler } from "../party/handlers/world/follow";
 import { createShoulderTapHandler } from "../party/handlers/world/shoulder-tap";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
+import { wispAgeMs, wispStartAt } from "../party/protocol/presence";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../party/protocol/emotes";
 import type { WorldEvent, WorldGuest } from "../party/protocol/world";
 import {
@@ -357,6 +358,117 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("only nearby Town Square guests can trigger a shared snowman smooch", async () => {
+  const smooch = { type: "ns_event", namespace: "town-square", event: "smooch", payload: null } as const;
+  for (const room of ["tavern", "town-square"]) {
+    const { ctx, broadcasts } = createFakeRoomContext(room);
+    const { dispatch } = createRoomDispatcher();
+    const { conn } = createFakeRoomConnection("jun");
+    await dispatch(ctx, conn, { type: "join", name: "Jun", position: [0, 0, 1] });
+    broadcasts.length = 0;
+    await dispatch(ctx, conn, smooch);
+    ctx.players.get(conn.id)!.position = [6.2, 0, -1.5];
+    await dispatch(ctx, conn, { ...smooch, payload: "custom text" });
+    expect(broadcasts).toEqual([]);
+    await dispatch(ctx, conn, smooch);
+    await dispatch(ctx, conn, smooch);
+    expect(broadcasts).toEqual(room === "town-square" ? [
+      { msg: { ...smooch, senderId: conn.id, timestamp: expect.any(Number) } },
+    ] : []);
+  }
+});
+
+test("wisps wait five online minutes, then triple only the time spent downstairs", () => {
+  const minute = 60_000;
+  const start = wispStartAt(0, "tavern", 0);
+  expect(start).toBe(5 * minute);
+  const carried = wispAgeMs(start, "tavern", 4 * minute);
+  // Two minutes offline between sockets don't count.
+  const downstairs = wispStartAt(carried, "basement", 6 * minute);
+  expect(downstairs).toBe(7 * minute);
+  const afterTwo = wispAgeMs(downstairs, "basement", 9 * minute);
+  expect(afterTwo).toBe(11 * minute);
+  const upstairs = wispStartAt(afterTwo, "tavern", 9 * minute);
+  expect(wispAgeMs(upstairs, "tavern", 10 * minute)).toBe(12 * minute);
+  expect(wispAgeMs(upstairs, "tavern", 100 * minute)).toBe(20 * minute);
+  for (const malformed of [-1, NaN, Infinity, "500000"]) {
+    expect(wispStartAt(malformed, "basement", 0)).toBe(5 * minute);
+  }
+});
+
+test("the room broadcasts a bounded wisp clock and freshens only the sender", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("basement");
+  const dispatcher = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("alice");
+  const bob = createFakeRoomConnection("bob").conn;
+  await dispatcher.dispatch(ctx, conn, { type: "freshen_up" });
+  expect(broadcasts).toHaveLength(0);
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob", wispAgeMs: 600_000 });
+  const before = ctx.players.get(bob.id)!.wispsAt;
+  await dispatcher.dispatch(ctx, conn, { type: "join", name: "Alice", wispAgeMs: 1e20 });
+  const { joinedAt } = ctx.players.get(conn.id)!;
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "player_joined", player: { wispsAt: joinedAt - 300_000 },
+  });
+  await dispatcher.dispatch(ctx, conn, { type: "freshen_up", id: bob.id });
+  const reset = ctx.players.get(conn.id)!.wispsAt!;
+  expect(reset).toBeGreaterThanOrEqual(joinedAt + 300_000);
+  expect(ctx.players.get(bob.id)!.wispsAt).toBe(before);
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "player_updated", player: { id: conn.id, wispsAt: reset, joinedAt },
+  });
+  expect(broadcasts.at(-1)?.exclude).toBeUndefined();
+});
+
+test("snowballs use room positions, broadcast once and independently limit throws and hits", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("town-square");
+  const { dispatch } = createRoomDispatcher();
+  const guests = ["alice", "bob", "jun"].map((id) => createFakeRoomConnection(id).conn);
+  for (const [i, conn] of guests.entries()) {
+    await dispatch(ctx, conn, { type: "join", name: conn.id, position: [i, 0, 1] });
+  }
+  const [alice, bob, jun] = guests;
+  const before = structuredClone(ctx.players);
+  broadcasts.length = 0;
+  await dispatch(ctx, alice, { type: "throw_snowball", targetId: bob.id, senderId: jun.id, from: [9, 9, 9] } as ClientMessage);
+  await dispatch(ctx, alice, { type: "throw_snowball", targetId: jun.id });
+  await dispatch(ctx, jun, { type: "throw_snowball", targetId: bob.id });
+  expect(broadcasts).toEqual([{ msg: {
+    type: "snowball", senderId: alice.id, targetId: bob.id, from: [0, 0, 1], at: expect.any(Number),
+  } }]);
+  await dispatch(ctx, bob, { type: "throw_snowball", targetId: alice.id });
+  expect(broadcasts).toHaveLength(2);
+  expect(ctx.players).toEqual(before);
+});
+
+test("snowballs respect snowy rooms, membership, distance and saved or live opt-outs", async () => {
+  const { dispatch } = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+  const toss = { type: "throw_snowball", targetId: bob.id } as const;
+  for (const room of ["tavern", "beach", "skating-rink"]) {
+    const { ctx, broadcasts } = createFakeRoomContext(room);
+    const throws = () => broadcasts.filter(({ msg }) => msg.type === "snowball");
+    await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
+    await dispatch(ctx, alice, toss);
+    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 2], snowballsOff: true });
+    await dispatch(ctx, bob, { ...toss, targetId: alice.id });
+    await dispatch(ctx, alice, toss);
+    await dispatch(ctx, alice, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, alice, { ...toss, targetId: alice.id });
+    await dispatch(ctx, alice, { ...toss, targetId: "missing" });
+    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true });
+    await dispatch(ctx, alice, toss);
+    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: false });
+    ctx.players.get(bob.id)!.position = [0, 0, -9];
+    await dispatch(ctx, alice, toss);
+    expect(throws()).toHaveLength(0);
+    ctx.players.get(bob.id)!.position = [0, 0, 1];
+    await dispatch(ctx, alice, toss);
+    expect(throws()).toHaveLength(room === "skating-rink" ? 1 : 0);
+  }
+});
+
 test("validateStickerBody accepts valid stickers and rejects mixed or unknown payloads", () => {
   expect(validateStickerBody({ stickerId: "cocoa" })).toEqual({ stickerId: "cocoa" });
   expect(validateStickerBody({ stickerId: "wave" })).toEqual({ stickerId: "wave" });
@@ -436,6 +548,82 @@ test("namespace handler enforces shared rate limit before emote cooldown and del
   expect(broadcasts.length).toBe(beforeProtected);
 });
 
+test("Factory presence accepts only known cues and leaves seated activities intact", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext();
+  const dispatcher = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("alice");
+  await dispatcher.dispatch(ctx, conn, { type: "join", name: "Alice", nametagStatus: "viewing_factory" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ type: "player_joined", player: { nametagStatus: "viewing_factory" } });
+  const player = ctx.players.get("alice")!;
+  player.seatId = "east-left";
+  player.activity = "journal";
+  broadcasts.length = 0;
+  for (const status of ["viewing_factory", "private draft", {}, undefined]) {
+    await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status });
+  }
+  expect(broadcasts).toHaveLength(0);
+  expect(player.nametagStatus).toBe("viewing_factory");
+  for (const status of ["typing_chat", "viewing_factory", "typing_chat", "typing_idea"]) {
+    await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status, draft: "private draft" });
+  }
+  expect(player.nametagStatus).toBe("viewing_factory");
+  expect(broadcasts).toHaveLength(0);
+  await expect.poll(() => broadcasts.length).toBe(1);
+  expect(broadcasts.at(-1)).toMatchObject({
+    msg: { type: "player_updated", player: { nametagStatus: "typing_idea", activity: "journal" } },
+    exclude: ["alice"],
+  });
+  expect(JSON.stringify(broadcasts)).not.toContain("private draft");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "typing_chat" });
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
+  if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
+  expect(player.nametagStatus).toBeNull();
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "viewing_factory" });
+  await expect.poll(() => player.nametagStatus).toBe("viewing_factory");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
+  if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
+  expect(broadcasts).toHaveLength(4);
+  expect(player).toMatchObject({ nametagStatus: null, seatId: "east-left", activity: "journal" });
+});
+
+test("chat reactions belong to joined guests and survive room history reloads", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext();
+  const dispatcher = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+  await dispatcher.dispatch(ctx, alice, { type: "join", name: "Alice" });
+  await dispatcher.dispatch(ctx, alice, { type: "chat", text: "Welcome!" });
+  const chat = broadcasts.at(-1)!.msg;
+  if (chat.type !== "chat") throw new Error("Expected a chat message");
+  const messageId = chat.message.id;
+  const reaction = { type: "chat_reaction", messageId, emoji: "☕" } as const;
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, reaction);
+  await dispatcher.dispatch(ctx, alice, { ...reaction, messageId: "unknown" });
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: "nope" } as never);
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
+  expect(broadcasts).toHaveLength(0);
+
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob" });
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, { ...reaction, playerId: "alice" } as never);
+  await dispatcher.dispatch(ctx, bob, reaction);
+  await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "😂" });
+  expect(broadcasts).toEqual([{ msg: { type: "chat_reaction", messageId, reactions: { bob: "☕" } } }]);
+  await dispatcher.dispatch(ctx, alice, reaction);
+  ctx.clearCooldown("reaction:bob");
+  await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "❄️" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ reactions: { alice: "☕", bob: "❄️" } });
+  ctx.clearCooldown("reaction:alice");
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
+  expect(broadcasts.at(-1)?.msg).toEqual({ type: "chat_reaction", messageId, reactions: { bob: "❄️" } });
+  const [saved] = await loadChatHistory(storage);
+  expect(saved.reactions).toEqual({ bob: "❄️" });
+  expect(saved.timestamp).toBe(chat.message.timestamp);
+  dispatcher.get("chat")!.onClose?.(ctx, bob.id, 1000);
+  expect((await loadChatHistory(storage))[0].reactions).toEqual({});
+});
+
 test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("tavern");
   const dispatcher = createRoomDispatcher();
@@ -443,12 +631,15 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
   const expectedTypes: ClientMessage["type"][] = [
     "ping",
     "join",
+    "freshen_up",
     "away",
+    "nametag_status",
     "look",
     "update_profile",
     "move",
     "set_gait",
     "chat",
+    "chat_reaction",
     "confirm_serving",
     "set_down",
     "take_order",

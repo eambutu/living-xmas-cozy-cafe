@@ -7,7 +7,9 @@ import {
   type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
-import { INITIAL_BALL, launchBall } from "../src/content/rooms/beach/ball";
+import {
+  blockBall, groundContactTime, hasHitGround, INITIAL_BALL, launchBall, sanitizeBallState,
+} from "../src/content/rooms/beach/ball";
 import { shouldBumpSameSide } from "../src/content/rooms/beach/aim";
 import { Vector3 } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
@@ -233,19 +235,105 @@ test("matches cap touches per side at three: a fourth touch loses the rally whil
   expect(w4.serving).toBe("east");
 });
 
-test("free play is unaffected by the three-touch cap", () => {
-  let ball = { ...INITIAL_BALL, origin: [-2, 1, 0] as [number, number, number], target: [-2, 0.24, 0] as [number, number, number], launchedAt: 1000, rally: 1 };
-  let now = 1500;
-  for (let touch = 1; touch <= 5; touch++) {
-    expect(shouldBumpSameSide({ ball: { ...ball, sideTouches: touch }, settled: false, now, inMatch: false })).toBe(true);
-    const next = launchBall("bump", ball, new Vector3(-2, 1, 0), [-2, 0, 0], false, now, now - 1000, {
-      target: [-1.5, 0], dive: false, bot: false,
-    });
+test("scored matches support set, spike (with touch count & net/out calls), and net blocks on spikes", () => {
+  const match = join(join(join(join(null, "west", "W1", 2), "west", "W2", 2), "east", "E1", 2), "east", "E2", 2);
+  // Cannot set or spike on an unserved ball (rally === 0).
+  expect(courtAction(match, guest("W1", "west"), { action: "set", deadline: match.deadline }, 2000)).toBe(match);
+  expect(courtAction(match, guest("W1", "west"), { action: "spike", deadline: match.deadline }, 2000)).toBe(match);
+
+  const served = hit(match, "W1", 4, 0, 2000);
+  // East receives with a same-side bump to the net (1st touch), sets (2nd touch), then spikes (3rd touch).
+  const bumped = courtAction(served, guest("E1", "east"), { action: "bump", deadline: served.deadline, x: 2.2, z: 0 }, 3200)!;
+  expect(bumped.ball?.sideTouches).toBe(1);
+
+  const setUp = courtAction(bumped, { id: "E2", position: [2.2, 0, 0] }, { action: "set", deadline: bumped.deadline }, 4400)!;
+  expect(setUp.ball?.hit).toBe("set");
+  expect(setUp.ball?.lastSide).toBe("east");
+  expect(setUp.ball?.sideTouches).toBe(2);
+
+  // E1 spikes the set in the sweet spot (~3.0m height) across the net, resetting sideTouches to 0.
+  const spiked = courtAction(setUp, { id: "E1", position: [2.2, 0, 0] }, { action: "spike", deadline: setUp.deadline }, 4720)!;
+  expect(spiked.ball?.hit).toBe("spike");
+  expect(spiked.ball?.lastSide).toBe("west");
+  expect(spiked.ball?.sideTouches).toBe(0);
+  expect(spiked.ball?.velocity[1]).toBeLessThan(0);
+
+  // West net blocker stuffs the incoming scored-match spike back onto East's court.
+  const crossMs = Math.round(((1 - spiked.ball!.origin[0]) / spiked.ball!.velocity[0]) * 1000);
+  const stuffed = courtAction(spiked, { id: "W2", position: [0.4, 0, 0] }, { action: "block", deadline: spiked.deadline }, 4720 + crossMs)!;
+  expect(stuffed.ball?.hit).toBe("block");
+  expect(stuffed.ball?.lastSide).toBe("east");
+  expect(stuffed.ball?.sideTouches).toBe(0);
+});
+
+test("free play counts sets and same-side bumps toward the three-touch cap and blocks a fourth touch", () => {
+  const player: [number, number, number] = [-0.5, 0, 0];
+  let ball = INITIAL_BALL;
+  let now = 1000;
+  // Three consecutive sets increment sideTouches 1 -> 2 -> 3.
+  for (let touch = 1; touch <= MAX_SIDE_TOUCHES; touch++) {
+    const next = launchBall("set", ball, new Vector3(-0.5, 1.0, 0), player, false, now, now - 600);
     expect(next).not.toBeNull();
+    expect(next!.hit).toBe("set");
+    expect(next!.rally).toBe(touch);
+    expect(next!.sideTouches).toBe(touch);
+    expect(sanitizeBallState(next, now).sideTouches).toBe(touch);
     ball = next!;
-    expect(ball.rally).toBe(touch + 1);
     now += 600;
   }
+  // A 4th touch on the same side (set, bump, send, or spike) is rejected while the ball is in flight.
+  expect(launchBall("set", ball, new Vector3(-0.5, 2.5, 0), player, false, now, now - 600)).toBeNull();
+  expect(launchBall("bump", ball, new Vector3(-0.5, 2.5, 0), player, false, now, now - 600, {
+    target: [3, 0], dive: false, bot: false,
+  })).toBeNull();
+  expect(launchBall("spike", ball, new Vector3(-0.5, 2.8, 0), player, true, now, now - 600)).toBeNull();
+  // In scored matches, launchBall still allows emitting the 4th bump so the server awards the 4-touch fault.
+  expect(launchBall("bump", ball, new Vector3(-0.5, 2.5, 0), player, false, now, now - 600, {
+    target: [3, 0], dive: false, bot: false, inMatch: true,
+  })).not.toBeNull();
+
+  // Normal 3-touch play (bump -> set -> spike) succeeds and resets sideTouches across the net.
+  const pass = launchBall("bump", INITIAL_BALL, new Vector3(-1.5, 0.5, 0), [-1.5, 0, 0], false, 5000, 0, {
+    target: [-0.5, 0], dive: false, bot: false,
+  })!;
+  expect(pass.sideTouches).toBe(1);
+  const set = launchBall("set", pass, new Vector3(-0.5, 1.2, 0), player, false, 5600, 5000)!;
+  expect(set.sideTouches).toBe(2);
+  expect(shouldBumpSameSide({ ball: set, settled: false, now: 6200, inMatch: false })).toBe(false);
+  const spike = launchBall("spike", set, new Vector3(-0.5, 2.8, 0), player, true, 6200, 5600)!;
+  expect(spike.rally).toBe(3);
+  expect(spike.sideTouches).toBe(0);
+  // A cross-net shot cannot be touched again on the hitter's side before crossing (or after a net rebound).
+  expect(launchBall("bump", spike, new Vector3(-0.2, 2.0, 0), player, false, 6800, 6200, {
+    target: [3, 0], dive: false, bot: false,
+  })).toBeNull();
+
+  // Blocks do not count toward the three-touch limit.
+  const blocked = blockBall(spike, new Vector3(1.1, 2.5, 0), [1.4, 0, 0], 6400, 0)!;
+  expect(blocked.sideTouches).toBe(0);
+  expect(blocked.rally).toBe(4);
+});
+
+test("hitting the ground resets the free-play rally count and side touches", () => {
+  const player: [number, number, number] = [-0.5, 0, 0];
+  let ball = INITIAL_BALL;
+  let now = 1000;
+  for (let touch = 1; touch <= MAX_SIDE_TOUCHES; touch++) {
+    ball = launchBall("set", ball, new Vector3(-0.5, 1.0, 0), player, false, now, now - 600)!;
+    now += 600;
+  }
+  expect(ball.rally).toBe(3);
+  expect(ball.sideTouches).toBe(3);
+  const landingSec = groundContactTime(ball);
+  expect(landingSec).toBeCloseTo(ball.flightDuration);
+  expect(hasHitGround(ball, landingSec - 0.05)).toBe(false);
+  expect(hasHitGround(ball, landingSec)).toBe(true);
+
+  // Once the ball hits the sand (even well within 5s of launch), the next hit starts a fresh rally at 1.
+  const afterLanding = ball.launchedAt + Math.ceil(landingSec * 1000) + 50;
+  const fresh = launchBall("set", ball, new Vector3(-0.5, 0.24, 0), player, false, afterLanding, ball.launchedAt)!;
+  expect(fresh.rally).toBe(1);
+  expect(fresh.sideTouches).toBe(1);
 });
 
 test("deuce requires a two-point lead, then resets for a rematch with the other team serving", () => {
@@ -471,22 +559,36 @@ test("the scoreboard opens match setup and both guests see seven points, a remat
     await expect(west).toContainText("West serve: You");
     await expect(start).toHaveCount(0);
     const controls = west.getByRole("group", { name: "Volleyball controls" });
-    for (const name of ["Bump · H", "Send over · G", "Block"]) {
+    await expect(controls.getByRole("button", { name: "Serve · H" })).toBeEnabled();
+    await expect(controls.getByRole("button", { name: "Bump · H" })).toHaveCount(0);
+    await expect(east.getByRole("button", { name: "Bump · H" })).toBeDisabled();
+    await expect(east.getByRole("button", { name: "Serve · H" })).toHaveCount(0);
+    for (const name of ["Jump", "Block"]) {
       await expect(controls.getByRole("button", { name })).toBeEnabled();
+      await expect(east.getByRole("button", { name })).toBeEnabled();
+    }
+    // Set, Spike, and Send over unlock once the rally is in flight (disabled on initial serve).
+    for (const name of ["Set", "Spike", "Send over · G"]) {
+      await expect(controls.getByRole("button", { name })).toBeDisabled();
       await expect(east.getByRole("button", { name })).toBeDisabled();
     }
-    for (const name of ["Jump", "Set", "Spike"]) {
-      await expect(controls.getByRole("button", { name })).toBeDisabled();
-    }
+    // Only H / Serve serves: E (bump prop target), G (send over), and J (set) must not serve.
+    await expect(page.getByRole("button", { name: "Serve volleyball" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Bump volleyball" })).toHaveCount(0);
     await page.keyboard.press("j");
+    await page.keyboard.press("g");
+    await page.keyboard.press("e");
+    // Allow any accidental server round-trip to arrive before confirming the serve did not start.
+    await page.waitForTimeout(300);
+    await expect(west).toContainText("West 0 · 0 East · Rally 0");
+    await expect(west).toContainText("West serve: You");
     const saved = page.waitForResponse(response =>
       response.url().endsWith("/api/state/beach/volleyball-records") &&
       response.request().method() === "PUT" && response.ok(), { timeout: 60_000 });
     for (let point = 1; point <= 7; point++) {
-      await expect(page.getByRole("button", { name: "Serve volleyball" })).toHaveAttribute("aria-keyshortcuts", "E");
-      if (point === 1) await page.keyboard.press("h");
-      else if (point === 2) await controls.getByRole("button", { name: "Bump · H" }).click();
-      else await page.keyboard.press("e");
+      await expect(controls.getByRole("button", { name: "Serve · H" })).toBeEnabled();
+      if (point === 2) await controls.getByRole("button", { name: "Serve · H" }).click();
+      else await page.keyboard.press("h");
       for (const board of [west, east]) {
         await expect(board).toContainText(`West ${point} · 0 East`, { timeout: 10_000 });
       }
@@ -500,7 +602,7 @@ test("the scoreboard opens match setup and both guests see seven points, a remat
     await expect(east).toContainText("East serve: You", { timeout: 15_000 });
     await expect(west).toContainText("West 0 · 0 East");
     await east.getByRole("button", { name: "Leave" }).click();
-    await expect(west).toContainText("Free play · Rally 1");
+    await expect(west).toContainText("Free play · Rally 0");
     await expect(start).toBeVisible();
     await expect(controls.getByRole("button", { name: "Bump / dive · H" })).toBeEnabled();
     await expect(controls.getByRole("button", { name: "Set" })).toBeEnabled();
@@ -519,18 +621,37 @@ test.describe("phone", () => {
     });
     try {
       const court = await visit(page, worker.port, false, -3.8);
-      await expect(court).toHaveCount(0);
+      const controls = court.getByRole("group", { name: "Volleyball controls" });
+      const details = court.getByRole("group", { name: "Match details" });
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(controls.locator("button:disabled")).toHaveCount(6);
+      const tips = court.getByRole("button", { name: "Volleyball tips" });
+      await tips.tap();
+      await expect(tips).toHaveAttribute("aria-pressed", "false");
       await page.screenshot({ path: "smoke-screenshots/volleyball-offcourt.png" });
       await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
-      await expect(court).toContainText("Step inside the court lines");
+      await expect(details).toContainText("Step inside the court lines");
       await expect(court.getByRole("button", { name: "Join West" })).toHaveCount(0);
       await court.getByRole("button", { name: "Close" }).tap();
-      await expect(court).toHaveCount(0);
+      await expect(details).toHaveCount(0);
+      await expect(controls).toBeVisible();
       await page.getByTestId("world-canvas").locator("canvas").tap({ position: await project(page, [-0.82, 1.4, -5]) });
-      await expect(court).toContainText("Step inside the court lines");
+      await expect(details).toContainText("Step inside the court lines");
       await page.keyboard.down("ArrowDown");
       await expect(court.getByRole("button", { name: "Join West" })).toBeVisible();
       await page.keyboard.up("ArrowDown");
+      await expect(controls.getByRole("button", { name: "Jump" })).toBeEnabled();
+      await court.getByRole("button", { name: "Close" }).tap();
+
+      const cdp = await page.context().newCDPSession(page);
+      const stick = (await page.getByRole("group", { name: "Drag to walk" }).boundingBox())!;
+      const x = stick.x + stick.width / 2, y = stick.y + stick.height / 2;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 36 }] });
+      await expect(controls.locator("button:disabled")).toHaveCount(6);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(controls).toBeInViewport({ ratio: 1 });
+      await expect(tips).toHaveAttribute("aria-pressed", "false");
     } finally {
       await worker.stop();
     }
@@ -555,6 +676,14 @@ test.describe("phone", () => {
       await court.getByRole("button", { name: "Fill with AI" }).tap();
       await expect(court.getByRole("status")).toContainText("West serve: You");
       await expect(start).toHaveCount(0);
+      const serveBtn = court.getByRole("button", { name: "Serve · H" });
+      await expect(serveBtn).toBeEnabled();
+      await expect(serveBtn).toBeVisible();
+      expect((await serveBtn.innerText()).trim()).toBe("Serve");
+      await expect(court.getByRole("button", { name: "Send over · G" })).toBeDisabled();
+      await serveBtn.tap();
+      await expect(court.getByRole("status")).toContainText("Rally 1");
+      await expect(court.getByRole("button", { name: "Bump · H" })).toBeVisible();
       await court.getByRole("button", { name: "Leave" }).tap();
       await expect(start).toBeVisible();
     } finally {
@@ -606,7 +735,7 @@ test("solo doubles: a spectator sees the same plushies, rally, win and disconnec
     }
     const moved = await watchRender(other, "jog", scene =>
       (scene.getObjectByName("bear:east:0")?.position.z ?? -2) > -1);
-    await page.keyboard.press("e");
+    await page.keyboard.press("h");
     await moved();
     await Promise.all([west, spectator].map(async board => {
       await expect(board).toContainText("East serve: Cocoa Bot", { timeout: 12_000 });

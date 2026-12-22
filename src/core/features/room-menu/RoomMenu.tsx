@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useGitHubAuth } from "@/sdk/githubAuth";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { FactoryUpdates, useFactoryUpdates } from "../../FactoryUpdates";
 import { ThingsToTry } from "../../GuestGuide";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import { hudPill, hudPillAction } from "../../hudStyles";
+import { hudMenuOpen } from "../../PlayerActions";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
@@ -17,9 +19,27 @@ import styles from "./RoomMap.module.css";
 const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
 const sheetPosition = "absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)]";
 
+function GitHubSignOut() {
+  const { signedIn, signingOut, signOut } = useGitHubAuth();
+  const [failed, setFailed] = useState(false);
+  if (!signedIn) return null;
+  return (
+    <div className="border-t border-[var(--hairline)]">
+      <button type="button" className="menu-row text-sm font-semibold text-[var(--pine)]" disabled={signingOut}
+        onClick={async () => {
+          setFailed(false);
+          setFailed(!await signOut());
+        }}>
+        {signingOut ? "Signing out…" : "Sign out of GitHub"}
+      </button>
+      {failed && <p role="alert" className="menu-note">Couldn’t sign out. Your GitHub account is still connected.</p>}
+    </div>
+  );
+}
+
 export function RoomMenu() {
   const { activeRoom, rooms } = useRoomTransport();
-  const { switchRoom } = useMovement();
+  const { switchRoom, firstPerson, toggleFirstPerson, pendingHeadTurns } = useMovement();
   const { ideaIntake, worldFeed } = useInteractions();
   const { setSelectedGuestId } = useDirectoryStore();
   const { spinning, chatInput, overlayOpen, activeInteractable, focusChat } = useHudUi();
@@ -48,6 +68,21 @@ export function RoomMenu() {
   }
 
   useEffect(() => {
+    function cameraKey(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      if (key !== "f" && !(firstPerson && (key === "," || key === "."))) return;
+      if (event.repeat || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.metaKey || event.ctrlKey || (event.shiftKey && key === "f") || overlayOpen || hudMenuOpen()) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log]")) return;
+      event.preventDefault();
+      if (key === "f") toggleFirstPerson();
+      else pendingHeadTurns.current += key === "," ? -1 : 1;
+    }
+    window.addEventListener("keydown", cameraKey);
+    return () => window.removeEventListener("keydown", cameraKey);
+  }, [overlayOpen, firstPerson, toggleFirstPerson, pendingHeadTurns]);
+
+  useEffect(() => {
     if (!open) return;
     function dismiss(event: Event) {
       if (!panel.current?.contains(event.target as Node)) setView(null);
@@ -72,6 +107,20 @@ export function RoomMenu() {
   return (
     // Let the sheet use the HUD grid between the room pill and chat, even when text wraps.
     <div ref={panel} className="contents">
+      {firstPerson && !open && !overlayOpen && ([-1, 1] as const).map((direction) => (
+        <button
+          key={direction}
+          type="button"
+          aria-label={direction < 0 ? "Turn head left" : "Turn head right"}
+          aria-keyshortcuts={direction < 0 ? "," : "."}
+          onClick={() => { pendingHeadTurns.current += direction; }}
+          className={`${hudPillAction} pointer-events-auto absolute z-10 top-1/2 [@media(max-height:540px)]:top-[calc(env(safe-area-inset-top)+5.5rem)] -mt-5.5 grid size-11 touch-manipulation place-items-center rounded-full border border-[#fff3db]/50 bg-[#39201a]/50 text-[#fff3d9] shadow-md hover:bg-[#39201a]/75 ${direction < 0 ? "left-[max(env(safe-area-inset-left),0.5rem)]" : "right-[max(env(safe-area-inset-right),0.5rem)]"}`}
+        >
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d={direction < 0 ? "m15 5-7 7 7 7" : "m9 5 7 7-7 7"} />
+          </svg>
+        </button>
+      ))}
       <h1 aria-labelledby="room-title" className={`min-w-11 ${spinning ? "max-w-[34vw] max-[520px]:shrink-0" : ""}`}>
         <button
           ref={trigger}
@@ -154,6 +203,21 @@ export function RoomMenu() {
               {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
             </section>
           )}
+          <button
+            type="button"
+            className="menu-row min-h-11! font-semibold text-[var(--pine)]"
+            aria-pressed={firstPerson}
+            aria-keyshortcuts="F"
+            disabled={overlayOpen}
+            onClick={() => {
+              toggleFirstPerson();
+              close();
+            }}
+          >
+            First-person view
+            <span aria-hidden="true" className="ml-auto menu-note">{firstPerson ? "On" : "Off"}</span>
+            <kbd aria-hidden="true" className="menu-key pointer-coarse:hidden">F</kbd>
+          </button>
           <FactoryUpdates {...factory} />
           <HudSlot slot="cafe-menu:ambience" />
           <nav aria-label="Switch room" className="relative border-t border-[var(--hairline)]">
@@ -197,6 +261,7 @@ export function RoomMenu() {
               <HudSlot slot="cafe-menu:controls" props={{ pointer: "coarse" }} />
             </dl>
           </details>
+          <GitHubSignOut />
         </MenuSheet>
       )}
     </div>
@@ -209,7 +274,8 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
       <>
         <dt>Joystick</dt><dd>Drag to walk</dd>
         <dt>Drag</dt><dd>Look around with one finger</dd>
-        <dt>Pinch</dt><dd>Zoom in and out when seated</dd>
+        <dt>Side arrows</dt><dd>Turn your head in first person</dd>
+        <dt>Pinch</dt><dd>Zoom in and out</dd>
         <dt>Double-tap</dt><dd>Reset pan and zoom on empty scenery</dd>
         <dt>Tap prompts</dt><dd>Use nearby objects, sit or order</dd>
       </>
@@ -219,11 +285,13 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
     <>
       <dt>WASD / arrows</dt><dd>Walk</dd>
       <dt>Drag</dt><dd>Look around with either mouse button or one finger</dd>
-      <dt>Seated zoom</dt><dd>Scroll, pinch or press + / −</dd>
+      <dt>Zoom</dt><dd>Scroll, pinch or press + / −</dd>
       <dt>Double-click</dt><dd>Walk to open floor, or reset the view on other scenery</dd>
       <dt>E / Q</dt><dd>Use primary / hovered target</dd>
       <dt>B</dt><dd>Open nearby object</dd>
-      <dt>F</dt><dd>Pick up, sip or eat</dd>
+      <dt>F</dt><dd>Toggle first-person view</dd>
+      <dt>Comma / period</dt><dd>Turn your head left or right in first person</dd>
+      <dt>C</dt><dd>Pick up, sip or eat</dd>
       <dt>R</dt><dd>Start or put away your seated activity</dd>
       <dt>Space</dt><dd>Stand up</dd>
       <dt>/</dt><dd>Show chat commands</dd>
