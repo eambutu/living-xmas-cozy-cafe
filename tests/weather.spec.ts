@@ -90,6 +90,8 @@ test("weather stays private, changes the window only on room confirmation and co
   expect(await precipitation()).toEqual(["weather-snow"]);
   await update("rain");
   await expect.poll(precipitation).toEqual(["weather-rain"]);
+  const directLight = () => page.evaluate(() => window.cafeScene.getObjectByName("window-rays")?.visible);
+  await expect.poll(directLight).toBe(false);
   await chat.fill("/");
   await page.getByRole("option", { name: /\/weather/ }).tap();
   await expect(status.filter({ hasText: "Try /weather again" })).toBeVisible();
@@ -97,4 +99,5 @@ test("weather stays private, changes the window only on room confirmation and co
   await update("clear");
   await expect(status.filter({ hasText: "Room weather" })).toHaveText("Room weather: clear");
   await expect.poll(precipitation).toEqual([]);
+  await expect.poll(directLight).toBe(true);
 });
