@@ -51,6 +51,14 @@ test("uses run creation, merge timestamps and current head status; spans paralle
   assert.deepEqual(JSON.parse(render(report).split("```json\n")[1].split("```")[0]), report);
 });
 
+test("the two-hour chart counts all merges independently of the open queue", () => {
+  const open = Array.from({ length: 24 }, (_, number) => ({ number, state: "open", created_at: ago(20) }));
+  const closed = Array.from({ length: 36 }, (_, i) => ({ created_at: ago(180), merged_at: ago(i * 3) }));
+  const report = health({ now, runs: [], pulls: [...open, ...closed, { ...merged, merged_at: ago(121) }] });
+  assert.deepEqual(report.windows["2h"].mergeBuckets, [2, 7, 7, 6, 7, 7]);
+  assert.equal(report.windows["2h"].mergesPerHour, 18);
+});
+
 test("strict thresholds, recovered main and empty windows", () => {
   const last = { ...run, jobs: [job("build-and-smoke", 30, 20)] };
   const input = { now, runs: [last, bad], pulls: [{ ...merged, merged_at: ago(17) }] };

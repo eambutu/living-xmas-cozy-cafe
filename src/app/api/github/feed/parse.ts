@@ -139,6 +139,14 @@ export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapIte
   }
 }
 
+export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
+  // The notification feed prefers questions; the dashboard needs the latest reply.
+  for (const { author, full } of trustedComments(comments)) {
+    if (item.state === "closed" && full.endsWith("?")) continue;
+    return { author, snippet: truncateSnippet(full, 240), url: item.url, hasQuestion: full.includes("?") };
+  }
+}
+
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
   let fallback: AttentionQuestion | undefined;
   for (const { row, time, author, full } of trustedComments(comments)) {
@@ -314,6 +322,8 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
   return {
     ...item, title, merged,
     ...(mergedAt ? { mergedAt } : {}),
+    ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
+      ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
     author,
     url: repoUrl + "/" + kind + "/" + item.number,
   };
@@ -542,9 +552,16 @@ export function parseHealth(row: unknown, now = Date.now()): WorldFeed["health"]
     const short = data.windows["2h"];
     const queueMinutes = short.queueMinutes.p50;
     const mergesPerHour = short.mergesPerHour;
+    const buckets: unknown = short.mergeBuckets;
     const redMinutes = data.main.redMinutes;
     if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
-      return { queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString() };
+      return {
+        queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString(),
+        ...(valid(short.mergeMinutes) ? { mergeMinutes: short.mergeMinutes } : {}),
+        ...(Array.isArray(buckets) && buckets.length === 6 &&
+          buckets.every(n => valid(n) && Number.isInteger(n)) &&
+          buckets.reduce((sum, n) => sum + n, 0) === mergesPerHour * 2 ? { mergeBuckets: buckets } : {}),
+      };
     }
   } catch {
     return;
