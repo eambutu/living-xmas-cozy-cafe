@@ -1,0 +1,11 @@
+{
+  "feature": "world-clock",
+  "paths": [
+    "src/sdk/worldClock.ts"
+  ],
+  "specs": [
+    "world-clock.spec.ts",
+    "hud.spec.ts",
+    "room-switch.spec.ts"
+  ]
+}

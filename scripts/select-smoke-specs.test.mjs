@@ -7,7 +7,10 @@ const AVAILABLE = [
   "beach-volleyball.spec.ts",
   "chat-reactions.spec.ts",
   "floor.spec.ts",
-  "intake.spec.ts",
+  "intake-api.spec.ts",
+  "intake-commands.spec.ts",
+  "intake-drop.spec.ts",
+  "intake-factory.spec.ts",
   "mobile-controls.spec.ts",
   "notifications.spec.ts",
   "party-dispatch.spec.ts",
@@ -72,11 +75,25 @@ test("selectSmokeSpecs maps party-only edits without requiring WebGL smoke.spec.
 
 test("selectSmokeSpecs includes smoke.spec.ts for focused client edits", () => {
   const res = selectSmokeSpecs({
-    changedFiles: ["src/app/api/github/intake/route.ts", "tests/intake.spec.ts"],
+    changedFiles: ["src/app/api/github/intake/route.ts", "tests/intake-api.spec.ts"],
     availableSpecs: AVAILABLE,
   });
   assert.equal(res.reason, "selective");
-  assert.deepEqual(res.specs, ["intake.spec.ts", "smoke.spec.ts"]);
+  assert.deepEqual(res.specs, [
+    "intake-api.spec.ts",
+    "intake-commands.spec.ts",
+    "intake-drop.spec.ts",
+    "intake-factory.spec.ts",
+    "smoke.spec.ts",
+  ]);
+
+  const combined = selectSmokeSpecs({
+    changedFiles: ["src/app/api/github/intake/route.ts", "party/handlers/chat.ts"],
+    availableSpecs: AVAILABLE,
+  });
+  assert.equal(combined.reason, "selective");
+  assert.ok(combined.specs.includes("intake-api.spec.ts"));
+  assert.ok(combined.specs.includes("chat-reactions.spec.ts"));
 });
 
 test("selectSmokeSpecs falls back to fast subset on unmapped or broad runtime files", () => {

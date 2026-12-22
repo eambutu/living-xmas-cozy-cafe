@@ -1,0 +1,8 @@
+{
+  "specs": [
+    "world-clock.spec.ts",
+    "room-map.spec.ts",
+    "hud.spec.ts",
+    "room-switch.spec.ts"
+  ]
+}

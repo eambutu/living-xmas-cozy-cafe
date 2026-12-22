@@ -1,0 +1,11 @@
+{
+  "paths": [
+    "src/core/features/follow/**",
+    "party/handlers/world/follow.ts",
+    "party/protocol/follow.ts"
+  ],
+  "specs": [
+    "follow.spec.ts",
+    "participants.spec.ts"
+  ]
+}

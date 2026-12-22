@@ -1,0 +1,8 @@
+{
+  "specs": [
+    "world-feed.spec.ts",
+    "factory-triage.spec.ts",
+    "factory-health.spec.ts",
+    "decline-reasons.spec.ts"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "feature": "namespace",
+  "paths": [
+    "party/handlers/namespace.ts",
+    "party/handlers/generated-namespaces.ts",
+    "party/protocol/namespace.ts"
+  ],
+  "specs": [
+    "room-state.spec.ts",
+    "lighting.spec.ts",
+    "rate-limits.spec.ts"
+  ]
+}

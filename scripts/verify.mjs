@@ -92,6 +92,14 @@ async function main() {
       "--test",
       "scripts/select-smoke-specs.test.mjs",
     ]),
+    runStep("test:spec-map", process.execPath, [
+      "--test",
+      "scripts/generate-spec-map.test.mjs",
+    ]),
+    runStep("test:shard-weights", process.execPath, [
+      "--test",
+      "scripts/shard-weights.test.mjs",
+    ]),
     runStep("test:issue-triage", process.execPath, ["scripts/test-issue-triage.mjs"]),
     runStep("eval:factory", process.execPath, ["scripts/factory-evals.mjs"]),
     runStep("test:factory-evals", process.execPath, ["--test", "scripts/factory-evals.test.mjs"]),

@@ -86,6 +86,7 @@ jobs:
             src/generated-slugs.ts
             src/sdk/generated-exports.ts
             party/handlers/generated-namespaces.ts
+            tests/spec-map.json
           retention-days: 1
 
   regression:

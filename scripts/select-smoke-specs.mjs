@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const RUNTIME_IMPACTING_SCRIPTS = new Set([
   "scripts/generate-content-registry.mjs",
+  "scripts/generate-spec-map.mjs",
   "scripts/validate-content.mjs",
   "scripts/summarize-playwright-results.mjs",
   "scripts/run-smoke-shard.mjs",
@@ -35,7 +36,7 @@ const PATH_SPEC_RULES = [
   { pattern: /^party\/kill-switch\.ts$/, specs: ["kill-switch.spec.ts"] },
   { pattern: /^party\/(?:dispatch\.ts$|handlers\/)/, specs: ["party-dispatch.spec.ts", "room-state.spec.ts", "rate-limits.spec.ts"] },
   { pattern: /^src\/content\/rooms\/skating-rink\//, specs: ["skating.spec.ts", "floor.spec.ts"] },
-  { pattern: /^src\/app\/api\/github\/intake\/|^src\/content\/interactables\/idea-intake\/|^src\/sdk\/(?:intake|submitIdea)/, specs: ["intake.spec.ts"] },
+  { pattern: /^src\/app\/api\/github\/intake\/|^src\/content\/interactables\/idea-intake\/|^src\/sdk\/(?:intake|submitIdea)/, specs: ["intake-api.spec.ts", "intake-factory.spec.ts", "intake-commands.spec.ts", "intake-drop.spec.ts"] },
   { pattern: /^src\/app\/api\/github\/feed\/|^src\/content\/interactables\/(?:world-feed|factory-floor)\/|^src\/content\/rooms\/basement\//, specs: ["basement.spec.ts"] },
   { pattern: /^src\/app\/api\/state\/|^src\/sdk\/usePersistentState\.ts$/, specs: ["state.spec.ts"] },
   { pattern: /^src\/sdk\/(?:gameInput\.ts$|TouchPad\.tsx$)/, specs: ["game-input.spec.ts"] },
@@ -58,7 +59,7 @@ export function isNonRuntimeOnly(changedFiles) {
   return files.every((file) => NON_RUNTIME_RE.test(file) && !RUNTIME_IMPACTING_SCRIPTS.has(file));
 }
 
-export function selectSmokeSpecs({ changedFiles, availableSpecs, maxSpecs = 8 }) {
+export function selectSmokeSpecs({ changedFiles, availableSpecs, maxSpecs = 12 }) {
   const files = changedFiles.map(normalizePath).filter(Boolean);
   const available = new Set(availableSpecs.map((s) => normalizePath(s).replace(/^tests\//, "")));
 

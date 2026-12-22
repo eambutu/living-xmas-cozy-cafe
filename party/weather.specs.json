@@ -1,0 +1,10 @@
+{
+  "feature": "weather",
+  "paths": [
+    "party/weather.ts",
+    "src/sdk/RoomWeather.tsx"
+  ],
+  "specs": [
+    "weather.spec.ts"
+  ]
+}

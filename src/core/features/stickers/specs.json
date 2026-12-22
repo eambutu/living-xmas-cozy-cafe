@@ -1,0 +1,13 @@
+{
+  "paths": [
+    "src/core/features/stickers/**",
+    "party/handlers/stickers.ts",
+    "party/protocol/stickers.ts",
+    "party/stickers.ts"
+  ],
+  "specs": [
+    "stickers.spec.ts",
+    "participants.spec.ts",
+    "hud.spec.ts"
+  ]
+}
