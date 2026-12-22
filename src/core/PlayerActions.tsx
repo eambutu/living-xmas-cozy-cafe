@@ -344,7 +344,9 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         if (!target) return;
         const isPrimary = target.dataset.target === primary?.id;
         if (key === "q" ? isPrimary : !isPrimary) return;
-        if (target !== action && (target.ariaHidden === "true" || e.defaultPrevented || e.isComposing || hudMenuOpen())) return;
+        if (target !== action && (e.defaultPrevented || e.isComposing || hudMenuOpen())) return;
+        // Like single prompts, the primary action keeps E during the walking fade.
+        if (propKey && target.ariaHidden === "true") return;
         action.click();
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);

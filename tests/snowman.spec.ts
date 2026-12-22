@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ClientMessage, ServerMessage } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
-import { observeWorld, watchRender } from "./world";
+import { observeWorld, pauseBeforeWalking, watchRender } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -46,6 +46,28 @@ async function besideSnowman(page: Page) {
 
 test.describe("desktop prop menu", () => {
   test.use({ hasTouch: false, viewport: { width: 1280, height: 720 } });
+
+  test("walking clears Smooch focus and disables K but keeps E in range", async ({ page }) => {
+    await page.clock.install();
+    const { menu, sent } = await besideSnowman(page);
+    const smooch = menu.getByRole("button", { name: "Smooch" });
+    await smooch.focus();
+    await expect(smooch).toBeFocused();
+    await pauseBeforeWalking(page);
+    await page.keyboard.down("d");
+    await page.clock.fastForward(100);
+    const fading = page.locator('[data-target="town-square-snowman"]');
+    await expect(fading).toHaveAttribute("aria-hidden", "true");
+    await expect(fading.locator('[aria-keyshortcuts="K"]')).not.toBeFocused();
+    await page.keyboard.press("k");
+    await page.keyboard.press("e");
+    await page.clock.fastForward(100);
+    const wobble = await page.evaluate(() => window.cafeScene.getObjectByName("snowman-body")!.rotation.z);
+    expect(Math.abs(wobble)).toBeGreaterThan(0.03);
+    await page.keyboard.up("d");
+    await page.clock.resume();
+    expect(sent).toEqual([]);
+  });
 
   test("E boops without a smooch and walking away removes the menu and its shortcuts", async ({ page }) => {
     const { menu, sent } = await besideSnowman(page);

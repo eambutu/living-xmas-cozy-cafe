@@ -218,6 +218,7 @@ function PropMenu({ target, actions, quiet, interact }: {
       role="group"
       aria-label={target.label}
       aria-hidden={quiet || undefined}
+      inert={quiet}
       data-target={target.id}
       onPointerMove={(event) => event.stopPropagation()}
       className={`${styles.prompt} pointer-events-auto w-40 max-w-[85vw] overflow-hidden rounded-2xl border-2 border-[#e5bd79] bg-[#204438] text-[#fff4d9] shadow-[0_3px_0_#432619,0_6px_16px_#24130855] select-none`}
@@ -236,7 +237,6 @@ function PropMenu({ target, actions, quiet, interact }: {
             key={shortcut}
             type="button"
             aria-keyshortcuts={shortcut}
-            tabIndex={quiet ? -1 : undefined}
             onClick={(event) => {
               event.stopPropagation();
               interact(shortcut === "E" ? target : { ...target, secondary: true, onInteract });
