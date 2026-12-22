@@ -284,7 +284,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   assert.match(mergeTrain, /"build-ci-image\.yml"/);
   assert.match(mergeTrain, /ref:\s*"main"/);
 
-  // release-train.yml: 15-minute synchronized promotion of main -> production + PartyServer & main CI dispatch
+  // release-train.yml: 15-minute synchronized promotion of main -> production + PartyServer dispatch (no redundant main CI Guardrails dispatch)
   assert.match(releaseTrain, /^\s*contents:\s*write\b/m);
   assert.match(releaseTrain, /^\s*actions:\s*write\b/m);
   assert.match(releaseTrain, /schedule:\s*\n(?:\s*#.*\n)*\s*-\s*cron:\s*"\*\/15 \* \* \* \*"/);
@@ -292,7 +292,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   assert.match(releaseTrain, /cancel-in-progress:\s*false/);
   assert.match(releaseTrain, /refs\/heads\/production/);
   assert.match(releaseTrain, /"deploy-partykit\.yml"/);
-  assert.match(releaseTrain, /"ci-guardrails\.yml"/);
+  assert.doesNotMatch(releaseTrain, /"ci-guardrails\.yml"/);
 
   // deploy-partykit.yml: production-only guard, concurrency queue, Cloudflare secrets, deployment tracking, path sync
   assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);

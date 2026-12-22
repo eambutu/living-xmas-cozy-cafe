@@ -23,6 +23,27 @@ const run = {
 };
 const merged = { created_at: ago(32), merged_at: ago(16) };
 const bad = { ...run, id: 2, created_at: ago(12), head_sha: "bad", conclusion: "failure", jobs: [] };
+const releaseRun = {
+  id: 100,
+  status: "completed",
+  created_at: ago(45),
+  updated_at: ago(18),
+  event: "schedule",
+  head_branch: "main",
+  head_sha: "good",
+  conclusion: "success",
+  jobs: [job("check", 44, 43), job("build", 43, 40), job("full-suite (1)", 40, 20), job("promote", 20, 18)],
+};
+const badRelease = {
+  ...releaseRun,
+  id: 101,
+  created_at: ago(12),
+  updated_at: ago(8),
+  event: "workflow_dispatch",
+  head_sha: "bad",
+  conclusion: "failure",
+  jobs: [job("check", 12, 11), job("build", 11, 10), { ...job("promote", 10, 8), conclusion: "failure" }],
+};
 
 test("uses run creation, merge timestamps and current head status; spans parallel shards once", () => {
   const pr = { state: "open", created_at: ago(61), number: 3, head: { sha: "abc" } };
@@ -34,6 +55,7 @@ test("uses run creation, merge timestamps and current head status; spans paralle
       { ...run, event: "pull_request", created_at: ago(180), head_sha: "abc", pull_requests: [{ number: 3 }], jobs: [] },
       { ...bad, created_at: ago(121), conclusion: "cancelled" },
     ],
+    releaseRuns: [releaseRun, badRelease],
     pulls: [merged, pr, { ...pr, number: 4, head: { sha: "def" } }, { ...pr, created_at: ago(60) }],
   });
   const short = report.windows["2h"],
@@ -60,11 +82,11 @@ test("the two-hour chart counts all merges independently of the open queue", () 
 });
 
 test("strict thresholds, recovered main and empty windows", () => {
-  const last = { ...run, jobs: [job("build-and-smoke", 30, 20)] };
-  const input = { now, runs: [last, bad], pulls: [{ ...merged, merged_at: ago(17) }] };
+  const last = { ...releaseRun, jobs: [job("build", 40, 35), job("promote", 30, 20)] };
+  const input = { now, runs: [], releaseRuns: [last, badRelease], pulls: [{ ...merged, merged_at: ago(17) }] };
   assert.deepEqual(health(input).alerts, []);
   assert.deepEqual(health({ ...input, now: now + 1000 }).alerts, ["main red > 20m"]);
-  assert.equal(health({ ...input, runs: [last] }).main.redMinutes, 0);
+  assert.equal(health({ ...input, releaseRuns: [last] }).main.redMinutes, 0);
   const empty = health({ now, runs: [], pulls: [] }).windows["2h"];
   assert.equal(empty.runsPerMerge, null);
   assert.equal(empty.queueMinutes.p50, null);

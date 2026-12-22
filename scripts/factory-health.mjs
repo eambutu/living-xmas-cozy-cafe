@@ -8,6 +8,7 @@ const day = 24 * hour;
 const title = "Factory health";
 const label = "factory:alert";
 const workflow = "actions/workflows/ci-guardrails.yml/runs";
+const releaseTrainWorkflow = "actions/workflows/release-train.yml/runs";
 
 export const DEFAULT_WORKFLOW_RUN_THROTTLE_MS = 10 * 60 * 1000;
 export const DEFAULT_STALE_MAIN_CI_MINUTES = 60;
@@ -156,8 +157,20 @@ const iso = (ms) => new Date(ms).toISOString();
 const age = (end, start) => (Date.parse(end) - Date.parse(start)) / 60000;
 const gate = (run) => run.jobs?.find((job) => job.name === "build-and-smoke");
 const green = (run) => (gate(run)?.conclusion ?? run.conclusion) === "success";
-const mainPush = (run) =>
-  (run.event === "push" || run.event === "workflow_dispatch") &&
+const releaseGate = (run) => run.jobs?.find((job) => job.name === "promote");
+const isSkippedReleaseVerification = (run) => {
+  if (!Array.isArray(run.jobs) || !run.jobs.length) return false;
+  const buildJob = run.jobs.find((job) => job.name === "build");
+  return buildJob?.conclusion === "skipped" && run.conclusion === "success";
+};
+const releaseGreen = (run) => {
+  if (isSkippedReleaseVerification(run)) return false;
+  const promoteJob = releaseGate(run);
+  if (promoteJob) return promoteJob.conclusion === "success";
+  return run.conclusion === "success";
+};
+const releaseTrainMain = (run) =>
+  (run.event === "schedule" || run.event === "workflow_dispatch") &&
   run.head_branch === "main" &&
   !isForkRun(run);
 const isForkRun = (run) =>
@@ -307,14 +320,20 @@ function formatThresholdPct(threshold) {
   return Number((threshold * 100).toPrecision(12)).toString();
 }
 
-export function health({ now, runs, pulls, hotspotConfig }) {
+export function health({ now, runs, releaseRuns = [], pulls, hotspotConfig }) {
   const alerts = [];
-  const pushes = runs
-    .filter((r) => mainPush(r) && ["success", "failure", "timed_out"].includes(r.conclusion))
+  const mainRuns = releaseRuns
+    .filter(
+      (r) =>
+        releaseTrainMain(r) &&
+        ["success", "failure", "timed_out"].includes(r.conclusion) &&
+        !isSkippedReleaseVerification(r),
+    )
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  const last = pushes.find(green);
-  const firstBad = pushes.indexOf(last) === -1 ? pushes.at(-1) : pushes[pushes.indexOf(last) - 1];
-  const lastGreenAt = last && (gate(last)?.completed_at ?? last.updated_at);
+  const last = mainRuns.find(releaseGreen);
+  const firstBad =
+    mainRuns.indexOf(last) === -1 ? mainRuns.at(-1) : mainRuns[mainRuns.indexOf(last) - 1];
+  const lastGreenAt = last && (releaseGate(last)?.completed_at ?? last.updated_at);
   const latestMainRunStartMs = last ? Date.parse(last.created_at) : NaN;
   const unverifiedMainMerges =
     !firstBad && Number.isFinite(latestMainRunStartMs)
@@ -330,7 +349,7 @@ export function health({ now, runs, pulls, hotspotConfig }) {
   const staleMainCi =
     Boolean(oldestUnverifiedMergeAt) &&
     age(iso(now), oldestUnverifiedMergeAt) > DEFAULT_STALE_MAIN_CI_MINUTES;
-  const redMinutes = !pushes.length
+  const redMinutes = !mainRuns.length
     ? null
     : firstBad
       ? Math.max(0, age(iso(now), lastGreenAt ?? firstBad.created_at))
@@ -565,9 +584,35 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
   const runs = await list(api, workflow, "workflow_runs", (r) => Date.parse(r.created_at) < cutoff);
   const recent = runs.filter((r) => Date.parse(r.created_at) >= cutoff);
   const byId = new Map(recent.map((r) => [r.id, r]));
-  if (!recent.some((r) => mainPush(r) && green(r))) {
-    for (const run of await list(api, `${workflow}?branch=main`, "workflow_runs", (r) => mainPush(r) && green(r)))
-      if (!byId.has(run.id)) byId.set(run.id, run);
+  const next = { jobs: {}, reports: {}, visualReports: {}, prFiles: {} };
+  const releaseRuns = [];
+  let foundGreenRelease = false;
+  for await (const page of pages(api, `${releaseTrainWorkflow}?branch=main`, "workflow_runs")) {
+    for (const r of page) {
+      if (!releaseTrainMain(r) || !["success", "failure", "timed_out"].includes(r.conclusion)) continue;
+      releaseRuns.push(r);
+      const key = `${r.id}-${r.run_attempt}`;
+      r.jobs = cache.jobs?.[key];
+      if (!r.jobs && budget > 0) {
+        budget--;
+        r.jobs = (await list(api, `actions/runs/${r.id}/jobs`, "jobs")).map(
+          ({ name, status, conclusion, created_at, started_at, completed_at }) => ({
+            name,
+            status,
+            conclusion,
+            created_at,
+            started_at,
+            completed_at,
+          }),
+        );
+      }
+      if (r.jobs && r.status === "completed") next.jobs[key] = r.jobs;
+      if (releaseGreen(r)) {
+        foundGreenRelease = true;
+        break;
+      }
+    }
+    if (foundGreenRelease) break;
   }
   for (const pr of pulls.filter((p) => oldOpen(p, now))) {
     const matches = greenForPull(pr, pulls);
@@ -598,7 +643,6 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
       if (page.some((a) => Date.parse(a.created_at) < cutoff)) break;
     }
   }
-  const next = { jobs: {}, reports: {}, visualReports: {}, prFiles: {} };
   // Fetch merged PR file lists before 24h run/artifact backfill so high CI volume
   // cannot starve hotspot detection (bounded by cfg.maxMergedPrs and cached per PR).
   const seenHotspotPrs = new Set();
@@ -702,7 +746,11 @@ export async function collect(api, now, cache, budget, hotspotConfig) {
     }
   }
   await Promise.all(Array.from({ length: 4 }, worker));
-  return { report: health({ now, runs: [...byId.values()], pulls, hotspotConfig: cfg }), next, pulls };
+  return {
+    report: health({ now, runs: [...byId.values()], releaseRuns, pulls, hotspotConfig: cfg }),
+    next,
+    pulls,
+  };
 }
 
 function mentionsFile(text, file) {
