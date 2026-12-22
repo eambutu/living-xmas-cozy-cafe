@@ -18,6 +18,9 @@ import {
   persistRoomStateKey,
 } from "../storage";
 import {
+  SERVER_SPIKE_TIMING_TOLERANCE_MS,
+  SPIKE_WINDUP_MAX_MS,
+  SPIKE_WINDUP_MS,
   canStartSpikeWindup,
   courtAction,
   courtSide,
@@ -157,7 +160,27 @@ export function createNamespaceHandler(): NamespaceHandler {
       if (msg.event === "court") {
         const player = ctx.players.get(sender.id);
         if (!player) return "handled";
-        const next = courtAction(match, player, msg.payload, Date.now());
+        const now = Date.now();
+        const isCourtSpike = Boolean(
+          msg.payload &&
+          typeof msg.payload === "object" &&
+          (msg.payload as { action?: unknown }).action === "spike",
+        );
+        if (isCourtSpike) {
+          const jumpedAt = beachJumps.get(sender.id);
+          const windupAt = beachSpikeWindups.get(sender.id);
+          if (
+            jumpedAt === undefined ||
+            windupAt === undefined ||
+            windupAt < jumpedAt - 20 ||
+            now - jumpedAt > 950 ||
+            now - windupAt < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS ||
+            now - windupAt > SPIKE_WINDUP_MAX_MS
+          ) {
+            return "handled";
+          }
+        }
+        const next = courtAction(match, player, msg.payload, now);
         // Limit successful joins without delaying leaves, hits or other players.
         if (
           next !== match &&
@@ -166,6 +189,10 @@ export function createNamespaceHandler(): NamespaceHandler {
           !ctx.takeCooldown("court-join:" + sender.id, 2000)
         ) {
           return "handled";
+        }
+        if (isCourtSpike && next !== match) {
+          beachSpikeWindups.delete(sender.id);
+          beachLastSpikeAt.set(sender.id, now);
         }
         updateCourt(ctx, next, sender.id);
         return "handled";
@@ -185,7 +212,7 @@ export function createNamespaceHandler(): NamespaceHandler {
         }
       }
       if (msg.event === "spikeWindup") {
-        if (match?.ball) return "drop";
+        if (match?.ball && (match.winner || !match.ball.rally)) return "drop";
         const at = msg.payload && typeof msg.payload === "object" ? (msg.payload as { at?: unknown }).at : undefined;
         if (typeof at !== "number" || !Number.isFinite(at)) return "drop";
         const player = ctx.players.get(sender.id);

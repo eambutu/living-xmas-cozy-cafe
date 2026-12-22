@@ -82,7 +82,7 @@ function stripQuestionMarkdown(body: string): string {
     .replace(/[*_`~]/g, "");
 }
 
-function unsafeQuestionText(text: string): boolean {
+function unsafePublicText(text: string): boolean {
   if (unsafeVisitorText(text)) return true;
   const folded = fold(text.replace(/\p{Cf}/gu, ""));
   const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
@@ -100,7 +100,7 @@ function truncateSnippet(normalized: string, limit: number): string {
 export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   if (typeof body !== "string") return "";
   const full = clean(stripQuestionMarkdown(body), 2000);
-  if (!full || unsafeQuestionText(full)) return "";
+  if (!full || unsafePublicText(full)) return "";
   return truncateSnippet(full, limit);
 }
 
@@ -121,7 +121,7 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
-    if (!full || unsafeQuestionText(full)) continue;
+    if (!full || unsafePublicText(full)) continue;
     const hasQuestion = full.includes("?");
     if (requireQuestionMark) {
       if (!hasQuestion) return undefined;
@@ -408,6 +408,10 @@ function requesterLine(body: unknown) {
   return rawRequester;
 }
 
+export function isTriage(item: Change) {
+  return item.labels.some(label => label.toLowerCase() === "status:triage");
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
@@ -415,14 +419,13 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
-  // Untriaged GitHub issues stay off the public roadmap until a maintainer or
-  // Devin reviews them and removes `status:triage`.
-  if (labels.includes("status:triage")) return [];
-  if (!area && !labels.includes("roadmap")) {
+  const triage = isTriage(item);
+  if (triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
-    if (!labels.includes("intake") || item.state !== "open") return [];
-    if (unsafeVisitorText(item.title) || (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " "))))) return [];
-    return [{ ...item, requester, area: "AI Triage", status: "intake", dependsOn: [] }];
+    if (item.state !== "open" || (!triage && !labels.includes("intake"))) return [];
+    if (triage ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
+    if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
+    return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
   if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";

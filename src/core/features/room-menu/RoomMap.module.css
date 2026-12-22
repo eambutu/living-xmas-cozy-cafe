@@ -1,0 +1,34 @@
+.sheet :global(.menu-masthead) {
+  grid-template-columns: min(16%, 58px) 1fr auto;
+  padding-block: 9px;
+}
+
+.sheet :global(.menu-paper) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-block: 9px 13px;
+}
+
+.sheet nav {
+  min-height: 140px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass) transparent;
+}
+
+.sheet nav strong {
+  text-shadow: 0 1px 3px #fff2d4, 0 -1px 3px #fff2d4;
+}
+
+@container (width < 440px) {
+  .sheet nav button { padding: 0 2px; }
+  .sheet nav button > [inert] { max-width: clamp(70px, 26cqi, 100px); }
+  .sheet nav strong { line-height: 1.1; }
+}
+
+/* Let the whole sheet scroll when there's too little space for a map viewport. */
+@media (height < 560px) {
+  .sheet :global(.menu-paper) { min-height: auto; }
+  .sheet nav { overflow: visible; }
+}

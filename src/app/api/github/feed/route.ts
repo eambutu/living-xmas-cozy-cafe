@@ -1,5 +1,5 @@
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { isTriage, needsAttentionLabel, parseHealth, parseIssue, parsePull, parseRecentCi, parseRegressionAlert, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { invalidateInstallationToken, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
@@ -61,8 +61,7 @@ async function roadmap(token: string | null) {
   const items = new Map<number, RoadmapItem>();
   const commentCounts = new Map<number, number>();
   let health: WorldFeed["health"];
-  let curated = 0;
-  let intake = 0;
+  const counts = { curated: 0, intake: 0, triage: 0 };
   let authenticated = false;
   let truncated = false;
   const pageSize = 30;
@@ -79,19 +78,15 @@ async function roadmap(token: string | null) {
     authenticated = result.authenticated;
     activeToken = result.token;
     health ??= rows.map(row => parseHealth(row)).find(Boolean);
-    // Keep chronological order with independent budgets for tasks and ideas.
+    // Keep chronological order without letting proposals displace guest ideas or tasks.
     for (const row of rows) {
       const parsed = parseIssue(row);
       if (!parsed.length) continue;
       const item = parsed[0];
       if (items.has(item.number)) continue;
-      if (item.status === "intake") {
-        if (intake >= pageSize) continue;
-        intake++;
-      } else {
-        if (curated >= pageSize) continue;
-        curated++;
-      }
+      const bucket = isTriage(item) ? "triage" : item.status === "intake" ? "intake" : "curated";
+      if (counts[bucket] >= pageSize) continue;
+      counts[bucket]++;
       items.set(item.number, item);
       if (item.state === "open" && row && typeof row === "object" && "comments" in row) {
         const count = (row as { comments?: unknown }).comments;
@@ -101,7 +96,7 @@ async function roadmap(token: string | null) {
       }
     }
     if (!authenticated || rows.length < pageSize) break;
-    if (page === maxPages || (curated >= pageSize && intake >= pageSize)) {
+    if (page === maxPages || Object.values(counts).every(count => count >= pageSize)) {
       truncated = true;
       break;
     }
@@ -118,12 +113,14 @@ async function roadmap(token: string | null) {
   if (authenticated && commentCounts.size) {
     const labeled: RoadmapItem[] = [];
     const requesterOpen: RoadmapItem[] = [];
+    const proposals: RoadmapItem[] = [];
     for (const item of items.values()) {
       if (item.state !== "open" || !commentCounts.has(item.number)) continue;
       if (item.labels.some(label => needsAttentionLabel.test(label))) labeled.push(item);
+      else if (isTriage(item)) proposals.push(item);
       else if (item.requester || item.status === "intake") requesterOpen.push(item);
     }
-    const candidates = [...labeled, ...requesterOpen].slice(0, 8);
+    const candidates = [...labeled, ...requesterOpen, ...proposals].slice(0, 8);
     await Promise.all(candidates.map(async item => {
       const count = commentCounts.get(item.number) ?? 1;
       const lastPage = Math.max(1, Math.ceil(count / 30));

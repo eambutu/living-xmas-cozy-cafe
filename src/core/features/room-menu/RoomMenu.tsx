@@ -11,8 +11,11 @@ import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
 import { useMovement } from "../movement/MovementProvider";
+import { RoomMap } from "./RoomMap";
+import styles from "./RoomMap.module.css";
 
 const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
+const sheetPosition = "absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)]";
 
 export function RoomMenu() {
   const { activeRoom, rooms } = useRoomTransport();
@@ -29,24 +32,30 @@ export function RoomMenu() {
       };
   const factory = useFactoryUpdates();
   const { unreadCount } = factory;
-  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"menu" | "list" | "map" | null>(null);
+  const open = view !== null;
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
   function close() {
-    setOpen(false);
+    setView(null);
     trigger.current?.focus();
+  }
+
+  function travel(slug: string) {
+    switchRoom(slug);
+    close();
   }
 
   useEffect(() => {
     if (!open) return;
     function dismiss(event: Event) {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+      if (!panel.current?.contains(event.target as Node)) setView(null);
     }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        if (event.target === document.body) setOpen(false);
+        if (event.target === document.body) setView(null);
         else close();
       }
     }
@@ -74,7 +83,7 @@ export function RoomMenu() {
           aria-controls="cafe-menu"
           onClick={(event) => {
             if (event.detail > 0) event.currentTarget.blur();
-            setOpen(!open);
+            setView(open ? null : "menu");
           }}
           className={`${hudPill} ${hudPillAction} w-full text-left transition-[filter] hover:brightness-110 focus-visible:brightness-110 motion-reduce:transition-none`}
         >
@@ -97,14 +106,27 @@ export function RoomMenu() {
           </span>
         </button>
       </h1>
-      {open && (
+      {view === "map" && (
         <MenuSheet
           id="cafe-menu"
+          role="region"
+          title="Room map"
+          eyebrow="Hearth & Mug"
+          onClose={close}
+          className={`${sheetPosition} ${styles.sheet} w-[min(580px,100%)]`}
+        >
+          <RoomMap rooms={rooms} activeRoom={activeRoom} onTravel={travel} onList={() => setView("list")} />
+        </MenuSheet>
+      )}
+      {/* Preserve the Factory links seen on open until the guest closes the menu. */}
+      {open && (
+        <MenuSheet
+          id={view === "map" ? undefined : "cafe-menu"}
           role="region"
           title="Cafe menu"
           eyebrow="Hearth & Mug"
           onClose={close}
-          className="absolute top-2 left-0 z-20 col-span-full row-start-2 row-end-4 max-h-[calc(100%-16px)] w-[min(360px,100%)]"
+          className={view === "map" ? "hidden!" : `${sheetPosition} w-[min(360px,100%)]`}
         >
           {(ideaIntake?.Overlay || worldFeed?.Overlay) && (
             <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
@@ -121,7 +143,7 @@ export function RoomMenu() {
               </dl>
               {onCommands ? (
                 <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
-                  setOpen(false);
+                  setView(null);
                   onCommands();
                 }}>
                   {hasDraft ? "Return to chat draft" : "Show slash commands"}
@@ -134,18 +156,26 @@ export function RoomMenu() {
           )}
           <FactoryUpdates {...factory} />
           <HudSlot slot="cafe-menu:ambience" />
-          <nav aria-label="Switch room">
-            <details className="border-t border-[var(--hairline)]">
-              <summary className={menuSummary}>Rooms</summary>
+          <nav aria-label="Switch room" className="relative border-t border-[var(--hairline)]">
+            <button
+              type="button"
+              className="menu-key absolute top-1 right-0 flex items-center gap-1.5"
+              onClick={() => setView("map")}
+            >
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+                <path d="m2 5 5-2 6 2 5-2v12l-5 2-6-2-5 2zM7 3v12m6-10v12" />
+              </svg>
+              Map
+            </button>
+            <details key={view} open={view === "list"}>
+              <summary className={`${menuSummary} mr-20 min-h-12`}>Rooms</summary>
               {rooms.map((room) => (
                 <button
                   key={room.slug}
                   type="button"
                   aria-current={room.slug === activeRoom.slug ? "location" : undefined}
-                  onClick={() => {
-                    switchRoom(room.slug);
-                    close();
-                  }}
+                  autoFocus={view === "list" && room.slug === activeRoom.slug}
+                  onClick={() => travel(room.slug)}
                   className="menu-row justify-between text-sm font-medium"
                 >
                   {room.title}

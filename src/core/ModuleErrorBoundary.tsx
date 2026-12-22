@@ -5,6 +5,7 @@ import React from "react";
 interface Props {
   moduleSlug: string;
   mode: "3d" | "ui";
+  fallback?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -31,6 +32,8 @@ export class ModuleErrorBoundary extends React.Component<Props, State> {
     if (!this.state.hasError) {
       return this.props.children;
     }
+
+    if (this.props.fallback) return this.props.fallback;
 
     if (this.props.mode === "3d") {
       // Safe fallback mesh so a broken community module never white-screens the tavern.

@@ -22,6 +22,7 @@ export function SpatialChatBar() {
   const { setSelectedGuestId } = useDirectoryStore();
   const {
     overlayOpen,
+    setTalkSlot,
     chatInput,
     setChatInput,
     chatFieldRef,
@@ -130,6 +131,7 @@ export function SpatialChatBar() {
             Chat
           </span>
         )}
+        {!chatInput && !overlayOpen && <span ref={setTalkSlot} className="contents" />}
         {chatInput && (
           <button
             type="submit"
