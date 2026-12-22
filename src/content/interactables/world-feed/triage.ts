@@ -4,13 +4,14 @@ import { factory, type Feed } from "./factory";
 function holdReason(issue: RoadmapItem) {
   if (issue.state !== "open") return;
   const labels = issue.labels.map(label => label.toLowerCase());
+  if (labels.includes("status:blocked")) return "Marked blocked";
+  if (labels.some(label => ["hold", "status:hold", "status:on-hold"].includes(label))) return "On hold";
   if (issue.attentionQuestion || labels.some(label => ["question", "status:needs-input", "status:needs-info"].includes(label))) {
     return "Needs input";
   }
-  if (labels.includes("status:blocked")) return "Marked blocked";
-  if (labels.some(label => ["hold", "status:hold", "status:on-hold"].includes(label))) return "On hold";
   // A note can explain a triage hold, but can never clear one or approve work.
-  if (issue.status === "intake" && /\b(?:on hold|holding|held|waiting (?:on|for)|awaiting|pending (?:a |an )?(?:decision|approval|owner))\b/i.test(issue.triageNote?.snippet ?? "")) {
+  const hold = /^(?:on hold|holding|held|waiting (?:on|for)|awaiting|pending (?:a |an )?(?:decision|approval|owner))\b/i;
+  if (issue.status === "intake" && hold.test(issue.triageNote?.snippet ?? "")) {
     return "Triage on hold";
   }
 }

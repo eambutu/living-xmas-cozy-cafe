@@ -637,6 +637,10 @@ test("Factory triage counts visitor decisions and orders declines by closure, no
   expect(groups.Accepted.map(item => item.number)).toEqual([6, 7, 10]);
   expect(groups.Held.map(item => item.number)).toEqual([9]);
   expect(groups.Declined.map(item => item.number)).toEqual([4, 3, 2, 1]);
+  const released = { ...groups.Pending[0], triageNote: { author: "Factory", snippet: "No longer on hold.", url: repoUrl } };
+  const resumed = { ...feed, issues: [released] };
+  expect(triageSummary(resumed).Held).toEqual([]);
+  expect(attentionItems(resumed)[0].reasons).toEqual(["Awaiting triage"]);
   expect(triageSummary({ ...feed, issues: [] }).Declined).toEqual([]);
   expect(triageSummary({ ...feed, sampleIssues: true })).toEqual({ Held: [], Pending: [], Accepted: [], Declined: [] });
 });
