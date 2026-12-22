@@ -1,4 +1,4 @@
-export function MicIcon({ muted = false }) {
+export function MicIcon({ muted = false }: { muted?: boolean }) {
   return (
     <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
       <rect x="9" y="2" width="6" height="11" rx="3" />

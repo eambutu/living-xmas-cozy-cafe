@@ -24,6 +24,7 @@ import { createCharacter, disposeCharacter } from "../src/core/avatars/cast";
 import { avatars } from "../src/core/avatars/catalog";
 import { EmoteMotion } from "../src/core/avatars/emotes";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { sampleFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld } from "./world";
 
 test("workspaces conserve portions, respect occupied coasters and reject competing set-downs", () => {
@@ -775,6 +776,90 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     });
   });
 }
+
+test("Factory presence and chat share the guest's prop and nametag, not drafts", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  try {
+    const peer = await context.newPage();
+    const frames: string[] = [];
+    page.on("websocket", socket => {
+      if (socket.url().includes("/parties/cozy-room-server/")) {
+        socket.on("framesent", ({ payload }) => frames.push(String(payload)));
+      }
+    });
+    await context.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+    await page.setViewportSize({ width: 800, height: 500 });
+    await peer.setViewportSize({ width: 480, height: 270 });
+    await connectToParty(page, worker.port);
+    await connectToParty(peer, worker.port);
+    await visit(peer, true);
+    await visit(page, false);
+    await expect(page.getByTestId("guest-count")).toHaveText("2 guests", { timeout: 30_000 });
+
+    const selfTag = page.locator('[data-avatar-id="snow-fox"]');
+    const peerTag = peer.locator("[data-guest-nametag]").filter({ hasText: "Jun" });
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await chat.fill("/idea paper cranes");
+    await expect(selfTag).toContainText("Typing an idea");
+    await expect(peerTag).toContainText("Typing an idea", { timeout: 15_000 });
+    await chat.fill("/idea paper cranes by the window");
+    await waitForProp(peer, "phone");
+    await waitForProp(page, "phone");
+    await page.screenshot({ path: "smoke-screenshots/typing-idea.png" });
+    expect(frames.map(raw => JSON.parse(raw)).filter(msg => msg.type === "nametag_status"))
+      .toEqual([{ type: "nametag_status", status: "typing_idea" }]);
+    await chat.press("Enter");
+    const idea = page.getByLabel("Your idea");
+    await expect(idea).toBeFocused();
+    await idea.clear();
+    await expect(peerTag).not.toContainText("Typing an idea");
+    await idea.fill("More paper cranes");
+    await expect(peerTag).toContainText("Typing an idea");
+    await waitForProp(page, "phone");
+    await idea.blur();
+    await expect(peerTag).not.toContainText("Typing an idea");
+    await chat.fill("/factory");
+    await chat.press("Enter");
+    await expect(selfTag).toContainText("Viewing the Factory");
+    await expect(peerTag).toContainText("Viewing the Factory");
+    await waitForProp(peer, "book");
+    await waitForProp(page, "book");
+    await page.screenshot({ path: "smoke-screenshots/viewing-factory.png" });
+    await page.keyboard.press("Escape");
+    await expect(peerTag).toHaveText("Jun");
+    await peer.waitForFunction(() => !window.cafeScene.getObjectByName("activity:book"));
+    expect(frames.join("")).not.toContain("paper cranes");
+
+    await test.step("Chat typing clears on idle, blur, deletion and send", async () => {
+      const typing = "Typing in chat…";
+      await chat.fill("unsent message");
+      await expect(peerTag).toContainText(typing);
+      await expect(selfTag).toContainText(typing);
+      await page.screenshot({ path: "smoke-screenshots/typing-chat.png" });
+      await expect(peerTag).toHaveText("Jun", { timeout: 12_000 });
+      await chat.fill("unsent message!");
+      await expect(peerTag).toContainText(typing);
+      await chat.blur();
+      await expect(peerTag).toHaveText("Jun");
+      await chat.fill("unsent message!!");
+      await expect(peerTag).toContainText(typing);
+      await chat.clear();
+      await expect(peerTag).toHaveText("Jun");
+      expect(frames.join("")).not.toContain("unsent message");
+      await chat.fill("Hello there");
+      await expect(peerTag).toContainText(typing);
+      await chat.press("Enter");
+      await expect(peerTag).toHaveText("Jun");
+      await expect(selfTag).not.toContainText(typing);
+    });
+  } finally {
+    await worker.stop();
+  }
+});
 
 test("seated laptop stays open for self and peer after a socket reconnect", async ({ page, context }) => {
   test.setTimeout(180_000);

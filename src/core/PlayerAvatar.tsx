@@ -18,9 +18,9 @@ import { useMovement } from "./features/movement/MovementProvider";
 import { EmoteMotion } from "./avatars/emotes";
 import { GUEST_SOUND_RADIUS } from "./soundEffects";
 import { useWorldContext } from "./WorldProvider";
-import { MicIcon } from "./voice/MicIcon";
 import { resolveAvatar } from "./avatars/catalog";
 import { ChatText } from "./Mentions";
+import { MicIcon } from "./voice/MicIcon";
 import { TapButton } from "./TapButton";
 import { SceneLabels } from "./SceneLabels";
 import { canStand, doorwayApproach, MAX_FRAME, MOVE_SPEED } from "./floor";
@@ -34,17 +34,25 @@ const NAMEPLATE_HEIGHT = 2.68;
 export const SEAT_OFFSET = 0.26;
 export const SEATED_NAMEPLATE_HEIGHT = NAMEPLATE_HEIGHT - SEAT_OFFSET;
 
+const nametagCues = {
+  typing_idea: { label: "Typing an idea", prop: "phone" },
+  viewing_factory: { label: "Viewing the Factory", prop: "book" },
+  typing_chat: { label: "Typing in chat…", prop: undefined },
+} as const;
+
 function VoiceBadge({ muted, speaking }: { muted: boolean; speaking?: boolean }) {
   const label = muted ? "Voice muted" : speaking ? "Speaking" : "On voice";
   const colors = muted ? "bg-[#e5d8c4] text-[#683921]"
     : speaking ? "bg-[#79ffe5] text-[#193e34]" : "bg-[#36624d] text-[#fff4d9]";
   return (
-    <span role="img" aria-label={label} title={label} className={`flex items-center gap-0.5 rounded-full py-0.5 pr-2 pl-1 text-[11px] ${colors}`}>
-      {speaking && !muted ? (
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M2 7v2m3-5v8m3-10v12m3-9v6m3-4v2" />
+    <span role="img" aria-label={label} title={label} className={`flex shrink-0 items-center gap-0.5 rounded-full py-0.5 pr-2 pl-1 text-[11px] ${colors}`}>
+      {speaking || muted ? <MicIcon muted={muted} /> : (
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M3 16v-4a9 9 0 0 1 18 0v4" />
+          <rect x="3" y="13" width="5" height="8" rx="2" />
+          <rect x="16" y="13" width="5" height="8" rx="2" />
         </svg>
-      ) : <MicIcon muted={muted} />}
+      )}
       {muted ? "Muted" : "Voice"}
     </span>
   );
@@ -96,11 +104,20 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   useEffect(() => () => {
     if (hovered.current && document.body.style.cursor === "pointer") document.body.style.cursor = "";
   }, []);
+  const cue = !player.away && player.nametagStatus ? nametagCues[player.nametagStatus] : undefined;
+  const status = player.away ? "Away from tab" : cue?.label;
+  const statusBadge = status && (
+    <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">{status}</span>
+  );
+  // Keep the current seat, serving and selected activity intact under this temporary pose.
+  const prop = cue?.prop;
   const activity = player.heldItem || lighterSpark !== undefined ? null : player.activity;
   const slide = seat ? slides[seat.id] : undefined;
   const spot = seat && activeRoom.servingSpots?.[seat.id];
-  const activityPose = useMemo(() => activity && seat
-    ? new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide) : undefined, [activity, seat, spot, slide]);
+  const activityPose = useMemo(() => {
+    if (prop) return new ActivityPose(prop);
+    if (activity && seat) return new ActivityPose(activity, seat, seat.height - SEAT_OFFSET, spot, slide);
+  }, [prop, activity, seat, spot, slide]);
   useEffect(() => subscribeNamespaceEvent(EMOTE_NAMESPACE, EMOTE_EVENT, (payload, { senderId, position }) => {
     if (senderId !== player.id || !isEmote(payload)) return;
     motion.emoteOrigin = position;
@@ -185,7 +202,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const follow = changedStation || (isSelf && !transitioning) ? 1 : 1 - Math.exp(-delta * 11);
     const distance = gap * follow;
     actor.position.lerp(target, follow);
-    const dancing = song && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
+    const dancing = song && !prop && !transitioning && !moved && motion.walk < 0.15 && onDanceFloor(actor.position);
     motion.emote.update(performance.now(), interrupted, dancing ? discoBeat(song, serverNow()) : undefined);
     if (burst && !motion.emote.active) setBurst(null);
     const angle = poseSource.rotationY - actor.rotation.y;
@@ -200,7 +217,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
       const onCourt = onBeachCourt(poseSource);
       const time = serverNow();
       if (onCourt) figure.current.position.y += beachHopHeight(time - jumpedAt.current);
-      const playing = onCourt && !transitioning && !poseSource.heldItem && lighterSpark === undefined;
+      const playing = onCourt && !transitioning && !prop && !poseSource.heldItem && lighterSpark === undefined;
       court.update(time, playing);
       // Keep the same stride radius between hits without shortening unrelated emotes.
       motion.court = playing && (court.weight || !motion.emote.pose.weight) ? court : undefined;
@@ -218,8 +235,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const step = Math.floor(motion.phase / Math.PI);
     motion.sit = pose;
     const gazeDelta = Math.min(delta, 0.12);
-    motion.headYaw = THREE.MathUtils.damp(motion.headYaw, THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
-    motion.headPitch = THREE.MathUtils.damp(motion.headPitch, THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
+    motion.headYaw = THREE.MathUtils.damp(motion.headYaw, prop ? 0 : THREE.MathUtils.degToRad(player.headYaw ?? 0), 8, gazeDelta);
+    motion.headPitch = THREE.MathUtils.damp(motion.headPitch, prop ? 0 : THREE.MathUtils.degToRad(player.headPitch ?? 0), 8, gazeDelta);
     const skating = isSkating(poseSource.gait, actor.position, floor);
     const glide = skating ? THREE.MathUtils.smoothstep(speed, 0.05, 1.6) : 0;
     motion.phase += travel * Math.PI / (skating ? 2.2 : 0.96);
@@ -300,12 +317,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}
-            lighter={Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
+            lighter={!prop && Lighter && lighterSpark !== undefined ? <Lighter spark={lighterSpark} /> : undefined}
             avatarId={player.avatarId}
             color={player.color}
             hatColor={player.hatColor}
             outfit={player.outfit}
-            heldItem={player.heldItem}
+            heldItem={prop ? null : player.heldItem}
             portionsLeft={player.portionsLeft}
             item={item}
           />
@@ -322,9 +339,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                 )}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
                 {voice.enabled && voice.speaking && (
-                  <span aria-label="Speaking" className="inline-block size-2 rounded-full bg-[#79ffe5] shadow-[0_0_6px_#79ffe5]" />
+                  <span role="img" aria-label="Speaking" className="shrink-0 text-[#79ffe5]">
+                    <MicIcon />
+                  </span>
                 )}
-                {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+                {statusBadge}
                 {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
                 {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
               </div>
@@ -352,7 +371,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
                     <VoiceBadge muted={voice.isPeerMuted(player.id)} speaking={player.voiceSpeaking} />
                   )}
                   {guest?.followingYou && <span className="rounded-full bg-[#36624d] px-2 py-0.5 text-[11px] font-semibold text-[#fff4d9]">Following you</span>}
-                  {player.away && <span className="rounded-full bg-[#f5dfad] px-2 py-0.5 text-[11px] text-[#683921]">Away from tab</span>}
+                  {statusBadge}
                   {player.role === "bartender" && <span className="text-amber-200"> · Barista</span>}
                   {player.heldItem && <span className="max-w-[34vw] truncate"> · {player.heldItem}</span>}
                 </button>

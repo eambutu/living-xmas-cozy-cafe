@@ -58,7 +58,7 @@ export {
   type FactoryNotification,
   type FactoryNotificationKind,
 } from "./factoryNotifications";
-export { RoomPropTarget, type RoomPropTargetProps } from "@/core/WorldTargets";
+export { RoomPropTarget, type RoomPropAction, type RoomPropTargetProps } from "@/core/WorldTargets";
 export { useRoomLighting } from "./RoomLighting";
 export { WallLightSwitch } from "./WallLightSwitch";
 export { useRoomLiveState } from "./useRoomLiveState";
