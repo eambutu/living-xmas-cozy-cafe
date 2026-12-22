@@ -161,4 +161,24 @@ test.describe("touch /help command", () => {
     await expect(helpCard).toBeHidden();
     expect(broadcasts).toEqual([]);
   });
+
+  test("help close button stays within short landscape viewports", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 270 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const chat = page.getByRole("textbox", { name: "Spatial chat" });
+    await expect(chat).toBeVisible();
+
+    await chat.fill("/help");
+    await chat.press("Enter");
+
+    const helpCard = page.getByRole("region", { name: "Cafe help" });
+    await expect(helpCard).toBeVisible();
+    const close = helpCard.getByRole("button", { name: "Close help" });
+    const box = await close.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(270);
+    await close.tap();
+    await expect(helpCard).toBeHidden();
+  });
 });
