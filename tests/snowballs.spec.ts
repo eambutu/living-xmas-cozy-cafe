@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
-import { observeWorld } from "./world";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -77,6 +78,26 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and keep the 
   await expect(play).not.toBeChecked();
   await expect(toss).toHaveCount(0);
   await expect(pile).toHaveCount(0);
+});
+
+test("tapping a distant pile stands up from the square bench and walks into pickup range", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.addInitScript((key) => {
+    sessionStorage.setItem(key, JSON.stringify({
+      roomSlug: "town-square", seatId: "square-south-bench-1", position: [4.2, 0, 4.41],
+      rotationY: Math.PI, name: "Maple", color: "#387779", hatColor: "#97435a", savedAt: Date.now(),
+    }));
+  }, RELOAD_SNAPSHOT_KEY);
+  await snowyRoom(page, "town-square");
+  const stand = page.getByRole("button", { name: "Stand up" });
+  await expect(stand).toBeVisible();
+  const { x, y } = await project(page, [5.7, 0.51, -0.65]);
+  await page.touchscreen.tap(x, y);
+  await expect(stand).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Pick up snowball" })).toHaveAttribute(
+    "data-target", "snowball-pile-1", { timeout: 40_000 },
+  );
 });
 
 test("E picks up, aims and throws at the rink, with an option to drop instead", async ({ page }) => {
