@@ -159,7 +159,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     chip: "Voice chat",
     sampleQuestion: "How do I turn on voice chat?",
     answer:
-      "Use the Voice button in the top-right corner to join proximity voice chat so nearby guests can hear you. You can switch between open mic and push-to-talk (Hold to talk on touch devices), or mute individual guests from the Voice panel or Guests list.",
+      "Use the Voice button in the top-right corner to join proximity voice chat so nearby guests can hear you. You can switch between open mic and push-to-talk (Hold to talk on touch devices), mute everyone in the Voice panel, or mute individual guests from the Guests list.",
     phrases: [
       "voice chat",
       "push to talk",
@@ -209,7 +209,6 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "suggestion",
       "propose",
       "proposal",
-      "pitch",
       "request",
       "feature",
       "factory",
@@ -227,7 +226,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     chip: "Controls & camera",
     sampleQuestion: "How do I switch to first-person view?",
     answer:
-      "Walk with WASD or arrow keys (hold Shift to sprint), double-click open floor, or drag the on-screen joystick on touch devices. Drag to look around, scroll/pinch or press +/− to zoom, and press F (or Menu → First-person view) to toggle first-person camera.",
+      "Walk with WASD (or arrow keys in third-person; hold Shift to sprint), double-click open floor, or drag the on-screen joystick on touch devices. Drag to look around (or use arrow keys in first-person), scroll/pinch or press +/− to zoom, and press F (or Menu → First-person view) to toggle first-person camera.",
     phrases: [
       "first person",
       "first-person",
