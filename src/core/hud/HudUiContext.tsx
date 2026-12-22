@@ -91,9 +91,9 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
 
   const command = useMemo(() => chatCommand(chatInput), [chatInput]);
   const typingIdea = ideaIntake?.Overlay && (
-    (activeInteractable === ideaIntake && editingIdea) || (editingChat && !!command?.draft)
+    (activeInteractable === ideaIntake && editingIdea) || (editingChat && command?.target === "ideaIntake")
   );
-  const typingChat = editingChat && !!chatInput.trim() && !command && chatInput.trim() !== "/";
+  const typingChat = editingChat && !command;
   const viewingFactory = worldFeed?.Overlay && activeInteractable === worldFeed;
   const status = typingIdea ? "typing_idea" : typingChat ? "typing_chat" : viewingFactory ? "viewing_factory" : null;
 
