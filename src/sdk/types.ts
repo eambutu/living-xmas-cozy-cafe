@@ -129,6 +129,8 @@ export interface InteractableOverlayProps {
   openFactoryIssue?: (issueNumber: number) => void;
   /** Enter this interactable's workstation, or return to the last safe approach. */
   setWorking?: (working: boolean) => void;
+  /** Idea Drop only: signal an active edit without sharing draft content. */
+  setEditingIdea?: (editing: boolean) => void;
   onClose: () => void;
 }
 

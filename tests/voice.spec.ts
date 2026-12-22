@@ -118,7 +118,11 @@ test("voice is off by default, never prompts mic before opt-in, and persists per
 
   // Intercept WebSocket to inject a second guest and verify no voice frames are sent before opt-in.
   const sentFrames: Record<string, unknown>[] = [];
+  let setSpeaking: (speaking: boolean) => void;
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    setSpeaking = speaking => socket.send(JSON.stringify({
+      type: "voice_state", id: "peer-jun", enabled: true, speaking,
+    }));
     socket.onMessage((raw) => {
       try {
         const msg = JSON.parse(String(raw)) as Record<string, unknown>;
@@ -156,6 +160,18 @@ test("voice is off by default, never prompts mic before opt-in, and persists per
   const beforeStats = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(beforeStats.micCalls).toBe(0);
   expect(sentFrames.some((f) => f.type === "voice_state" || f.type === "voice_signal")).toBe(false);
+
+  await test.step("Jun's nametag shows a microphone only while speaking", async () => {
+    const nametag = page.locator("[data-guest-nametag]").filter({ hasText: "Jun" });
+    await expect(nametag).toHaveCount(1, { timeout: 30_000 });
+    const mic = nametag.getByRole("img", { name: "Speaking" });
+    await expect(mic).toHaveCount(0);
+    setSpeaking(true);
+    await expect(mic.locator("svg")).toHaveCount(1);
+    await page.screenshot({ path: "smoke-screenshots/speaking.png" });
+    setSpeaking(false);
+    await expect(mic).toHaveCount(0);
+  });
 
   // 2. Opting in requests mic permission and enables controls; leaving stops mic tracks.
   await trigger.click();

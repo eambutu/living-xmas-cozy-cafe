@@ -16,7 +16,7 @@ export function InteractableSheet() {
     setActivePortalPrompt,
   } = useInteractions();
   const { setWorking } = usePresence();
-  const { activeInteractable, overlayGeneration } = useHudUi();
+  const { activeInteractable, overlayGeneration, setEditingIdea } = useHudUi();
   const ActiveOverlay = activeInteractable?.Overlay;
   if (!ActiveOverlay || !activeInteractable) return null;
 
@@ -32,6 +32,7 @@ export function InteractableSheet() {
           slug={activeInteractable.slug}
           section={overlaySection}
           stationId={overlayStationId}
+          setEditingIdea={activeInteractable === ideaIntake ? setEditingIdea : undefined}
           openFactoryIssue={activeInteractable === ideaIntake && worldFeed?.Overlay ? (issueNumber) => {
             setActivePortalPrompt(null);
             setActiveInteractableSlug(worldFeed.slug, `#${issueNumber}`);

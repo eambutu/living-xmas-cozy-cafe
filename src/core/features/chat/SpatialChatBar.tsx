@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import styles from "../../HudOverlay.module.css";
@@ -27,6 +27,7 @@ export function SpatialChatBar() {
     chatInput,
     setChatInput,
     chatFieldRef,
+    setEditingChat,
     setParticipantsOpen,
     bumpOverlayGeneration,
   } = useHudUi();
@@ -39,6 +40,23 @@ export function SpatialChatBar() {
     if (log) log.scrollTop = log.scrollHeight;
   }
   useLayoutEffect(showLatest, [lastMessage, expanded]);
+
+  const idleTimer = useRef<number | undefined>(undefined);
+  const stopTyping = useCallback(() => {
+    window.clearTimeout(idleTimer.current);
+    setEditingChat(false);
+  }, [setEditingChat]);
+  useEffect(() => stopTyping, [stopTyping]);
+
+  function editChat(text: string) {
+    setChatInput(text);
+    setEditingChat(true);
+    // Reset on input even when the length limit kept the draft unchanged.
+    window.clearTimeout(idleTimer.current);
+    if (text.trim() && !chatCommand(text)) {
+      idleTimer.current = window.setTimeout(stopTyping, 5000);
+    }
+  }
 
   const submitChat = (text: string) => {
     const command = chatCommand(text);
@@ -134,8 +152,9 @@ export function SpatialChatBar() {
         <div key={activeRoom.slug} className="flex shrink-0 items-center">
           <HudSlot slot="chat-composer" />
         </div>
-        <ChatField field={chatFieldRef} value={chatInput} onChange={setChatInput}
-          onFocus={showLatest} onRunCommand={submitChat} />
+        <ChatField field={chatFieldRef} value={chatInput} onChange={editChat}
+          onFocus={() => { setEditingChat(!!chatCommand(chatInput)?.draft); showLatest(); }}
+          onBlur={stopTyping} onRunCommand={submitChat} />
         {!chatInput && (
           <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
             Chat
