@@ -89,12 +89,20 @@ function Rack({ game, borrowed }: { game: Tennis | null; borrowed?: CourtSide })
   </group>;
 }
 
-// Choose the color at pickup, not when other guests change the roster.
+// A full team uses both its pegs. Count an existing loan against a spare
+// on the other side without changing the racket in the guest's hand.
+function sparePeg(game: Tennis | null, preferred: CourtSide = "west"): CourtSide | undefined {
+  if (!game || game.teams[preferred].length < 2) return preferred;
+  const other = preferred === "west" ? "east" : "west";
+  return game.teams[other].length < 2 ? other : undefined;
+}
+
 function Loaner({ game }: { game: Tennis | null }) {
   const { selfPlayer } = useWorld();
   const { playSoftChime, playWoodTap } = useCozySfx();
   const [borrowed, setBorrowed] = useState<CourtSide>();
-  if (!borrowed && game && game.teams.west.length + game.teams.east.length === slots.length) {
+  const peg = sparePeg(game, borrowed);
+  if (!borrowed && !peg) {
     return <group position={rack}><Rack game={game} /></group>;
   }
   return <>
@@ -107,10 +115,10 @@ function Loaner({ game }: { game: Tennis | null }) {
           setBorrowed(undefined);
         } else {
           playSoftChime();
-          setBorrowed(game && game.teams.west.length === 2 ? "east" : "west");
+          setBorrowed(peg);
         }
       }}>
-      <Rack game={game} borrowed={borrowed} />
+      <Rack game={game} borrowed={borrowed && peg} />
     </RoomPropTarget>
     {borrowed && <group name="tennis-loaner" position={selfPlayer.position}>
       <group position={[0.36, 0.89, 0.29]} rotation-z={-0.9}><Racket side={borrowed} /></group>

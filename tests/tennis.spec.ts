@@ -195,21 +195,33 @@ test("wall rack lends and takes back a set, then hands off to the match", async 
     await expectRack(page, 4);
     await grab.tap();
     await expectRack(page, 3, true);
-    const players = [west, east].map(() => new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tennis`));
-    try {
-      await Promise.all(players.map(socket => once(socket, "open")));
-      for (const [i, socket] of players.entries()) {
-        socket.send(JSON.stringify({ type: "join", name: i ? "Jun" : "Sam", position: i ? east.position : west.position }));
-        socket.send(JSON.stringify({ type: "ns_event", namespace: "tennis", event: "play", payload: singles }));
-        await expectRack(page, 2 - i, true);
+    for (const size of [1, 2]) {
+      const players = Array.from({ length: size * 2 }, () =>
+        new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tennis`));
+      try {
+        await Promise.all(players.map(socket => once(socket, "open")));
+        for (const [i, socket] of players.entries()) {
+          const position = i < size ? west.position : east.position;
+          socket.send(JSON.stringify({ type: "join", name: "Player" + i, position }));
+          socket.send(JSON.stringify({ type: "ns_event", namespace: "tennis", event: "play", payload: { action: "join", size } }));
+          await expectRack(page, Math.max(0, 2 - i), true);
+        }
+        await expect(page.getByLabel("Court radar")).toBeVisible();
+        await page.getByRole("button", { name: "Return racket and ball" }).tap();
+        if (size === 1) {
+          await expectSinglesGear(page);
+          await grab.tap();
+          await expectRack(page, 1, true);
+        } else {
+          await expectRack(page, 0);
+          await expect(grab).toHaveCount(0);
+        }
+      } finally {
+        for (const socket of players) socket.close();
       }
-      await page.getByRole("button", { name: "Return racket and ball" }).tap();
-      await expectSinglesGear(page);
-      await grab.tap();
-      await expectRack(page, 1, true);
-    } finally {
-      for (const socket of players) socket.close();
+      await expectRack(page, size === 1 ? 3 : 4, size === 1);
     }
+    await grab.tap();
     await expectRack(page, 3, true);
     await page.getByRole("button", { name: "Free play" }).tap();
     await expectSinglesGear(page);
