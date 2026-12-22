@@ -212,6 +212,14 @@ function windowStats(hours, now, runs, pulls, alerts) {
   const within = (date) => Date.parse(date) >= now - hours * hour && Date.parse(date) <= now;
   const recent = runs.filter((run) => within(run.created_at));
   const merged = pulls.filter((pr) => within(pr.merged_at));
+  // Keep the chart on the same snapshot as merges/hour, oldest interval first.
+  const mergeBuckets = [0, 0, 0, 0, 0, 0];
+  if (hours === 2) {
+    for (const pr of merged) {
+      const intervalsAgo = Math.floor((now - Date.parse(pr.merged_at)) / (20 * 60000));
+      mergeBuckets[Math.max(0, 5 - intervalsAgo)]++;
+    }
+  }
   const completed = recent.filter((run) => run.status === "completed");
   const waits = [],
     smoke = [],
@@ -272,6 +280,7 @@ function windowStats(hours, now, runs, pulls, alerts) {
   return {
     runs: recent.length,
     merges: merged.length,
+    ...(hours === 2 ? { mergeBuckets } : {}),
     queueMinutes,
     smokeMinutes: distribution(smoke),
     mergeMinutes,

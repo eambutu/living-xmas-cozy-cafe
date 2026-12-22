@@ -1,8 +1,10 @@
-import { MenuRule } from "@sdk";
+import { useState } from "react";
+import { MenuRule, MenuTabs } from "@sdk";
+import { TriagePanel } from "./TriagePanel";
 import type { Feed } from "./factory";
 import { factoryHealth, type Health } from "./health";
 
-function Throughput({ buckets, peak, hasMergeTimes }: Health) {
+function Throughput({ buckets, peak, hasMergeTimes, reportBuckets }: Health) {
   return (
     <svg viewBox="0 0 360 146" className="factory-chart" role="img"
       aria-label={(hasMergeTimes ? "Merged PRs" : "Merged PR updates") + " per 20 minutes, oldest first: " + buckets.join(", ")}>
@@ -18,22 +20,37 @@ function Throughput({ buckets, peak, hasMergeTimes }: Health) {
       })}
       <text y="137">2h ago</text>
       <text x="180" y="137" textAnchor="middle">1h ago</text>
-      <text x="360" y="137" textAnchor="end">Now</text>
+      <text x="360" y="137" textAnchor="end">{reportBuckets ? "Report" : "Now"}</text>
     </svg>
   );
 }
 
 export function HealthPanel({ feed }: { feed: Feed }) {
+  const [view, setView] = useState("Metrics");
+  return (
+    <section className="factory-health" aria-label="Factory health">
+      <MenuTabs label="Health view">
+        {["Metrics", "Triage", "Attention"].map(name => (
+          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>
+        ))}
+      </MenuTabs>
+      {view === "Metrics" ? <Metrics feed={feed} /> : <TriagePanel feed={feed} attention={view === "Attention"} />}
+    </section>
+  );
+}
+
+function Metrics({ feed }: { feed: Feed }) {
   const h = factoryHealth(feed);
   const metrics = [
     ["Merges / hr", h.rate, h.rateDetail],
     ["CI pass rate", h.ci, h.ciDetail],
     ["Median queue", h.queue, h.queueDetail],
+    ["Median PR to merge", h.merge, h.mergeDetail],
     ["Main red", h.red, h.redDetail],
     ["Factory share", h.share, h.missingLinks ? "Some linked issues unavailable" : h.total ? h.optimizations.length + " of " + h.total + " live items" : "No live items"],
   ];
   return (
-    <section className="factory-health" aria-label="Factory health">
+    <>
       <div className="factory-condition" data-condition={h.status}>
         <strong>{h.status}</strong>
         <span>{h.reason}</span>
@@ -55,7 +72,7 @@ export function HealthPanel({ feed }: { feed: Feed }) {
             <>
               <Throughput {...h} />
               <p className="menu-note">
-                {h.hasMergeTimes
+                {feed.health?.mergeBuckets ? "Merged PRs · " + h.rateDetail + " · Factory report" : h.hasMergeTimes
                   ? "Merged PRs in this feed over the last 2 hours."
                   : "Estimated from the last update of each merged PR in this feed."}
               </p>
@@ -81,6 +98,6 @@ export function HealthPanel({ feed }: { feed: Feed }) {
           <span className="ml-auto" aria-hidden="true">↗</span>
         </a>
       )) : <p className="menu-aside">{h.emptyWork}.</p>}
-    </section>
+    </>
   );
 }

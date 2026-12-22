@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -104,8 +104,8 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
-  if (!Array.isArray(comments)) return undefined;
+function* trustedComments(comments: unknown) {
+  if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
@@ -115,17 +115,29 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     candidates.push({ row: entry, time });
   }
   candidates.sort((a, b) => b.time - a.time);
-  let fallback: AttentionQuestion | undefined;
   for (const { row, time } of candidates) {
     if (typeof row.body !== "string" || automatedBoilerplate.test(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
     if (!full || unsafePublicText(full)) continue;
+    yield { row, time, author, full };
+  }
+}
+
+export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
+  // The notification feed prefers questions; the dashboard needs the latest reply.
+  for (const { author, full } of trustedComments(comments)) {
+    if (item.state === "closed" && full.endsWith("?")) continue;
+    return { author, snippet: truncateSnippet(full, 240), url: item.url, hasQuestion: full.includes("?") };
+  }
+}
+
+export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
+  let fallback: AttentionQuestion | undefined;
+  for (const { row, time, author, full } of trustedComments(comments)) {
     const hasQuestion = full.includes("?");
-    if (requireQuestionMark) {
-      if (!hasQuestion) return undefined;
-    }
+    if (requireQuestionMark && !hasQuestion) return undefined;
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
     const url = rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
     const question: AttentionQuestion = {
@@ -269,29 +281,37 @@ export function parseRegressionAlert(comments: unknown, headSha: string): Regres
   };
 }
 
-function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
-  const { number, state, user, updated_at } = row;
-  const title = clean(row.title, 256);
-  const author = (record(user) && clean(user.login, 64)) || "ghost";
-  if (unsafe(title) || unsafe(author)) return null;
-  if (!title || typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
+function metadata(row: Record<string, unknown>): Pick<Change, "number" | "state" | "labels" | "updatedAt"> | null {
+  const { number, state, updated_at } = row;
+  if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0 ||
       (state !== "open" && state !== "closed") || typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at))) {
     return null;
   }
-  const merged = kind === "pull" && state === "closed" && !!row.merged_at;
+  return {
+    number, state, updatedAt: new Date(updated_at).toISOString(),
+    labels: Array.isArray(row.labels)
+      ? row.labels.map(label => clean(record(label) ? label.name : label, 50)).filter(Boolean)
+      : [],
+  };
+}
+
+function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | null {
+  const item = metadata(row);
+  const title = clean(row.title, 256);
+  const author = (record(row.user) && clean(row.user.login, 64)) || "ghost";
+  if (!item || !title || unsafe(title) || unsafe(author)) return null;
+  const merged = kind === "pull" && item.state === "closed" && !!row.merged_at;
   const mergedAt =
     merged && typeof row.merged_at === "string" && Number.isFinite(Date.parse(row.merged_at))
       ? new Date(row.merged_at).toISOString()
       : undefined;
   return {
-    number, title, state, merged,
+    ...item, title, merged,
     ...(mergedAt ? { mergedAt } : {}),
+    ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
+      ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
     author,
-    updatedAt: new Date(updated_at).toISOString(),
-    url: repoUrl + "/" + kind + "/" + number,
-    labels: Array.isArray(row.labels)
-      ? row.labels.map(label => clean(record(label) ? label.name : label, 50)).filter(Boolean)
-      : [],
+    url: repoUrl + "/" + kind + "/" + item.number,
   };
 }
 
@@ -408,7 +428,44 @@ function requesterLine(body: unknown) {
   return rawRequester;
 }
 
-export function isTriage(item: Change) {
+function unshippedReason(reason: unknown, labels: string[]) {
+  if (reason === "duplicate" || labels.includes("duplicate")) return "duplicate";
+  if (reason === "not_planned" || labels.includes("wontfix")) return "declined";
+}
+
+// Declined ideas never enter the roadmap. Count outcomes without publishing
+// their titles, contact handles, receipt codes or raw visitor text.
+export function parsePrompters(rows: unknown[]): Prompter[] {
+  const people = new Map<string, Prompter>();
+  const seen = new Set<number>();
+  for (const row of rows) {
+    if (!record(row) || "pull_request" in row) continue;
+    const item = metadata(row);
+    if (!item || seen.has(item.number)) continue;
+    const labels = item.labels.map(label => label.toLowerCase());
+    if (!labels.includes("intake") || labels.includes("invalid")) continue;
+    const name = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
+    if (!name || !/\p{L}/u.test(name) || name.toLowerCase() === "guest") continue;
+    seen.add(item.number);
+    const key = name.toLowerCase();
+    const person = people.get(key) ?? { name, ideas: 0, declined: 0, shipped: [] };
+    people.set(key, person);
+    person.ideas++;
+    if (item.state !== "closed") continue;
+    const reason = unshippedReason(row.state_reason, labels);
+    if (reason === "duplicate") continue;
+    if (reason === "declined") {
+      person.declined++;
+    } else if (row.state_reason === "completed" && !isTriage(item) &&
+        (labels.includes("roadmap") || labels.some(label => groups.has(label)))) {
+      const title = clean(row.title, 256).replace(/^Visitor idea \([a-z-]+\) — /, "");
+      person.shipped.push({ number: item.number, title: title && !unsafePublicText(title) ? title : "Shipped idea" });
+    }
+  }
+  return [...people.values()];
+}
+
+export function isTriage(item: Pick<Change, "labels">) {
   return item.labels.some(label => label.toLowerCase() === "status:triage");
 }
 
@@ -427,7 +484,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
     return [{ ...item, requester, area: area ?? "AI Triage", status: "intake", dependsOn: [] }];
   }
-  if (item.state === "closed" && (row.state_reason === "not_planned" || row.state_reason === "duplicate")) return [];
+  if (item.state === "closed" && unshippedReason(row.state_reason, labels.includes("intake") ? labels : [])) return [];
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();
   if (typeof row.body === "string") {
@@ -480,9 +537,16 @@ export function parseHealth(row: unknown, now = Date.now()): WorldFeed["health"]
     const short = data.windows["2h"];
     const queueMinutes = short.queueMinutes.p50;
     const mergesPerHour = short.mergesPerHour;
+    const buckets: unknown = short.mergeBuckets;
     const redMinutes = data.main.redMinutes;
     if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
-      return { queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString() };
+      return {
+        queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString(),
+        ...(valid(short.mergeMinutes) ? { mergeMinutes: short.mergeMinutes } : {}),
+        ...(Array.isArray(buckets) && buckets.length === 6 &&
+          buckets.every(n => valid(n) && Number.isInteger(n)) &&
+          buckets.reduce((sum, n) => sum + n, 0) === mergesPerHour * 2 ? { mergeBuckets: buckets } : {}),
+      };
     }
   } catch {
     return;

@@ -7,9 +7,11 @@ import {
   BOARDWALK_STEP,
   defineRoom,
   NET_X,
+  Precipitation,
   Scenery,
   usePainting,
   useRoomLighting,
+  useRoomWeather,
   useWorldClock,
   WallLightSwitch,
   type Model,
@@ -80,6 +82,8 @@ const paintNight = () => createSkyTexture("holiday");
 const paintDay = () => createSkyTexture("morning");
 
 function CoastalSkyAndSea() {
+  const weather = useRoomWeather();
+  const skyTint = weather === "cloudy" || weather === "rain" ? "#a2b3c0" : "#ffffff";
   const world = useWorldClock();
   const night = usePainting(paintNight);
   const day = usePainting(paintDay);
@@ -95,13 +99,13 @@ function CoastalSkyAndSea() {
     <group>
       <mesh position={[0, 4, 0]}>
         <sphereGeometry args={[58, 28, 18]} />
-        <meshBasicMaterial map={night} side={THREE.BackSide} depthWrite={false} />
+        <meshBasicMaterial map={night} color={skyTint} side={THREE.BackSide} depthWrite={false} />
       </mesh>
       <mesh position={[0, 4, 0]} renderOrder={-1}>
         <sphereGeometry args={[57, 28, 18]} />
-        <meshBasicMaterial ref={daylightSky} map={day} transparent side={THREE.BackSide} depthWrite={false} />
+        <meshBasicMaterial ref={daylightSky} map={day} color={skyTint} transparent side={THREE.BackSide} depthWrite={false} />
       </mesh>
-      <mesh ref={orb} position={[28, 11, -24]}>
+      <mesh ref={orb} position={[28, 11, -24]} visible={weather !== "cloudy" && weather !== "rain"}>
         <sphereGeometry args={[1, 16, 12]} />
         <meshBasicMaterial color="#fff7d6" />
       </mesh>
@@ -557,6 +561,7 @@ function BeachVolleyballRoom() {
       </mesh>
 
       <CoastalSkyAndSea />
+      <Precipitation position={[0, 4, 0]} size={[24, 8, 20]} count={1000} />
       <SeasideBoardwalk boardwalkTexture={boardwalkTexture} haloTexture={haloTexture} />
       <WallLightSwitch position={[-9.9, 1.84, -0.15]} rotationY={Math.PI / 2} />
 

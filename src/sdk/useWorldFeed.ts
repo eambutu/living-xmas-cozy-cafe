@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from "react";
-import { sampleFeed, type WorldFeed } from "./worldFeed";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { sampleFeed, type Prompter, type WorldFeed } from "./worldFeed";
 
 let feed = sampleFeed;
 let timer: number | undefined;
@@ -60,4 +60,33 @@ const archive = () => sampleFeed;
 
 export function useWorldFeed(enabled = true) {
   return useSyncExternalStore(enabled ? subscribe : skipSubscription, enabled ? () => feed : archive, archive);
+}
+
+export function usePrompters() {
+  const [people, setPeople] = useState<Prompter[] | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setPeople(null);
+    }, 8000);
+    async function load() {
+      try {
+        const response = await fetch("/api/github/feed?prompters=1", { signal: controller.signal });
+        if (!response.ok) throw new Error("Leaderboard unavailable");
+        const data = await response.json();
+        if (!controller.signal.aborted) setPeople(Array.isArray(data) ? data : null);
+      } catch {
+        if (!controller.signal.aborted) setPeople(null);
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void load();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, []);
+  return people;
 }

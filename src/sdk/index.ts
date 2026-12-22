@@ -16,6 +16,7 @@ export { BEACH_COURT, BEACH_HIT_COOLDOWN_MS, BOARDWALK_STEP, beachMoveStart } fr
 export * from "./guestbook";
 export { worldHour, worldPhase, useWorldClock } from "./worldClock";
 export { WinterSky } from "./WinterSky";
+export { Precipitation, useRoomWeather } from "./RoomWeather";
 export { HearthContext, OverheadPower, directionalShadows, useCafeStyle, type CafeStyle } from "./style";
 export { paint, usePainting } from "./painting";
 export { Scenery, Model, falloff } from "./model";
@@ -33,7 +34,7 @@ export { atCooler, waterCooler } from "../../party/water-cooler";
 export { MAX_CLICKS as DISCO_MAX_CLICKS, discoPopTime, discoRadius, readDiscoBall } from "../../party/disco-ball";
 export { snowman } from "../../party/snowman";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
-export { useWorldFeed, confirmIntake } from "./useWorldFeed";
+export { useWorldFeed, usePrompters, confirmIntake } from "./useWorldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
@@ -52,8 +53,9 @@ export {
   type SavedIdeaDraft,
 } from "./githubAuth";
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
-export { areas, repoUrl, type AttentionQuestion, type Change, type RegressionAlert, type RoadmapItem } from "./worldFeed";
+export { areas, repoUrl, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
+  cleanIdeaTitle,
   useFactoryNotifications,
   type FactoryNotification,
   type FactoryNotificationKind,

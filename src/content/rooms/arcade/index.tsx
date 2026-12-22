@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, useRoomLighting, useWorldClock, WallLightSwitch, WinterSky, type Seat } from "@sdk";
+import { defineRoom, Precipitation, useRoomLighting, useWorldClock, WallLightSwitch, WinterSky, type Seat } from "@sdk";
 import {
   createArcadeFloorTexture,
   createArcadeRugTexture,
@@ -423,37 +423,6 @@ function BeachDoorNoren() {
   );
 }
 
-function WindowSnowfall() {
-  const snowRef = useRef<THREE.Points>(null);
-  const positions = useMemo(
-    () =>
-      Float32Array.from({ length: 240 }, (_, i) => {
-        if (i % 3 === 0) return 0;
-        if (i % 3 === 1) return Math.cos(i * 2.13) * 1.15;
-        return Math.sin(i * 31.4) * 1.55;
-      }),
-    [],
-  );
-
-  useFrame((_, delta) => {
-    if (!snowRef.current) return;
-    for (let i = 1; i < positions.length; i += 3) {
-      positions[i] -= delta * (0.2 + (i % 5) * 0.045);
-      if (positions[i] < -1.15) positions[i] = 1.15;
-    }
-    snowRef.current.geometry.attributes.position.needsUpdate = true;
-  });
-
-  return (
-    <points ref={snowRef} position={[7.82, 2.75, 2.0]}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial size={0.045} transparent opacity={0.85} depthWrite={false} />
-    </points>
-  );
-}
-
 function WallPaneling({
   position,
   rotationY = 0,
@@ -586,6 +555,7 @@ function BackroomArcadeRoom() {
       {/* Frosted winter alley window on right wall (shifted south to clear Beach door) */}
       <group position={[7.86, 2.75, 2.0]} rotation={[0, -Math.PI / 2, 0]}>
         <WinterSky width={3.4} height={2.4} />
+        <Precipitation snowy position={[0, 0, 0.04]} size={[3.3, 2.3, 0]} count={100} />
         <mesh position-z={0.006}>
           <planeGeometry args={[3.4, 2.4]} />
           <meshBasicMaterial ref={alley} map={windowTexture} transparent />
@@ -608,7 +578,6 @@ function BackroomArcadeRoom() {
           <meshStandardMaterial color={CHESTNUT} roughness={0.8} />
         </mesh>
       </group>
-      <WindowSnowfall />
 
       {/* Split noren curtains & slatted mats framing both doorways */}
       <TavernDoorNoren />
