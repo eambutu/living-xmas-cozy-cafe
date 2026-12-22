@@ -211,6 +211,28 @@ run("classifyIssueIntake classifies GitHub issues into block, review, and allow 
     }),
     ["roadmap", "status:triage", "area:cozy-gameplay"],
   );
+
+  // Promotional links in issue body are blocked as spam, while repo/app links stay allowed.
+  const promoSpam = classifyIssueIntake({
+    title: "[Idea]: Winter mugs",
+    body: "Check out https://spam-deals.example for cheap winter mugs",
+  });
+  assert.equal(promoSpam.verdict, "block");
+  assert.ok(promoSpam.signals.includes("spam"));
+  assert.deepEqual(
+    inferIssueLabels({
+      title: "[Idea]: Winter mugs",
+      body: "Check out https://spam-deals.example for cheap winter mugs",
+    }),
+    ["intake"],
+  );
+  assert.equal(
+    classifyIssueIntake({
+      title: "[Idea]: Follow up on lantern glow",
+      body: "Check out https://github.com/eambutu/living-xmas-cozy-cafe/issues/515 for context.",
+    }).verdict,
+    "allow",
+  );
 });
 
 run("inferIssueLabels adds and respects review:needed and never auto-promotes to status:ready", () => {
