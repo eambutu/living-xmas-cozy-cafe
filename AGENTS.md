@@ -141,10 +141,11 @@ pnpm screenshot:content --changed
 pnpm screenshot:content --room=<your-slug> --interactable=<your-slug>
 ```
 
-### Branch & CI Etiquette (No Churn)
+### Branch & CI Etiquette (Single-Push Discipline)
 
+* **Verify locally before marking Ready:** Run `pnpm verify`, `pnpm build`, the targeted Playwright spec(s) for your area, and a quick `REVIEW.md` self-check *before* opening a Ready PR. If you want an early remote branch/preview while iterating, open as a **Draft PR** (which skips `build` and `smoke-test`) and mark Ready once local checks are green.
+* **One push per review round:** Batch all `Devin Review` fixes into a single commit/push instead of pushing per finding.
 * Do not merge/rebase `main` into your branch unless GitHub reports `CONFLICTING` or a failing check is fixed on `main`.
-* Batch review fixes into one push.
 * Don't push while CI is running unless the push fixes a failure.
 
 ## 6. Test Reliability & Maintenance
