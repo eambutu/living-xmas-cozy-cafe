@@ -45,7 +45,7 @@ export function SpatialChatBar() {
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
   const reading = useRef<{ row: Element; offset: number }[]>([]);
-  const settlingScroll = useRef(false);
+  const settlingScroll = useRef<number | null>(null);
   const messageIds = messages.map(message => message.id).join(",");
 
   function rememberPosition(log: HTMLDivElement, drift = 0) {
@@ -65,7 +65,7 @@ export function SpatialChatBar() {
   }
   useLayoutEffect(() => {
     reading.current = [];
-    settlingScroll.current = false;
+    settlingScroll.current = null;
     showLatest();
   }, [view]);
   useLayoutEffect(() => {
@@ -78,7 +78,7 @@ export function SpatialChatBar() {
       const rounded = Math.round(target);
       const before = log.scrollTop;
       log.scrollTop = rounded;
-      if (log.scrollTop !== before) settlingScroll.current = true;
+      settlingScroll.current = log.scrollTop !== before ? log.scrollTop : null;
       // Only carry subpixel rounding error when scrollTop was not clamped by scroll bounds.
       const rawDrift = anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
       const drift = log.scrollTop === rounded && Math.abs(rawDrift) < 1 ? rawDrift : 0;
@@ -243,10 +243,9 @@ export function SpatialChatBar() {
             ref={chatLog}
             role="log"
             onScroll={(event) => {
-              if (settlingScroll.current) {
-                settlingScroll.current = false;
-                return;
-              }
+              const expected = settlingScroll.current;
+              settlingScroll.current = null;
+              if (expected !== null && event.currentTarget.scrollTop === expected) return;
               if (expanded) rememberPosition(event.currentTarget);
             }}
             tabIndex={0}
