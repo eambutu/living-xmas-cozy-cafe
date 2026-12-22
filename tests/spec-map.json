@@ -2,7 +2,8 @@
   "$schema": "1:1 feature-to-spec ownership map for selective PR CI (#131, #132)",
   "always": [
     "smoke.spec.ts",
-    "floor.spec.ts"
+    "floor.spec.ts",
+    "feature-scoping.spec.ts"
   ],
   "fallback": [
     "src/core/transport/**",
