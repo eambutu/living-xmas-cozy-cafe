@@ -32,6 +32,7 @@ import {
   type VolleyResult,
 } from "../volleyball";
 import { atCooler } from "../water-cooler";
+import { growDiscoBall } from "../disco-ball";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
 
 const MAX_EVENT_BYTES = 4096;
@@ -408,6 +409,17 @@ export function createNamespaceHandler(): NamespaceHandler {
         },
         serverTime,
       };
+    },
+  });
+
+  registerNamespaceStateHook({
+    namespace: "basement",
+    beforePersist(ctx, _sender, msg) {
+      if (msg.key !== "discoBall") return { allow: true };
+      if (ctx.roomName !== "basement" || msg.value !== "grow") return { allow: false };
+      const serverTime = Date.now();
+      const value = growDiscoBall(ctx.roomState.get("basement")?.discoBall, serverTime);
+      return { allow: true, value, serverTime };
     },
   });
 

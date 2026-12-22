@@ -3,20 +3,25 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { unstable_dev, type Unstable_DevWorker } from "wrangler";
 import type { ClientMessage, ServerMessage } from "../party/protocol";
+import { discoPopTime, discoRadius, growDiscoBall, readDiscoBall } from "../party/disco-ball";
 
 let worker: Unstable_DevWorker;
 
-test.beforeAll(async () => {
-  worker = await unstable_dev("party/room.ts", {
+function startWorker() {
+  return unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });
+}
+
+test.beforeAll(async () => {
+  worker = await startWorker();
 });
 
 test.afterAll(() => worker?.stop());
 
-async function open(room: string) {
-  const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/${room}`);
+async function open(room: string, port = worker.port) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/parties/cozy-room-server/${room}`);
   const messages: ServerMessage[] = [];
   const welcome = new Promise<{ message: ServerMessage; bytes: number }>((resolve) => {
     socket.addEventListener("message", (event) => {
@@ -37,6 +42,57 @@ test("the worker only routes registered rooms", async () => {
     expect(await response.text()).toBe("Unknown room");
   }
   expect(await (await worker.fetch("/parties/cozy-room-server/tavern")).text()).not.toBe("Unknown room");
+});
+
+test("basement disco ball compounds every tap, pops at the cap and expires from the last tap", () => {
+  let now = 100_000;
+  let ball = readDiscoBall(null);
+  for (let i = 1; i <= 16; i++) {
+    now += 250;
+    ball = growDiscoBall(ball, now);
+    expect(discoRadius(ball, now)).toBeCloseTo(0.43 * 1.05 ** i, 6);
+  }
+  expect(discoPopTime(ball, now)).toBe(now);
+  expect(discoRadius(ball, now + 200)).toBe(0.43);
+  ball = growDiscoBall(ball, now + 300);
+  expect(ball.clicks).toBe(1);
+  now += 30_000;
+  ball = growDiscoBall(ball, now);
+  expect(ball.clicks).toBe(2);
+  expect(discoRadius(ball, now + 29_999)).toBeCloseTo(0.43 * 1.05 ** 2);
+  expect(discoPopTime(ball, now + 30_000)).toBe(now + 30_000);
+  expect(discoRadius(ball, now + 30_000)).toBe(0.43);
+  expect(growDiscoBall(ball, now + 30_001).clicks).toBe(1);
+});
+
+test("basement disco ball serializes simultaneous taps and shares the snapshot with late arrivals", async () => {
+  // The light-switch quota test needs an empty basement namespace.
+  const isolated = await startWorker();
+  const a = await open("basement", isolated.port);
+  const b = await open("basement", isolated.port);
+  const tap = { type: "ns_state_set", namespace: "basement", key: "discoBall", value: "grow" } as const;
+  const updates = (messages: ServerMessage[]) => messages.flatMap(m =>
+    m.type === "ns_state_updated" && m.key === tap.key ? [m.value] : []);
+  try {
+    for (const [guest, name] of [[a, "Pip"], [b, "Jun"]] as const) {
+      guest.send({ type: "join", name, color: "#387779", hatColor: "#97435a" });
+    }
+    await expect.poll(() => a.messages.filter(m => m.type === "player_joined").length).toBe(2);
+    a.send({ ...tap, value: { clicks: 15, clickedAt: Date.now(), poppedAt: 0 } });
+    a.send(tap);
+    b.send(tap);
+    for (const guest of [a, b]) {
+      await expect.poll(() => updates(guest.messages)).toMatchObject([{ clicks: 1 }, { clicks: 2 }]);
+    }
+    expect(updates(a.messages)).toEqual(updates(b.messages));
+    const late = await open("basement", isolated.port);
+    late.socket.close();
+    expect(late.welcome.message).toMatchObject({ roomState: { basement: { discoBall: updates(a.messages)[1] } } });
+  } finally {
+    a.socket.close();
+    b.socket.close();
+    await isolated.stop();
+  }
 });
 
 test("cooler pours use the latest step even before the player relay", async () => {

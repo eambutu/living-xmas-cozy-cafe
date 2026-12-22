@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { defineRoom, paint, Scenery, usePainting, useRoomLighting, type Model } from "@sdk";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
+import { DiscoBall } from "./DiscoBall";
 import { desks, pods } from "./Pods";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
@@ -120,6 +121,7 @@ function Basement() {
       <LabLights />
       <VaultGlow />
       <Deck />
+      <DiscoBall />
       <PipelinePlaque />
       <Scenery build={shell} shadows={false} />
       <Servers />

@@ -12,7 +12,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
-import { connectToParty, observeWorld, project } from "./world";
+import { connectToParty, observeWorld, project, watchRender } from "./world";
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
@@ -574,6 +574,29 @@ async function visit(page: Page, roomSlug = "basement", position?: number[]) {
   await page.goto("/?room=" + roomSlug, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !!window.cafeCamera);
 }
+
+test.describe("basement disco ball on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping the globe grows it above the aisle, then bursts into sparkles", async ({ page }) => {
+    await visit(page);
+    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("basement-disco-ball"));
+    const center = await page.evaluate(() => {
+      const ball = window.cafeScene.getObjectByName("basement-disco-ball")!;
+      return ball.getWorldPosition(ball.position.clone()).toArray();
+    });
+    expect(center[1] - 0.43 * 1.05 ** 16).toBeGreaterThan(2.68);
+    const point = await project(page, center);
+    const radius = () => page.evaluate(() => window.cafeScene.getObjectByName("basement-disco-ball")!.scale.x);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect.poll(radius).toBeCloseTo(0.43 * 1.05, 5);
+    await page.screenshot({ path: "smoke-screenshots/basement-disco-phone.png" });
+    const popped = await watchRender(page, "burst", scene => !!scene.getObjectByName("disco-sparkles")?.visible);
+    for (let i = 1; i < 16; i++) await page.touchscreen.tap(point.x, point.y);
+    await popped();
+    await expect.poll(radius).toBe(0.43);
+  });
+});
 
 test("E takes the basement hatch to the upstairs mat and back", async ({ page }) => {
   test.setTimeout(120_000);
