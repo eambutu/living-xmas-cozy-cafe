@@ -541,10 +541,11 @@ jobs:
         if: failure()
         env:
           CONSTRUCT_OUTCOME: ${{ steps.construct.outcome }}
+          CONFLICT_MESSAGE: ${{ steps.construct.outputs.conflict_message }}
           VERIFY_OUTCOME: ${{ steps.verify-step.outcome }}
           BUILD_OUTCOME: ${{ steps.build-step.outcome }}
         run: |
-          if [ "$CONSTRUCT_OUTCOME" = "failure" ]; then
+          if [ "$CONSTRUCT_OUTCOME" = "failure" ] && [ -n "$CONFLICT_MESSAGE" ]; then
             echo "failure_stage=construct" >> "$GITHUB_OUTPUT"
           elif [ "$VERIFY_OUTCOME" = "failure" ]; then
             echo "failure_stage=verify" >> "$GITHUB_OUTPUT"
@@ -926,8 +927,9 @@ jobs:
                 );
                 shouldRequeue = true;
               } else if (isBuildInfraFailure) {
+                shouldRequeue = false;
                 core.warning(
-                  `PR #${offender.number} failed in build-batch infrastructure stage (${buildStage || "infra"}) — not permanently ejecting commit ${offender.headRefOid.slice(0, 7)}.`,
+                  `PR #${offender.number} failed in build-batch infrastructure stage (${buildStage || "infra"}) — not permanently ejecting commit ${offender.headRefOid.slice(0, 7)} and pausing auto-requeue to avoid retry loops.`,
                 );
               } else {
                 const reports = [];
@@ -945,12 +947,13 @@ jobs:
                   }
                 }
 
-                if (process.env.BUILD_RESULT === "success" && reports.length === 0) {
+                const failures = extractPlaywrightFailures(reports);
+                if (process.env.BUILD_RESULT === "success" && failures.length === 0) {
+                  shouldRequeue = false;
                   core.warning(
-                    `PR #${offender.number} verify-batch failed without any Playwright JSON reports (likely runner/install infrastructure failure) — not permanently ejecting commit ${offender.headRefOid.slice(0, 7)}.`,
+                    `PR #${offender.number} verify-batch failed with zero failing Playwright tests recorded (likely shard setup/infrastructure outage) — not permanently ejecting commit ${offender.headRefOid.slice(0, 7)} and pausing auto-requeue.`,
                   );
                 } else {
-                  const failures = extractPlaywrightFailures(reports);
                   const marker = failureMarkerForSha(offender.headRefOid);
                   const comments = await github.paginate(
                     github.rest.issues.listComments,
