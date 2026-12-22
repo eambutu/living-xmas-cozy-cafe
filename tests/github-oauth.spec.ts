@@ -951,6 +951,33 @@ test("OAuth degrades gracefully when the configured GitHub App is private (404 o
     const publicLogin = await loginGet(new Request("https://cozytavern.club/api/auth/github/login"));
     expect(publicLogin.status).toBe(302);
     expect(publicLogin.headers.get("location")).toContain("https://github.com/login/oauth/authorize");
+
+    // Still detects a private app even when GITHUB_APP_INSTALLATION_ID is omitted.
+    clearOAuthAvailabilityCache();
+    delete process.env.GITHUB_APP_INSTALLATION_ID;
+    appPublic = false;
+    const withoutInstallId = await sessionGet(new Request("https://cozytavern.club/api/auth/github/session"));
+    expect(await withoutInstallId.json()).toEqual({
+      configured: false,
+      signedIn: false,
+      botIntakeConfigured: false,
+    });
+
+    // If GET /app omits client_id, do not disable OAuth without confirming the client matches.
+    clearOAuthAvailabilityCache();
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://api.github.com/app") {
+        return Response.json({ slug: "cozy-tavern-bot" });
+      }
+      throw new Error(`Unexpected fetch when client_id missing: ${url}`);
+    }) as typeof fetch;
+    const missingClientId = await sessionGet(new Request("https://cozytavern.club/api/auth/github/session"));
+    expect(await missingClientId.json()).toEqual({
+      configured: true,
+      signedIn: false,
+      botIntakeConfigured: false,
+    });
   } finally {
     globalThis.fetch = originalFetch;
     clearInstallationTokenCache();

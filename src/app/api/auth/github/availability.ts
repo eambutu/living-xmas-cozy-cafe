@@ -1,4 +1,5 @@
-import { createAppJwt, readGitHubAppConfig } from "@/app/api/github/intake/auth";
+import { createHash, createPrivateKey, type KeyObject } from "node:crypto";
+import { createAppJwt } from "@/app/api/github/intake/auth";
 import { GITHUB_API_VERSION } from "./session";
 
 const PUBLIC_TTL_MS = 10 * 60_000;
@@ -19,6 +20,20 @@ export function clearOAuthAvailabilityCache() {
   inflight = null;
 }
 
+function readAppSigningConfig(): { appId: string; privateKey: KeyObject; cacheKey: string } | null {
+  const appId = process.env.GITHUB_APP_ID?.trim() ?? "";
+  const rawKey = process.env.GITHUB_APP_PRIVATE_KEY?.trim() ?? "";
+  if (!appId || !/^\d+$/.test(appId) || !rawKey) return null;
+  const pem = rawKey.includes("\\n") ? rawKey.replace(/\\n/g, "\n") : rawKey;
+  try {
+    const privateKey = createPrivateKey(pem);
+    const keyHash = createHash("sha256").update(pem).digest("hex").slice(0, 16);
+    return { appId, privateKey, cacheKey: `${appId}:${keyHash}` };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A private GitHub App ("Only on this account") causes GitHub's /login/oauth/authorize
  * endpoint to return 404 for every GitHub user except the app owner. When the OAuth
@@ -27,8 +42,8 @@ export function clearOAuthAvailabilityCache() {
  * private apps and 200 for public apps). Fails open on transient errors.
  */
 export async function isGitHubOAuthPubliclyAvailable(clientId: string): Promise<boolean> {
-  const appConfig = readGitHubAppConfig();
-  if (appConfig.status !== "configured") return true;
+  const appConfig = readAppSigningConfig();
+  if (!appConfig) return true;
 
   const cacheKey = `${appConfig.cacheKey}:${clientId}`;
   const now = Date.now();
@@ -55,7 +70,7 @@ export async function isGitHubOAuthPubliclyAvailable(clientId: string): Promise<
       if (!appRes.ok) return true;
       const app = (await appRes.json()) as { slug?: unknown; client_id?: unknown };
       if (typeof app?.slug !== "string" || !app.slug) return true;
-      if (typeof app.client_id === "string" && app.client_id && app.client_id !== clientId) {
+      if (typeof app.client_id !== "string" || app.client_id !== clientId) {
         return true;
       }
 
