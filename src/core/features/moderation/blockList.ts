@@ -35,7 +35,7 @@ function cleanName(value: unknown): string {
 export function resolveBlockKey(target: BlockTarget): string | null {
   if (!target) return null;
   if (typeof target === "string") return cleanId(target);
-  return cleanId(target.visitorId) ?? cleanId(target.id) ?? cleanId(target.playerId);
+  return cleanId(target.visitorId) ?? cleanId(target.playerId) ?? cleanId(target.id);
 }
 
 export function sanitizeBlockedGuests(raw: unknown): BlockedGuestEntry[] {

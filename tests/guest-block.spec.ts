@@ -61,8 +61,8 @@ const participantsPanel = (page: Page) => page.getByRole("region", { name: "Part
 test.describe("blockList unit helpers", () => {
   test("resolveBlockKey prefers durable visitorId and falls back to socket/player id", () => {
     expect(resolveBlockKey({ visitorId: "vis-123", id: "sock-1", playerId: "sock-1" })).toBe("vis-123");
-    expect(resolveBlockKey({ id: "sock-2", playerId: "player-2" })).toBe("sock-2");
-    expect(resolveBlockKey({ playerId: "player-3" })).toBe("player-3");
+    expect(resolveBlockKey({ id: "world-2", playerId: "player-2" })).toBe("player-2");
+    expect(resolveBlockKey({ id: "sock-3" })).toBe("sock-3");
     expect(resolveBlockKey("  vis-abc  ")).toBe("vis-abc");
     expect(resolveBlockKey("")).toBeNull();
     expect(resolveBlockKey(null)).toBeNull();
