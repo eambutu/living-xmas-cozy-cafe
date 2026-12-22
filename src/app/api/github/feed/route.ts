@@ -152,13 +152,10 @@ async function pullWindow(token: string | null) {
     await Promise.all(active.map(async ({ item, row }, index) => {
       const detail = index < 12 ? await read("pulls/" + item.number) : null;
       Object.assign(item, pullChecks(row, await runsPromise, detail, rows));
-      if (index < 12 && detail && typeof detail === "object" && "comments" in detail && row && typeof row === "object") {
-        const count = (detail as { comments?: unknown }).comments;
-        const head = (row as { head?: unknown }).head;
-        const headSha = head && typeof head === "object" && "sha" in head && typeof (head as { sha?: unknown }).sha === "string"
-          ? (head as { sha: string }).sha
-          : "";
-        if (typeof count === "number" && Number.isSafeInteger(count) && count > 0 && headSha) {
+      if (detail && typeof detail === "object" && "comments" in detail) {
+        const { comments: count, base, head } = detail as { comments: unknown; base?: { ref?: unknown }; head?: { sha?: unknown } };
+        const headSha = head?.sha;
+        if (base?.ref === "main" && typeof count === "number" && Number.isSafeInteger(count) && count > 0 && typeof headSha === "string" && headSha) {
           commentTargets.push({
             item,
             headSha,

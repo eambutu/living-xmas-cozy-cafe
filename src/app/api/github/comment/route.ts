@@ -124,7 +124,7 @@ export async function POST(request: Request) {
         resolved.refreshedCookie,
       );
     }
-    const target = (await targetResponse.json()) as { state?: unknown; head?: { sha?: string }; draft?: boolean; comments?: number };
+    const target = (await targetResponse.json()) as { state?: unknown; base?: { ref?: string }; head?: { sha?: string }; draft?: boolean; comments?: number };
     if (target?.state !== "open") {
       return withCookie(
         error(409, "Only open issues and pull requests can receive comments."),
@@ -137,7 +137,7 @@ export async function POST(request: Request) {
         error(409, "This PR or merge check changed. Review the latest changes before responding."),
         resolved.refreshedCookie,
       );
-      if (target.draft || target.head?.sha !== payload.headSha || !target.comments) return stale();
+      if (target.draft || target.base?.ref !== "main" || target.head?.sha !== payload.headSha || !target.comments) return stale();
       // Match the live feed's trusted alert, including edits that kept the same head.
       const signal = AbortSignal.timeout(COMMENT_TIMEOUT_MS);
       const comments = await prReviewComments(payload.number, target.comments, async path => {

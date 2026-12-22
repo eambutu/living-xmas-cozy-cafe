@@ -480,13 +480,14 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
     }
 
     let issueState = "closed";
+    let baseRef = "main";
     let postedBody = "";
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "");
       expect(auth).toBe("Bearer ghu_comment_token");
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/pulls/386") {
-        return Response.json({ number: 386, state: "open", comments: 201, head: { sha: "abcdef1234567890" } });
+        return Response.json({ number: 386, state: "open", comments: 201, base: { ref: baseRef }, head: { sha: "abcdef1234567890" } });
       }
       if (url === "https://api.github.com/repos/eambutu/living-xmas-cozy-cafe/issues/386/comments?per_page=100&page=2") {
         return Response.json(Array(100).fill({ body: "Unrelated comment", user: { login: "visitor" } }));
@@ -536,6 +537,9 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 
     const reply = { number: 386, headSha: "abcdef1234567890", alertUpdatedAt: "2026-12-21T11:00:00.000Z", body: "Safe to merge. This change is intentional." };
     expect((await sendComment({ ...reply, headSha: "1111111222222222" })).status).toBe(409);
+    baseRef = "preview";
+    expect((await sendComment(reply, { "x-real-ip": "198.51.100.53" })).status).toBe(409);
+    baseRef = "main";
     expect((await sendComment({ ...reply, alertUpdatedAt: "2026-12-21T10:00:00.000Z" })).status).toBe(409);
     expect(postedBody).toBe("Love this cozy detail!");
     expect((await sendComment(reply)).status).toBe(201);
