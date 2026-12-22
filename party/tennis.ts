@@ -143,7 +143,7 @@ export function tennisAction(game: Tennis | null, player: Guest, payload: unknow
       first: side, phase: "waiting", shot: null, point: null, deadline: now + WAIT_MS,
     };
     const teams = { ...next.teams, [side]: [...next.teams[side], player.id] };
-    const joined = { ...next, teams, deadline: now + WAIT_MS };
+    const joined = { ...next, teams };
     return teams.west.length + teams.east.length === 2 * next.size ? ready(joined, now) : joined;
   }
   if (!game || !("deadline" in payload) || payload.deadline !== game.deadline) return game;

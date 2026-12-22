@@ -90,6 +90,15 @@ test("doubles fills both sides, rotates partners and releases the court when a g
   expect(tennisTick(four, four.deadline)).toBeNull();
 });
 
+test("doubles rejoining cannot extend the original waiting window", () => {
+  const join = { action: "join", size: 2 };
+  const first = tennisAction(null, west, join, 0)!;
+  const pair = tennisAction(first, east, join, 20_000)!;
+  const rejoined = tennisAction(leaveTennis(pair, west.id), west, join, first.deadline - 1)!;
+  expect(rejoined.teams.west).toEqual([west.id]);
+  expect(tennisTick(rejoined, first.deadline)).toBeNull();
+});
+
 test("Maple returns reachable serves and takes the next service turn", () => {
   const solo = tennisAction(waiting, west, { action: "practice", deadline: waiting.deadline }, 10)!;
   const shot = drive(solo, west, 100);
