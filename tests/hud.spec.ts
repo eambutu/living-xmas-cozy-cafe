@@ -195,6 +195,12 @@ test("Enter opens chat even from Participants, while Space toggles Participants"
   await page.keyboard.press("Enter");
   await expect(chat).toBeFocused();
   await expect(panel).toBeHidden();
+
+  await page.getByRole("button", { name: /change character/ }).press("Space");
+  const displayName = page.getByLabel("Display name");
+  await displayName.fill("Maple");
+  await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Rename Maple or change character" })).toBeVisible();
 });
 
 test("menu, profile and chime preferences survive a fresh visit", async ({ page }) => {

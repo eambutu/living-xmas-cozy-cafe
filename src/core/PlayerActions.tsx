@@ -324,6 +324,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
       const key = e.key.toLowerCase();
       if (key === "enter") {
         if (e.defaultPrevented || e.isComposing || e.shiftKey) return;
+        if (e.target instanceof HTMLElement && e.target.closest('form button[type="submit"], form input[type="submit"]')) return;
         e.preventDefault();
         focusChat(false);
         return;
