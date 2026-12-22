@@ -177,21 +177,15 @@ export function createPresenceHandler(deps: {
           const { status } = msg;
           if (!player || (status !== null && !isNametagStatus(status))) return;
           const key = "nametag:" + sender.id;
-          if (player.nametagStatus === status) {
-            cancel(key);
-            return;
-          }
+          if (!pending.has(key) && player.nametagStatus === status) return;
           const apply = () => {
-            if (ctx.players.get(sender.id) !== player) return;
+            if (ctx.players.get(sender.id) !== player || player.nametagStatus === status) return;
             player.nametagStatus = status;
             ctx.relayPlayer(sender.id, false);
           };
-          if (status === null) {
-            cancel(key);
-            apply();
-          } else {
-            coalesce(key, NAMETAG_INTERVAL_MS, apply);
-          }
+          // Clear immediately, but keep an existing window open across reversals.
+          if (status === null) apply();
+          if (status !== null || pending.has(key)) coalesce(key, NAMETAG_INTERVAL_MS, apply);
           return;
         }
 

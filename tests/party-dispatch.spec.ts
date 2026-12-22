@@ -520,7 +520,7 @@ test("Factory presence accepts only known cues and leaves seated activities inta
   }
   expect(broadcasts).toHaveLength(0);
   expect(player.nametagStatus).toBe("viewing_factory");
-  for (const status of ["typing_chat", "typing_idea", "typing_chat", "typing_idea"]) {
+  for (const status of ["typing_chat", "viewing_factory", "typing_chat", "typing_idea"]) {
     await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status, draft: "private draft" });
   }
   expect(player.nametagStatus).toBe("viewing_factory");
