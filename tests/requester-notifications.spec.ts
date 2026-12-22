@@ -278,7 +278,8 @@ test("status transition detection and deduplication fire once per transition and
 });
 
 test("decline updates are private to bookmarks, distinct from Shipped, and surface a delayed reason once", () => {
-  const [issue] = parseIssue({ ...baseIssue, state: "closed", state_reason: "not_planned" });
+  const closed = { ...baseIssue, state: "closed", state_reason: "not_planned", closed_at: baseIssue.updated_at };
+  const [issue] = parseIssue(closed);
   const feed = { ...sampleFeed, sampleIssues: false, issues: [issue] };
   expect(detectFactoryNotifications(feed, [102])).toEqual([]);
   expect(detectFactoryNotifications({ ...feed, sampleIssues: true }, [101])).toEqual([]);
@@ -294,6 +295,9 @@ test("decline updates are private to bookmarks, distinct from Shipped, and surfa
   issue.updatedAt = "2026-12-22T12:00:00.000Z";
   expect(pendingToastNotifications(detectFactoryNotifications(feed, [101]), viewed, {})).toEqual([]);
   expect(pendingToastNotifications(explained, {}, viewed)).toEqual([]);
+  const reclosed = parseIssue({ ...closed, closed_at: issue.updatedAt, updated_at: issue.updatedAt });
+  const next = detectFactoryNotifications({ ...feed, issues: reclosed }, [101]);
+  expect(pendingToastNotifications(next, viewed, viewed)).toHaveLength(1);
 });
 
 test("decline toast and menu explain older ideas, persist dismissal and open My Tasks", async ({ page }) => {

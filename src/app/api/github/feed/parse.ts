@@ -448,7 +448,12 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     if (!declined && (item.state !== "open" || (!triage && !labels.includes("intake")))) return [];
     if (triage || declined ? unsafePublicText(item.title) || unsafePublicText(item.author) : unsafeVisitorText(item.title)) return [];
     if (typeof row.body === "string" && advertising.test(fold(row.body.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ")))) return [];
-    return [{ ...item, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [] }];
+    const declinedAt = declined && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
+      ? new Date(row.closed_at).toISOString() : undefined;
+    return [{
+      ...item, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(declinedAt ? { declinedAt } : {}),
+    }];
   }
   const status = item.state === "closed" ? "Shipped" : labels.includes("status:in-progress") ? "In Progress" : "Queued";
   const dependencies = new Set<number>();

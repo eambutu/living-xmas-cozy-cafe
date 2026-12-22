@@ -67,8 +67,8 @@ export function issueSeenKey(issue: RoadmapItem): string {
 }
 
 export function issueSeenVersion(issue: RoadmapItem): string {
-  // A delayed explanation is new information; unrelated edits are not.
-  if (issue.status === "Declined") return issue.triageNote ? "2" : "1";
+  // A new closure or delayed explanation matters; unrelated edits do not.
+  if (issue.status === "Declined") return `${issue.declinedAt ?? ""}:${issue.triageNote ? "2" : "1"}`;
   return maxIso(issue.updatedAt, issue.attentionQuestion?.updatedAt);
 }
 
