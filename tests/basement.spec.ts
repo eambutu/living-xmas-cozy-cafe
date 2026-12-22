@@ -14,7 +14,7 @@ import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, stationRoute, toWorld, walk } from "../src/core/floor";
 import { sortMail, transfers } from "../src/content/interactables/factory-floor/mail";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
@@ -1037,7 +1037,7 @@ test.describe("house hologram on a phone", () => {
     await expect(stage).toBeInViewport({ ratio: 1 });
     const tip = (await guide.boundingBox())!;
     expect((await stage.boundingBox())!.y).toBeGreaterThan(tip.y + tip.height);
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
     await expect(stage).toHaveAccessibleName("Change stage: Building");
   });
 
@@ -1049,7 +1049,7 @@ test.describe("house hologram on a phone", () => {
     const stage = page.getByRole("button", { name: /Change stage:/ });
     await stage.focus();
     await expect(stage).toBeInViewport({ ratio: 1 });
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
     await expect(stage).toHaveAccessibleName("Change stage: Building");
   });
 
@@ -1088,6 +1088,10 @@ test("the inspection shortcut cycles a nearby hologram", async ({ page }) => {
   const stage = page.getByRole("button", { name: /Change stage:/ });
   await stage.focus();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Spatial chat" })).toBeFocused();
+  await expect(stage).toHaveAccessibleName("Change stage: Shipped");
+  await stage.focus();
+  await page.keyboard.press("Space");
   await expect(stage).toHaveAccessibleName("Change stage: Building");
   await page.keyboard.press("Space");
   await expect(stage).toHaveAccessibleName("Change stage: Queued");

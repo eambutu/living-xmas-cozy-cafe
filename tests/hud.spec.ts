@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { scheduledStyle } from "../src/sdk/style";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, openRooms } from "./world";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
@@ -49,7 +49,7 @@ test("Enter opens chat after clicking the room button, directly or after Escape"
   }
 });
 
-test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu activation", async ({ page }) => {
+test("Enter always focuses chat from Menu controls, while Space activates focused Menu controls", async ({ page }) => {
   await page.goto("/");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const panel = page.getByRole("region", { name: "Cafe menu" });
@@ -73,9 +73,22 @@ test("pointer dismissal of Menu leaves Enter for chat, but Tab preserves Menu ac
   await page.keyboard.press("Shift+Tab");
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(chat).toHaveValue("unsent draft");
+  await expect(panel).toBeHidden();
+
+  await menu.focus();
+  await page.keyboard.press("Space");
   await expect(panel).toBeVisible();
   await expect(chat).not.toBeFocused();
   await page.keyboard.press("/");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(panel).toBeHidden();
+
+  await menu.focus();
+  await page.keyboard.press("Space");
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
@@ -98,15 +111,15 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   const commands = panel.getByRole("region", { name: "Slash commands" });
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   // Keyboard activation doesn't trigger the guest card's outside-pointer dismissal.
-  await page.getByRole("button", { name: "Jun", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Jun", exact: true }).press("Space");
   await expect(page.getByTestId("guest-card")).toBeVisible();
-  await menu.press("Enter");
+  await menu.press("Space");
   await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
   await expect(commands.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory", "/weather"]);
   await expect(commands.getByText("Help shape the café")).toBeVisible();
   await expect(panel.getByText("WASD / arrows")).toBeHidden();
   await expect(panel.getByRole("navigation").getByRole("button")).toHaveText(["Map"]);
-  await commands.getByRole("button", { name: "Show slash commands" }).press("Enter");
+  await commands.getByRole("button", { name: "Show slash commands" }).press("Space");
   await expect(panel).toBeHidden();
   await expect(page.getByTestId("guest-card")).toBeHidden();
   await expect(chat).toBeFocused();
@@ -160,7 +173,7 @@ test("Cafe menu and slash picker only offer available commands", async ({ page }
   await expect(panel.locator("code")).toHaveText(["/", "/weather"]);
 });
 
-test("pointer dismissal releases Participants focus without stealing Enter while open", async ({ page }) => {
+test("Enter opens chat even from Participants, while Space toggles Participants", async ({ page }) => {
   await page.goto("/");
   const guests = page.getByRole("button", { name: /^Participants/ });
   const panel = page.getByRole("region", { name: "Participants" });
@@ -168,15 +181,28 @@ test("pointer dismissal releases Participants focus without stealing Enter while
   await guests.click();
   await expect(panel).toBeVisible();
   await page.keyboard.press("Enter");
+  await expect(chat).toBeFocused();
+  await expect(panel).toBeHidden();
+
+  await guests.focus();
+  await page.keyboard.press("Space");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Space");
   await expect(panel).toBeHidden();
   await expect(guests).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Close", exact: true }).click();
   await expect(guests).not.toBeFocused();
   await page.keyboard.press("Enter");
   await expect(chat).toBeFocused();
   await expect(panel).toBeHidden();
+
+  await page.getByRole("button", { name: /change character/ }).press("Space");
+  const displayName = page.getByLabel("Display name");
+  await displayName.fill("Maple");
+  await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Rename Maple or change character" })).toBeVisible();
 });
 
 test("menu, profile and chime preferences survive a fresh visit", async ({ page }) => {

@@ -1,6 +1,6 @@
-import { hudParchment } from "./hudStyles";
+import { hudParchment } from "../../hudStyles";
 import { useEffect, useId, useRef, useState } from "react";
-import { stickerIds, stickerLabels, type StickerId } from "../../party/stickers";
+import { stickerIds, stickerLabels, type StickerId } from "../../../../party/stickers";
 import { Sticker } from "./Sticker";
 
 export function StickerPicker({ direct, onSend }: {

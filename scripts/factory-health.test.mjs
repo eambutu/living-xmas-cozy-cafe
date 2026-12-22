@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_STALE_MAIN_CI_MINUTES,
+  DEFAULT_WORKFLOW_RUN_THROTTLE_MS,
   HOTSPOT_ISSUE_LABELS,
   HOTSPOT_ISSUE_MARKER,
   HOTSPOT_ISSUE_TITLE,
@@ -9,9 +14,11 @@ import {
   health,
   isIgnoredHotspotFile,
   isOpenRefactorIssueForFile,
+  parseReportGeneratedAt,
   publish,
   render,
   renderHotspotIssue,
+  shouldThrottleRun,
   sweepIssues,
   syncHotspotIssue,
 } from "./factory-health.mjs";
@@ -552,4 +559,205 @@ test("sweepIssues closes missed-close merged issues and requeues orphaned status
   assert.equal(calls.some((c) => c.path === "issues/101" && c.method === "PATCH" && c.body.state === "closed"), true);
   assert.equal(calls.some((c) => c.path === "issues/103/labels/status%3Ain-progress" && c.method === "DELETE"), true);
   assert.equal(calls.some((c) => c.path === "issues/103/labels" && c.method === "POST" && c.body.labels[0] === "status:ready"), true);
+});
+
+test("parseReportGeneratedAt extracts generatedAt from rendered report and rejects malformed bodies", () => {
+  const report = health({ now, runs: [], pulls: [] });
+  const body = render(report);
+  assert.equal(parseReportGeneratedAt(body), now);
+  assert.equal(parseReportGeneratedAt(""), null);
+  assert.equal(parseReportGeneratedAt("no markers here"), null);
+  assert.equal(
+    parseReportGeneratedAt("<!-- factory-health:start -->\n```json\n{bad json}\n```\n<!-- factory-health:end -->"),
+    null,
+  );
+  assert.equal(
+    parseReportGeneratedAt('<!-- factory-health:start -->\n```json\n{"generatedAt":"not-a-date"}\n```\n<!-- factory-health:end -->'),
+    null,
+  );
+});
+
+test("shouldThrottleRun throttles workflow_run within 10 minutes and bypasses workflow_dispatch/schedule/dry-run", async () => {
+  const makeApi = (generatedAtIso, authorLogin = "github-actions") => {
+    let calls = 0;
+    const body = generatedAtIso
+      ? render(health({ now: Date.parse(generatedAtIso), runs: [], pulls: [] }))
+      : "No json block";
+    const api = async (path, method) => {
+      calls++;
+      assert.equal(path, "graphql");
+      assert.equal(method, "POST");
+      return {
+        data: {
+          repository: {
+            pinnedIssues: {
+              nodes: [
+                {
+                  issue: {
+                    number: 242,
+                    title: "Factory health",
+                    body,
+                    author: { login: authorLogin },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      };
+    };
+    return { api, getCalls: () => calls };
+  };
+
+  assert.equal(DEFAULT_WORKFLOW_RUN_THROTTLE_MS, 600_000);
+
+  // Fresh report (4m ago) on workflow_run -> throttled
+  const fresh = makeApi(new Date(now - 4 * 60_000).toISOString());
+  const freshResult = await shouldThrottleRun({
+    api: fresh.api,
+    repo: "eambutu/living-xmas-cozy-cafe",
+    eventName: "workflow_run",
+    now,
+  });
+  assert.equal(freshResult.throttled, true);
+  assert.equal(freshResult.reason, "fresh");
+  assert.equal(freshResult.issueNumber, 242);
+  assert.equal(fresh.getCalls(), 1);
+
+  // Boundary: exactly 10m ago (600,000ms) on workflow_run -> NOT throttled
+  const boundary = makeApi(new Date(now - DEFAULT_WORKFLOW_RUN_THROTTLE_MS).toISOString());
+  const boundaryResult = await shouldThrottleRun({
+    api: boundary.api,
+    repo: "eambutu/living-xmas-cozy-cafe",
+    eventName: "workflow_run",
+    now,
+  });
+  assert.equal(boundaryResult.throttled, false);
+  assert.equal(boundaryResult.reason, "stale");
+  assert.equal(boundary.getCalls(), 1);
+
+  // Bypass: workflow_dispatch, schedule, and dry-run never throttle and make 0 API calls
+  for (const opts of [
+    { eventName: "workflow_dispatch", dry: false },
+    { eventName: "schedule", dry: false },
+    { eventName: "workflow_run", dry: true },
+  ]) {
+    const mock = makeApi(new Date(now - 60_000).toISOString());
+    const res = await shouldThrottleRun({
+      api: mock.api,
+      repo: "eambutu/living-xmas-cozy-cafe",
+      now,
+      ...opts,
+    });
+    assert.equal(res.throttled, false);
+    assert.equal(res.reason, "bypass");
+    assert.equal(mock.getCalls(), 0);
+  }
+
+  // Non-bot pinned issue or unparseable body -> does not throttle
+  const humanPinned = makeApi(new Date(now - 60_000).toISOString(), "someone-else");
+  assert.equal(
+    (
+      await shouldThrottleRun({
+        api: humanPinned.api,
+        repo: "eambutu/living-xmas-cozy-cafe",
+        eventName: "workflow_run",
+        now,
+      })
+    ).throttled,
+    false,
+  );
+  const malformed = makeApi(null);
+  assert.equal(
+    (
+      await shouldThrottleRun({
+        api: malformed.api,
+        repo: "eambutu/living-xmas-cozy-cafe",
+        eventName: "workflow_run",
+        now,
+      })
+    ).throttled,
+    false,
+  );
+});
+
+test("Main red marks stale main CI as unknown when merges landed >60m ago without a subsequent main run", () => {
+  const oldGreenPush = {
+    id: 10,
+    status: "completed",
+    event: "push",
+    head_branch: "main",
+    conclusion: "success",
+    created_at: hoursAgo(9),
+    updated_at: hoursAgo(8.9),
+    jobs: [],
+  };
+
+  // Quiet period: 9h old green main push with NO merges since -> still verified green (0)
+  const quiet = health({ now, runs: [oldGreenPush], pulls: [] });
+  assert.equal(quiet.main.redMinutes, 0);
+  assert.equal(quiet.main.stale, undefined);
+
+  // Recent merge (< 60m ago) awaiting release train -> still green (0)
+  const recentMerge = health({
+    now,
+    runs: [oldGreenPush],
+    pulls: [{ number: 501, state: "closed", created_at: hoursAgo(1), merged_at: hoursAgo(0.5), base: { ref: "main" } }],
+  });
+  assert.equal(recentMerge.main.redMinutes, 0);
+  assert.equal(recentMerge.main.stale, undefined);
+
+  // Merges landed > 60m ago with no main CI run since -> Main red becomes null + stale note
+  assert.equal(DEFAULT_STALE_MAIN_CI_MINUTES, 60);
+  const stale = health({
+    now,
+    runs: [oldGreenPush],
+    pulls: [
+      { number: 502, state: "closed", created_at: hoursAgo(3), merged_at: hoursAgo(2), base: { ref: "main" } },
+      { number: 503, state: "closed", created_at: hoursAgo(1), merged_at: hoursAgo(0.25), base: { ref: "main" } },
+    ],
+  });
+  assert.equal(stale.main.redMinutes, null);
+  assert.equal(stale.main.stale, true);
+  assert.equal(stale.main.unverifiedMerges, 2);
+  assert.match(render(stale), /Main red \(min\): — \(stale: 2 merges since last main CI\)/);
+  assert.deepEqual(JSON.parse(render(stale).split("```json\n")[1].split("```")[0]).main, {
+    redMinutes: null,
+    lastGreenAt: stale.main.lastGreenAt,
+    stale: true,
+    unverifiedMerges: 2,
+  });
+
+  // A newer workflow_dispatch green run on main clears the stale state
+  const freshDispatch = {
+    ...oldGreenPush,
+    id: 11,
+    event: "workflow_dispatch",
+    created_at: hoursAgo(0.2),
+    updated_at: hoursAgo(0.1),
+  };
+  const verified = health({
+    now,
+    runs: [oldGreenPush, freshDispatch],
+    pulls: [
+      { number: 502, state: "closed", created_at: hoursAgo(3), merged_at: hoursAgo(2), base: { ref: "main" } },
+      { number: 503, state: "closed", created_at: hoursAgo(1), merged_at: hoursAgo(0.25), base: { ref: "main" } },
+    ],
+  });
+  assert.equal(verified.main.redMinutes, 0);
+  assert.equal(verified.main.stale, undefined);
+});
+
+test("factory-health.yml triggers on Merge Train completions and passes GITHUB_EVENT_NAME", () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const workflowText = readFileSync(join(repoRoot, ".github", "workflows", "factory-health.yml"), "utf8");
+  const mergeTrainText = readFileSync(join(repoRoot, ".github", "workflows", "merge-train.yml"), "utf8");
+
+  const mergeTrainName = mergeTrainText.match(/^name:\s*(.+)$/m)?.[1]?.trim();
+  assert.equal(mergeTrainName, "Merge Train");
+  assert.match(workflowText, /workflows:\s*\["CI Guardrails",\s*"Merge Train"\]/);
+  assert.match(workflowText, /github\.event\.workflow_run\.name == 'Merge Train'/);
+  assert.match(workflowText, /github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(workflowText, /github\.event\.workflow_run\.repository\.full_name == github\.repository/);
+  assert.match(workflowText, /GITHUB_EVENT_NAME:\s*\$\{\{\s*github\.event_name\s*\}\}/);
 });

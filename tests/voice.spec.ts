@@ -13,14 +13,14 @@ import {
   computeVoiceGain,
   sanitizeVoiceSettings,
   toggleMutedVoiceId,
-} from "../src/core/voice/proximityVoice";
+} from "../src/core/features/voice/proximityVoice";
 import { openRooms } from "./world";
 import {
   VOICE_OUTPUT_DEVICE_STORAGE_KEY,
   computeAudioInputLevel,
   computeRms,
   sanitizeOutputDeviceId,
-} from "../src/core/voice/voiceAudioTest";
+} from "../src/core/features/voice/voiceAudioTest";
 
 test("voice spatial gain attenuates smoothly with distance and respects volume and mute flags", () => {
   expect(computeVoiceGain(0, false, false, false)).toBe(1);

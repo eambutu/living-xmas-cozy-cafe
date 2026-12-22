@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { useMovement } from "@/core/features/movement/MovementProvider";
 import { BEACH_HOP_MS, beachHopHeight, onBeachCourt, onBeachSand } from "./beachCourt";
-import type { CourtSound } from "@/core/soundEffects";
+import type { CourtSound } from "@/core/features/notifications/soundEffects";
 import type {
   InteractableDefinition,
   RoomDefinition,
@@ -96,6 +96,11 @@ export { TouchPad, type TouchPadAction, type TouchPadProps } from "./TouchPad";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
   return def;
+}
+
+/** Mount scenery that would obscure the elevated follow camera only at eye level. */
+export function FirstPersonOnly({ children, fallback = null }: { children: ReactNode; fallback?: ReactNode }) {
+  return useMovement().firstPerson ? children : fallback;
 }
 
 export function defineInteractable(
@@ -229,3 +234,4 @@ export function useEmitRoomEvent(namespace: string) {
 }
 
 export { usePersistentState } from "./usePersistentState";
+export * from "./generated-exports";

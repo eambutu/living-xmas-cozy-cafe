@@ -1,12 +1,12 @@
 "use client";
 
-import { hudParchment } from "./hudStyles";
+import { hudParchment } from "../../hudStyles";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRoomTransport } from "./transport/RoomTransportContext";
-import { useInteractions } from "./features/interactions/InteractionsProvider";
-import { usePresence } from "./features/presence/PresenceProvider";
-import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds, type EmoteId } from "../../party/protocol";
-import { emotes } from "./avatars/emotes";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useInteractions } from "../interactions/InteractionsProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds, type EmoteId } from "../../../../party/protocol";
+import { emotes } from "../../avatars/emotes";
 
 const icons: Record<EmoteId, string> = {
   wave: "M7 13 4 8a1.5 1.5 0 0 1 2.6-1.5L10 12 6 5a1.5 1.5 0 0 1 2.6-1.5l4 7-3-5a1.5 1.5 0 1 1 2.6-1.5l4.6 8 0-3a1.6 1.6 0 0 1 3.2 0v6a7 7 0 0 1-13 3l-4-6a1.5 1.5 0 0 1 2.5-1.6L7 13ZM17 2q4 0 5 4M2 17q0 3 4 5",

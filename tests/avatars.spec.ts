@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import type { ClientMessage, PlayerState } from "../party/protocol";
 import { avatars, isAvatarId } from "../src/core/avatars/catalog";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
 // Compact 16:9 desktop viewport cuts SwiftShader CPU pixel work while staying at >=1024px desktop layout.
@@ -271,7 +271,7 @@ test("switch characters live, see another guest switch, and keep the selection o
   await expect(pip).toHaveAttribute("data-avatar-id", "honey-bear", { timeout: 15_000 });
   await expect.poll(() => isAvatarId(joins[0])).toBe(true);
   await expect(guest).toHaveAttribute("data-avatar-id", joins[0]!);
-  await page.getByRole("button", { name: /change character/ }).press("Enter");
+  await page.getByRole("button", { name: /change character/ }).press("Space");
   await expect(page.getByLabel("Display name")).toBeFocused();
   const picker = page.getByRole("group", { name: "Choose your character" });
   await expect(picker.getByRole("button")).toHaveCount(avatars.length);

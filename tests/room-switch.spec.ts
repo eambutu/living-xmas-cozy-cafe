@@ -3,7 +3,7 @@ import { openRooms } from "./world";
 import type { Scene } from "three";
 import type { ClientMessage, Vec3 } from "../party/protocol";
 import { ALL_ROOMS } from "../src/generated-content";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import type { RoomDefinition } from "../src/sdk/types";
 
 interface Frame {
@@ -259,7 +259,7 @@ test("walk through both doors, joining on the return mat and stepping into each 
 
   await page.keyboard.press("e");
   await checkArrival(arcade, arcadeMat, 1);
-  await page.getByRole("button", { name: "Enter Back to Tavern" }).press("Enter");
+  await page.getByRole("button", { name: "Enter Back to Tavern" }).press("Space");
   await checkArrival(tavern, tavernMat, 2);
   expect(errors).toEqual([]);
 });

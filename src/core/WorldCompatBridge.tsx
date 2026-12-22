@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useCallback, useMemo } from "react";
+import React, { useMemo } from "react";
 import type {
   Activity,
   Gait,
   PlayerState,
   ProfilePatch,
-  ServerMessage,
   Vec3,
   WorldGuest,
 } from "../../party/protocol";
-import { useProximityVoice, type ProximityVoiceState } from "./voice/useProximityVoice";
+import type { ProximityVoiceState } from "./features/voice/useProximityVoice";
+import { useVoice } from "./features/voice/VoiceProvider";
 import type { StickerId } from "../../party/stickers";
 import type {
   Consumable,
@@ -23,12 +23,12 @@ import type {
 } from "@/sdk/types";
 import type { Floor } from "./floor";
 import type { RoomProp, Target } from "./interactions";
-import type { CozySound } from "./soundEffects";
-import type { useBrowserNotifications } from "./useBrowserNotifications";
+import type { CozySound } from "./features/notifications/soundEffects";
+import type { useBrowserNotifications } from "./features/notifications/useBrowserNotifications";
 import type { useCatClock } from "./useCafeCat";
-import type { useDirectory } from "./useDirectory";
+import type { useDirectory } from "./features/directory/useDirectory";
 import type { useRoomTransition } from "./useRoomTransition";
-import type { useServings } from "./useServings";
+import type { useServings } from "./features/servings/useServings";
 import type { useTutorial } from "./useTutorial";
 import { useRoomTransport, type EventHandler } from "./transport/RoomTransportContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
@@ -145,23 +145,7 @@ export function WorldCompatBridge({ children }: { children: React.ReactNode }) {
   const movement = useMovement();
   const follow = useFollow();
   const interactions = useInteractions();
-
-  const subscribeVoiceSignal = useCallback(
-    (handler: (from: string, signal: Extract<ServerMessage, { type: "voice_signal" }>["signal"]) => void) =>
-      transport.subscribeMessage("voice_signal", (msg) => handler(msg.from, msg.signal)),
-    [transport],
-  );
-
-  const voice = useProximityVoice({
-    roomSlug: transport.activeRoom.slug,
-    selfId: presence.selfId,
-    selfPlayer: presence.selfPlayer,
-    players: presence.players,
-    connected: transport.connected,
-    globalSoundMuted: notifications.soundMuted,
-    sendMessage: transport.send,
-    subscribeSignal: subscribeVoiceSignal,
-  });
+  const voice = useVoice();
 
   const value = useMemo<WorldContextValue>(
     () => ({
