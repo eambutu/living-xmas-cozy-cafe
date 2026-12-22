@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mapSlots } from "../src/core/features/room-menu/RoomMap";
@@ -12,17 +12,42 @@ test("rooms can replace the sky-colored fallback with their own artwork", () => 
   expect(renderToStaticMarkup(createElement(RoomPreview, { room: { ...room, map } }))).toBe("<span>Carousel</span>");
 });
 
-test("map positions reserve the nearest free spot ahead of automatic placements", () => {
-  const rooms = ALL_ROOMS.slice(0, 5).map((room, i) => ({
-    ...room, map: i < 2 ? undefined : { x: i === 2 ? 0 : 1, y: i === 2 ? 0 : 1 },
-  }));
-  for (const columns of [2, 3]) {
-    const slots = mapSlots(rooms, columns);
-    expect(slots[0]).toBe(rooms[2]);
-    expect(slots.at(-1)).toBe(rooms[3]);
-    expect(slots.filter(Boolean).map(room => room!.slug).sort()).toEqual(rooms.map(room => room.slug).sort());
+test("the hearth keeps the center and colliding preferences use free places around it", () => {
+  const tavern = ALL_ROOMS.find(room => room.slug === "tavern")!;
+  for (let size = 1; size <= 16; size++) {
+    const rooms = Array.from({ length: size - 1 }, (_, i) => ({
+      ...tavern, slug: `neighbor-${i}`, map: i < 2 ? undefined : { x: 0.5, y: 0 },
+    }));
+    const { destinations, height } = mapSlots([...rooms, { ...tavern, map: { x: 0, y: 1 } }]);
+    expect(destinations[0]).toMatchObject({ room: { slug: "tavern" }, x: 6, y: height / 2 });
+    if (size === 6) expect(destinations.find(p => p.y === 2)?.room).toBe(rooms[2]);
+    expect(new Set(destinations.map(p => p.room.slug)).size).toBe(size);
+    for (const [i, point] of destinations.entries()) {
+      for (const other of destinations.slice(i + 1)) {
+        expect(Math.max(Math.abs(point.x - other.x), Math.abs(point.y - other.y))).toBeGreaterThanOrEqual(4);
+      }
+    }
   }
+  const { destinations } = mapSlots(ALL_ROOMS.filter(room => room !== tavern));
+  expect(destinations[0].room.portals?.length).toBe(Math.max(...destinations.map(p => p.room.portals?.length ?? 0)));
 });
+
+async function expectCenteredMap(map: Locator) {
+  const chart = map.getByRole("navigation", { name: "Switch room" }).locator(":scope > div");
+  const hub = chart.getByRole("button", { name: "The Hearth & Mug Tavern" });
+  await expect(hub).toHaveAttribute("data-hub", "true");
+  const bounds = (await chart.boundingBox())!;
+  const center = (await hub.boundingBox())!;
+  expect(Math.abs(center.x + center.width / 2 - bounds.x - bounds.width / 2)).toBeLessThan(1);
+  expect(Math.abs(center.y + center.height / 2 - bounds.y - bounds.height / 2)).toBeLessThan(1);
+  const boxes = await chart.getByRole("button").evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
+  for (const [i, box] of boxes.entries()) {
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    for (const other of boxes.slice(i + 1)) {
+      expect(box.right <= other.left || box.left >= other.right || box.bottom <= other.top || box.top >= other.bottom).toBeTruthy();
+    }
+  }
+}
 
 test("the café map lists available destinations, describes them and travels by click", async ({ page }) => {
   test.setTimeout(90_000);
@@ -45,6 +70,7 @@ test("the café map lists available destinations, describes them and travels by 
   const here = destinations.locator('[aria-current="location"]');
   await expect(here).toHaveAccessibleName("The Hearth & Mug Tavern");
   await expect(here).toContainText("You are here");
+  await expectCenteredMap(map);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: "smoke-screenshots/room-map.png" });
   const arcade = ALL_ROOMS.find(room => room.slug === "arcade")!;
@@ -58,6 +84,7 @@ test("the café map lists available destinations, describes them and travels by 
 
   await open();
   await expect(here).toHaveAccessibleName(arcade.title);
+  await expectCenteredMap(map);
   await page.keyboard.press("Escape");
   await expect(map).toBeHidden();
   await expect(menu).toBeFocused();
@@ -107,7 +134,10 @@ test.describe("touch map", () => {
       await expect(map).toBeInViewport({ ratio: 1 });
       await expect(map.locator('[aria-current="location"]')).toBeInViewport({ ratio: 0.95 });
       expect(await map.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      if (label === "Close") await page.screenshot({ path: "smoke-screenshots/room-map-phone.png" });
+      if (label === "Close") {
+        await expectCenteredMap(map);
+        await page.screenshot({ path: "smoke-screenshots/room-map-phone.png" });
+      }
       await map.getByRole("button", { name: label }).tap();
       await expect(map).toBeHidden();
     }
