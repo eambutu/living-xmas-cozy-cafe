@@ -6,7 +6,6 @@ import type { PlayerState } from "@/sdk/types";
 import { MenuSwitch } from "../MenuSwitch";
 import { useNotifications } from "../features/notifications/NotificationsProvider";
 import { usePresence } from "../features/presence/PresenceProvider";
-import { useRoomTransport } from "../transport/RoomTransportContext";
 import { hudPill, hudPillAction } from "../hudStyles";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
 import { CharacterModel } from "./CharacterModels";
@@ -56,8 +55,7 @@ const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avat
 });
 
 export function CharacterPicker({ compact }: { compact: boolean }) {
-  const { selfPlayer, updateProfile, hideWisps, setHideWisps } = usePresence();
-  const { send } = useRoomTransport();
+  const { selfPlayer, updateProfile, hideWisps, setHideWisps, freshenUp } = usePresence();
   const { soundMuted, setSoundMuted } = useNotifications();
   const selected = resolveAvatar(selfPlayer.avatarId);
   const outfit = resolveOutfit(selected, selfPlayer.outfit);
@@ -197,7 +195,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
             <MenuAction
               className="min-h-11! shrink-0"
               disabled={selfPlayer.wispsAt === undefined}
-              onClick={() => send({ type: "freshen_up" })}
+              onClick={freshenUp}
             >
               Freshen up
             </MenuAction>

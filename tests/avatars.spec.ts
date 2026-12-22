@@ -38,7 +38,8 @@ test.describe("Dressing room on touch screens", () => {
           socket.send(JSON.stringify({ type: "player_joined", player: { ...self, wispsAt } }));
         }
         if (message.type === "freshen_up") {
-          socket.send(JSON.stringify({ type: "player_updated", player: { ...self, wispsAt: now + 5 * minute } }));
+          // Drop the connection before the guest receives their reset echo.
+          void socket.close();
         }
       });
     });
@@ -63,7 +64,8 @@ test.describe("Dressing room on touch screens", () => {
     await toggle.tap();
     await expect.poll(visible).toEqual([1, 3]);
     await page.getByRole("button", { name: "Freshen up" }).tap();
-    await expect.poll(visible).toEqual([0, 3]);
+    await expect.poll(() => ages[2], { timeout: 15_000 }).toBeLessThan(minute);
+    await expect.poll(visible, { timeout: 15_000 }).toEqual([0, 3]);
   });
 });
 

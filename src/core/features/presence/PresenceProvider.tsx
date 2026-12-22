@@ -13,6 +13,7 @@ import React, {
 import {
   guestName,
   wispAgeMs,
+  wispStartAt,
   type Activity,
   type Gait,
   type PlayerState,
@@ -45,6 +46,7 @@ export interface ServingBridge {
 export interface PresenceContextValue {
   hideWisps: boolean;
   setHideWisps: (hide: boolean) => void;
+  freshenUp: () => void;
   tutorial: ReturnType<typeof useTutorial>;
   completeRef: React.RefObject<ReturnType<typeof useTutorial>["complete"]>;
   floor: Floor;
@@ -172,6 +174,13 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     const { wispsAt } = localPlayer.current;
     return wispsAt === undefined ? pausedWispAge.current : wispAgeMs(wispsAt, activeRoom.slug, serverNow());
   }, [activeRoom.slug, localPlayer, serverNow]);
+
+  const freshenUp = useCallback(() => {
+    if (!sendSocket({ type: "freshen_up" })) return;
+    // A room switch or disconnect can discard the server's echo.
+    patchLocal({ wispsAt: wispStartAt(0, activeRoom.slug, serverNow()) });
+    notice("Fresh as a daisy!");
+  }, [activeRoom.slug, notice, patchLocal, sendSocket, serverNow]);
 
   // Wait for the server to confirm what travels in the guest's paw.
   const reloadInPlace = useCallback(() => {
@@ -453,9 +462,8 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const local = localPlayer.current;
       if (msg.player.id === local.id) {
         const { wispsAt } = msg.player;
-        if (wispsAt !== undefined && wispsAt !== local.wispsAt) {
+        if (wispsAt !== undefined && (local.wispsAt === undefined || wispsAt > local.wispsAt)) {
           patchLocal({ wispsAt });
-          if (msg.type === "player_updated") notice("Fresh as a daisy!");
         }
         // Reconcile server-owned order and held item without rewinding
         // predicted motion, seat transitions or in-flight bites.
@@ -586,6 +594,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     () => ({
       hideWisps,
       setHideWisps,
+      freshenUp,
       tutorial,
       completeRef,
       floor,
@@ -617,6 +626,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       hideWisps,
+      freshenUp,
       tutorial,
       floor,
       selfId,
