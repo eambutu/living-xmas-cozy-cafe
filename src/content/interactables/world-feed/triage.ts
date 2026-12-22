@@ -12,17 +12,32 @@ function holdReason(issue: RoadmapItem) {
   if (publicHold(issue.triageNote?.snippet ?? "")) return "Triage on hold";
 }
 
-// Only infer a hold from a leading status, never from mentions later in a build update.
+const statusPrefix = /^(?:(?:we(?:['’]re| are)|this is|it is) )?(?:(?:still|currently|now) )?/i;
+
+function decisionWait(lead: string) {
+  const wait = lead.match(/^(?:waiting (?:on|for)|awaiting|pending) (?:an? |the )?(.+)$/i);
+  if (!wait || /\b(?:from|by) (?:the )?(?:ci|bot|automation|github actions|build|test)\b/i.test(lead)) return false;
+  const [object] = wait[1].split(/:| (?:of|on|for|from|to|before|about|regarding|by)\b/i, 1);
+  return /^(?:(?:final|owner['’]?s?|product|design|manual) ){0,2}(?:approval|decision|input|clarification|sign-off|owner)$/i.test(object);
+}
+
+function assertsRelease(sentence: string) {
+  // Keep a condition together with its consequence, including across a comma.
+  if (/\b(?:if|when|once|until|unless|after|before)\b/i.test(sentence)) return false;
+  return sentence.split(/,|\b(?:but|and)\b/i).some(part => {
+    const clause = part.trim().replace(statusPrefix, "");
+    return /^no longer on hold\b/i.test(clause) ||
+      /^(?:(?:the|this) )?(?:hold|block) (?:is |has been )?(?:now )?(?:lifted|cleared|released)\b/i.test(clause) ||
+      /^(?:(?:we|i) (?:have )?)?(?:lifted|cleared|released) (?:the |this )?hold\b/i.test(clause);
+  });
+}
+
+// Labels take precedence; infer only a limited set of leading public statuses.
 function publicHold(note: string) {
-  const status = note.replace(/^(?:(?:we(?:'re|’re| are)|this is|it is) )?(?:(?:still|currently) )?/i, "");
-  const clauses = status.split(/[.,;!?]|\b(?:but|and|while)\b/i).map(clause => clause.trim());
-  const lead = clauses[0];
+  const sentences = note.split(/[.;!?]/);
+  const [lead] = sentences[0].replace(statusPrefix, "").split(/,|\b(?:but|and|while)\b/i, 1);
   const explicitHold = /^(?:on hold\b|(?:holding|held)(?:$|:| (?:for|until|pending|on|back)\b))/i;
-  const decisionWait = /^(?:waiting (?:on|for)|awaiting|pending) (?:an? |the )?(?:(?:final|owner['’]?s?|product|design|manual) ){0,2}(?:approval|decision|input|clarification|sign-off|owner)(?:$|:| (?:on|for|from|to|before|about|regarding|by)\b)/i;
-  if (!explicitHold.test(lead) && !decisionWait.test(lead)) return false;
-  // A release must be asserted, not just mentioned as a future condition.
-  const release = /^(?:now |already )?(?:no longer on hold|(?:(?:the|this) )?(?:hold|block) (?:is |has been )?(?:now )?(?:lifted|cleared|released)|(?:(?:we|i) (?:have )?)?(?:lifted|cleared|released) (?:the |this )?hold)\b/i;
-  return !clauses.some(clause => release.test(clause));
+  return (explicitHold.test(lead.trim()) || decisionWait(lead.trim())) && !sentences.some(assertsRelease);
 }
 
 function pendingTriage(issue: RoadmapItem) {
