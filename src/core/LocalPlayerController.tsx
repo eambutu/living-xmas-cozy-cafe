@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
 import { onBeachCourt } from "@/sdk/beachCourt";
 import { useWorldContext } from "./WorldProvider";
+import { useMovement } from "./features/movement/MovementProvider";
 import {
   followRoute, guestRoute,
   MAX_FRAME, MAX_STEP, MOVE_SPEED,
@@ -15,7 +16,7 @@ import { isSkating } from "./stride";
 import { orderCameraTarget } from "./interactions";
 import { useLookAround } from "./features/presence/useLookAround";
 import { hudParchment } from "./hudStyles";
-import { SEATED_NAMEPLATE_HEIGHT } from "./PlayerAvatar";
+import { SEATED_NAMEPLATE_HEIGHT, SEAT_OFFSET } from "./PlayerAvatar";
 import { WalkDestinationMarker } from "./features/movement/WalkDestinationMarker";
 import { useTapToWalk } from "./features/movement/useTapToWalk";
 import { useKeyboardWalk } from "./features/movement/useKeyboardWalk";
@@ -39,6 +40,8 @@ export function LocalPlayerController() {
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
   const { camera, size } = useThree();
+  const { firstPerson } = useMovement();
+  const heading = useRef(0);
   const wasWalking = useRef(false);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
   const pivot = useMemo(() => new THREE.Vector3(), []);
@@ -61,7 +64,21 @@ export function LocalPlayerController() {
     walkToFloor,
   });
 
-  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, {
+  useLayoutEffect(() => {
+    firstFrame.current = true;
+    if (!firstPerson || !("fov" in camera)) return;
+    const { fov, near } = camera;
+    camera.fov = 72;
+    camera.near = 0.05;
+    camera.updateProjectionMatrix();
+    return () => {
+      camera.fov = fov;
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    };
+  }, [camera, firstPerson]);
+
+  const { pan: look, zoom: manualZoom, resetLook } = useLookAround(paused, canZoom, firstPerson, {
     floorSpot,
     onHint,
     onWalk,
@@ -112,10 +129,18 @@ export function LocalPlayerController() {
   }
 
   useFrame((_, delta) => {
-    const input = readInput();
+    const player = localPlayer.current;
+    if (firstFrame.current || (firstPerson && seat && seat !== previousSeat.current)) {
+      resetLook();
+      heading.current = player.rotationY;
+    }
+    // The avatar faces +Z, the camera faces -Z. Keep the view independent
+    // of travel direction so strafing or backing up never spins the camera.
+    const yawFromEyes = heading.current + Math.PI - look.x * Math.PI;
+    const walkYaw = firstPerson ? yawFromEyes : undefined;
+    const input = readInput(walkYaw);
     const { x: dx, z: dz } = input;
 
-    const player = localPlayer.current;
     const steering = dx !== 0 || dz !== 0;
     // Routes already consume short, collision-checked segments. Bound catch-up
     // after a stall without slowing ordinary low-frame-rate walks.
@@ -209,7 +234,7 @@ export function LocalPlayerController() {
       velocity.set(0, 0);
       if (!paused && steering) stand();
     } else {
-      nextPosition = stepManualWalk(dt, now, player, floor, input);
+      nextPosition = stepManualWalk(dt, now, player, floor, input, walkYaw);
     }
 
     const moved = nextPosition[0] !== player.position[0] || nextPosition[2] !== player.position[2];
@@ -247,7 +272,7 @@ export function LocalPlayerController() {
     // Zoom optically so the eye follows the same wall-safe orbit even at
     // the extremes. Temporarily yield the lens to menus and preparation.
     const court = activeRoom.slug === "beach" && onBeachCourt(player);
-    const phoneCourt = court && size.width < 640;
+    const phoneCourt = !firstPerson && court && size.width < 640;
     // Leave headroom for high sets above the phone controls.
     const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
     const targetZoom = (canZoom && !paused ? manualZoom.current : 1) * courtZoom;
@@ -256,11 +281,22 @@ export function LocalPlayerController() {
       camera.zoom = Math.abs(nextZoom - targetZoom) < 0.001 ? targetZoom : nextZoom;
       camera.updateProjectionMatrix();
     }
+    firstFrame.current = false;
+    if (firstPerson) {
+      previousSeat.current = seat;
+      const current = localPlayer.current;
+      const tilt = (seat ? -0.36 : -0.14) - look.y * 1.15;
+      camera.position.fromArray(current.position);
+      camera.position.y += 1.5 + (seat ? seat.height - SEAT_OFFSET : 0);
+      camera.rotation.set(tilt, yawFromEyes, 0, "YXZ");
+      const turn = yawFromEyes - Math.PI - current.rotationY;
+      lookAround(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(turn), Math.cos(turn))), -THREE.MathUtils.radToDeg(tilt));
+      return;
+    }
     // Fit the neutral shot, otherwise the seat and station solvers back
     // away by exactly the magnification the guest just requested.
     const projectionX = camera.projectionMatrix.elements[0] / camera.zoom;
     const projectionY = camera.projectionMatrix.elements[5] / camera.zoom;
-    firstFrame.current = false;
     if (crossing || trip || (followingActive && hasFollowRoute()) || steering || (counter && !showPickup) || paused || seat !== previousSeat.current) resetLook();
     previousSeat.current = seat;
     const baseYaw = station?.viewAngle ?? seat?.viewAngle ?? 0;

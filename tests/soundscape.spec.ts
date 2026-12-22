@@ -1,7 +1,8 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { fireLevel, stoke } from "../party/hearth";
+import { ROOM_JOIN_TIMEOUT_MS } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { haloOpacity, observeWorld, project, openRooms } from "./world";
+import { acceptOrders, haloOpacity, observeWorld, project, openRooms } from "./world";
 
 declare global {
   interface Window {
@@ -19,7 +20,7 @@ async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byF
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.routeWebSocket("**/parties/cozy-room-server/**", connect ?? (() => {}));
+  await page.routeWebSocket("**/parties/cozy-room-server/**", connect ?? acceptOrders);
   await page.route("**/api/state/bar-counter/stats", (route) => route.fulfill({ json: { value: null } }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
@@ -199,6 +200,7 @@ test("one hearth follows distance and visibility, seats and doors release their 
 
 test("brew, serve, pickup and sip sound once, then a persisted mute silences every action", async ({ page }) => {
   const { trace, errors, profile, toggle, arcade, openBar } = await visit(page);
+  test.setTimeout(90_000 + ROOM_JOIN_TIMEOUT_MS);
   const order = async () => {
     await openBar();
     await page.getByRole("button", { name: "Hot Cocoa" }).click();
@@ -206,7 +208,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   // The closer stool owns E, so the tray glows without a second pill.
   const pickup = async () => {
     await expect.poll(() => haloOpacity(page, "pickup:bar-counter"), { timeout: 10_000 }).toBeGreaterThan(0);
-    await page.keyboard.press("f");
+    await page.keyboard.press("c");
   };
   const sip = page.getByRole("button", { name: /^Sip Hot Cocoa/ });
   await order();
@@ -215,7 +217,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await pickup();
   await expect.poll(trace).toMatchObject({ tones: 13 });
   await sip.click();
-  await page.keyboard.press("f");
+  await page.keyboard.press("c");
   await expect.poll(trace).toMatchObject({ tones: 17, bursts: 8, active: 1 });
 
   await profile.click();
@@ -241,7 +243,7 @@ test("brew, serve, pickup and sip sound once, then a persisted mute silences eve
   await expect(toggle).not.toBeChecked();
   await openRooms(page);
   await arcade.click();
-  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   expect(await trace()).toEqual({ loops: 0, tones: 0, bursts: 0, level: 0, active: 0 });
   expect(errors).toEqual([]);
 });

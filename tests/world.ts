@@ -1,4 +1,5 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type WebSocketRoute } from "@playwright/test";
+import type { ClientMessage } from "../party/protocol";
 import type { Camera, Mesh, MeshBasicMaterial, Scene } from "three";
 import type { Vec3 } from "../src/sdk/types";
 
@@ -11,6 +12,19 @@ declare global {
     cafeWatchers?: Map<string, { check: RenderWatcher; matched: boolean }>;
     cafePartyWelcomed?: string;
   }
+}
+
+// Connected guests wait for the room to accept a new counter ticket.
+export function acceptOrders(socket: WebSocketRoute, joins?: ClientMessage[]) {
+  socket.onMessage((raw) => {
+    const message = JSON.parse(String(raw)) as ClientMessage;
+    if (message.type === "join") {
+      joins?.push(message);
+      socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, roomState: {}, recentChat: [] }));
+    } else if (message.type === "update_profile" && message.order?.phase === "preparing") {
+      socket.send(JSON.stringify({ type: "player_updated", player: { id: "me", order: message.order } }));
+    }
+  });
 }
 
 export async function openRooms(page: Page) {

@@ -4,7 +4,7 @@ import { hudParchment } from "./hudStyles";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { MathUtils, Matrix4, type Mesh, type MeshBasicMaterial, type PlaneGeometry, type Texture } from "three";
+import { MathUtils, Matrix4, PlaneGeometry, type Mesh, type MeshBasicMaterial, type Texture } from "three";
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
@@ -27,6 +27,8 @@ function paintHalo() {
     ctx.fillRect(0, 0, 256, 256);
   });
 }
+
+const sharedHaloGeometry = new PlaneGeometry();
 
 function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }: {
   id: string;
@@ -56,11 +58,11 @@ function Halo({ id, texture, radii, height, vertical, intensity, reducedMotion }
       ref={ref}
       name={"halo:" + id}
       visible={false}
+      geometry={sharedHaloGeometry}
       position={vertical ? [0, 0, 0.08] : [0, height, 0]}
       rotation={[vertical ? 0 : -Math.PI / 2, 0, 0]}
       raycast={() => null}
     >
-      <planeGeometry />
       <meshBasicMaterial map={texture} transparent opacity={0} depthWrite={false} toneMapped={false} />
     </mesh>
   );

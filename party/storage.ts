@@ -22,6 +22,11 @@ export const STORAGE_CHAT_KEY = "chat_history";
 export const STORAGE_HEARTH_KEY = "tavern_hearth";
 export const STORAGE_STATE_PREFIX = "state:";
 
+// Only the basement server writes this bounded snapshot, not guest content.
+export function discoBallKey(room: string, namespace: string) {
+  return room === "basement" && namespace === room ? "discoBall" : undefined;
+}
+
 const WORLD_BOUND = 200;
 
 export type RoomStorage = Pick<DurableObjectStorage, "get" | "put" | "delete" | "list">;
@@ -195,6 +200,7 @@ export async function loadRoomState(
       const remainder = storageKey.slice(STORAGE_STATE_PREFIX.length);
       const parts = remainder.split(":");
       const [namespace, key] = parts;
+      const discoBall = discoBallKey(roomName, namespace);
       const size = jsonByteLength(value);
       let bucket = parts.length === 2 ? roomState.get(namespace) : undefined;
       // Garbage-collect anything a registered module could not have saved,
@@ -205,8 +211,8 @@ export async function loadRoomState(
         value === undefined || size > MAX_STATE_BYTES ||
         (namespace === roomName && key === "overheadLightsOn"
           ? typeof value !== "boolean"
-          : bucket && overQuota(
-              namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined),
+          : key !== discoBall && bucket && overQuota(
+              namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined, discoBall),
               size,
             ))
       ) {

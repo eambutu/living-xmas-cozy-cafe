@@ -3,18 +3,20 @@
 import React from "react";
 import { useRoomLiveState } from "@sdk";
 import { RoomLightingContext, useRoomLightingController } from "@/sdk/RoomLighting";
-import type { AmbientLight, DirectionalLight, Group, HemisphereLight } from "three";
+import { MeshBasicMaterial, type AmbientLight, type DirectionalLight, type Group, type HemisphereLight } from "three";
 import { initialCandles } from "../../party/candles";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useWorldContext } from "./WorldProvider";
 import { ModuleErrorBoundary } from "./ModuleErrorBoundary";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { LocalPlayerController } from "./LocalPlayerController";
-import { directionalShadows } from "@/sdk/style";
+import { directionalShadows, isCompactViewport } from "@/sdk/style";
 import { atmosphere, WorldClockContext, worldHour } from "@/sdk/worldClock";
 import { WorldTargets } from "./WorldTargets";
 import type { ServingTarget } from "./features/servings/servingTargets";
 import type { Target } from "./interactions";
+
+const invisibleHitMaterial = new MeshBasicMaterial({ visible: false });
 
 function PortalMarker({ targetExists }: { targetExists: boolean }) {
   return (
@@ -71,9 +73,8 @@ function PlacedServing({ target }: { target: ServingTarget }) {
           <target.Component name={target.recipe.name} ready={!target.preparing} remaining={target.remaining} />
         </ModuleErrorBoundary>
       )}
-      <mesh position={[0, 0.18, 0]}>
-        <cylinderGeometry args={[0.33, 0.33, 0.36, 20]} />
-        <meshBasicMaterial visible={false} />
+      <mesh position={[0, 0.18, 0]} material={invisibleHitMaterial}>
+        <cylinderGeometry args={[0.33, 0.33, 0.36, 12]} />
       </mesh>
     </group>
   );
@@ -109,14 +110,12 @@ function TargetModel({ target }: { target: Target }) {
       // Room furniture is instanced. Give each cushion its own hit volume.
       return (
         <group rotation={[0, backrest?.rotationY ?? rotationY, 0]}>
-          <mesh position={[0, height - 0.08, 0]}>
+          <mesh position={[0, height - 0.08, 0]} material={invisibleHitMaterial}>
             <cylinderGeometry args={[radius, radius, 0.24, 12]} />
-            <meshBasicMaterial visible={false} />
           </mesh>
           {backrest && (
-            <mesh position={[0, height + backrest.height / 2, -backrest.setback]} rotation={[backrest.tilt, 0, 0]}>
+            <mesh position={[0, height + backrest.height / 2, -backrest.setback]} rotation={[backrest.tilt, 0, 0]} material={invisibleHitMaterial}>
               <boxGeometry args={[backrest.width, backrest.height, backrest.depth]} />
-              <meshBasicMaterial visible={false} />
             </mesh>
           )}
         </group>
@@ -255,6 +254,7 @@ function WorldClock({ time, vignette }: {
 }) {
   const { activeRoom, serverNow } = useWorldContext();
   const clock = React.useRef(atmosphere(time ?? worldHour(serverNow())));
+  const lastVignetteOpacity = React.useRef<string>("");
   useFrame((_, delta) => {
     const hour = time ?? worldHour(serverNow());
     if (hour !== clock.current.hour || !clock.current.settled) {
@@ -262,8 +262,11 @@ function WorldClock({ time, vignette }: {
       atmosphere(hour, clock.current, Math.min(delta, 0.25));
     }
     if (vignette.current) {
-      const opacity = activeRoom.slug === "tavern" ? 1 - 0.75 * clock.current.daylight : 1;
-      vignette.current.style.opacity = opacity.toFixed(2);
+      const next = (activeRoom.slug === "tavern" ? 1 - 0.75 * clock.current.daylight : 1).toFixed(2);
+      if (next !== lastVignetteOpacity.current) {
+        lastVignetteOpacity.current = next;
+        vignette.current.style.opacity = next;
+      }
     }
   }, -3);
   return (
@@ -276,6 +279,7 @@ function WorldClock({ time, vignette }: {
 export function WorldCanvas({ time }: { time: number | null }) {
   const { selfPlayer, activeRoom, connected } = useWorldContext();
   const vignette = React.useRef<HTMLDivElement>(null);
+  const compact = React.useMemo(() => isCompactViewport(), []);
   return (
     <div
       className="h-full w-full"
@@ -294,7 +298,7 @@ export function WorldCanvas({ time }: { time: number | null }) {
         style={{ overflow: "clip", touchAction: "pinch-zoom" }}
         shadows="soft"
         flat
-        dpr={[1, 1.5]}
+        dpr={compact ? 1 : [1, 1.5]}
         camera={{ position: [0, 8.4, 15.3], rotation: [-0.415, 0, 0], near: 0.5, fov: 27 }}
       >
         {/* Keep the renderer, but start each room with fresh pose and camera refs. */}

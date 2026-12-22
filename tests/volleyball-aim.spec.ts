@@ -7,6 +7,15 @@ import {
 import type { VolleyballState } from "../src/content/rooms/beach/Volleyball";
 import { observeWorld, pauseBeforeWalking } from "./world";
 
+test("first-person keys steer like the walk stick, including before the first step", () => {
+  const player = { walking: false, rotationY: 0 };
+  const forward = new Set(["w"]);
+  expect(aimTarget(true, player, false, forward, Math.PI)[1]).toBeCloseTo(2.35);
+  expect(sameSideBumpTarget(true, player, null, forward, Math.PI)[1]).toBeCloseTo(2);
+  expect(aimTarget(true, player, false, forward, Math.PI / 2)[0]).toBeCloseTo(NET_X + 1.5);
+  expect(aimTarget(true, { ...player, walking: true }, false, undefined, Math.PI)[1]).toBeCloseTo(2.35);
+});
+
 test("movement steers across the opposite half and clears the tape even on short dinks", () => {
   for (const west of [true, false]) {
     const aim = (rotationY: number) => aimTarget(west, { walking: true, rotationY });

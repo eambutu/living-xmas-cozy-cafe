@@ -29,6 +29,7 @@ export function readWalkDirection(
   stick: WalkDirection,
   out: WalkDirection,
   before = Infinity,
+  yaw?: number,
 ): WalkDirection {
   let x = stick.x;
   let z = stick.z;
@@ -36,8 +37,15 @@ export function readWalkDirection(
   if ((keys.get("s") ?? Infinity) < before || (keys.get("arrowdown") ?? Infinity) < before) z += 1;
   if ((keys.get("a") ?? Infinity) < before || (keys.get("arrowleft") ?? Infinity) < before) x -= 1;
   if ((keys.get("d") ?? Infinity) < before || (keys.get("arrowright") ?? Infinity) < before) x += 1;
-  out.x = x;
-  out.z = z;
+  if (yaw !== undefined) {
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    out.x = x * cos + z * sin;
+    out.z = z * cos - x * sin;
+  } else {
+    out.x = x;
+    out.z = z;
+  }
   return out;
 }
 
@@ -156,8 +164,8 @@ export function useKeyboardWalk({
     };
   }, [keys, localPlayer, stand, walkInput, velocity, autoWalk, cancelTransition, stopFollowing]);
 
-  const readInput = (): WalkDirection =>
-    readWalkDirection(keys, walkInput.current, inputScratch);
+  const readInput = (yaw?: number): WalkDirection =>
+    readWalkDirection(keys, walkInput.current, inputScratch, Infinity, yaw);
 
   const stepManualWalk = (
     dt: number,
@@ -165,6 +173,7 @@ export function useKeyboardWalk({
     player: PlayerState,
     floor: Floor,
     input: WalkDirection,
+    yaw?: number,
   ): Vec3 => {
     // Only credit time after the thumb left the dead zone or a key went down.
     const stick = walkInput.current;
@@ -192,7 +201,7 @@ export function useKeyboardWalk({
       let cursor = now - duration * 1000;
       for (const leg of stick.legs) {
         if (leg.until <= cursor) continue;
-        const legDir = readWalkDirection(keys, leg, legScratch, leg.until);
+        const legDir = readWalkDirection(keys, leg, legScratch, leg.until, yaw);
         nextPosition = advanceStride(nextPosition, velocity, legDir, (leg.until - cursor) / 1000, player.gait, floor);
         cursor = leg.until;
       }
@@ -205,11 +214,11 @@ export function useKeyboardWalk({
       const end = cursor + duration * 1000;
       for (const pressedAt of keys.values()) {
         if (pressedAt <= cursor || pressedAt >= end) continue;
-        const legDir = readWalkDirection(keys, walkInput.current, legScratch, pressedAt);
+        const legDir = readWalkDirection(keys, walkInput.current, legScratch, pressedAt, yaw);
         nextPosition = advanceStride(nextPosition, velocity, legDir, (pressedAt - cursor) / 1000, player.gait, floor);
         cursor = pressedAt;
       }
-      const endDir = readWalkDirection(keys, walkInput.current, legScratch, end);
+      const endDir = readWalkDirection(keys, walkInput.current, legScratch, end, yaw);
       nextPosition = advanceStride(nextPosition, velocity, endDir, (end - cursor) / 1000, player.gait, floor);
     } else {
       nextPosition = advanceStride(nextPosition, velocity, input, duration, player.gait, floor);
