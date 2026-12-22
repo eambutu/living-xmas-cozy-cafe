@@ -351,10 +351,7 @@ async function loadPrompters() {
   const rows: unknown[] = [];
   for (let page = 1; page <= promptersMaxPages; page++) {
     const path = `issues?state=all&labels=intake&sort=created&direction=desc&per_page=${promptersPageSize}&page=${page}`;
-    const result = page === 1
-      ? await list(path, signal, undefined, activeToken)
-      : await list(path, signal, undefined, activeToken).catch(() => null);
-    if (!result) break;
+    const result = await list(path, signal, undefined, activeToken);
     activeToken = result.token;
     rows.push(...result.rows);
     if (!result.authenticated || result.rows.length < promptersPageSize) break;

@@ -181,6 +181,15 @@ test("prompters paginate past 100 intake issues when authenticated and stop at p
     expect(boundedPages).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(((await boundedRes.json()) as Prompter[])[0].ideas).toBe(1000);
 
+    // Later-page failure returns 503 instead of caching truncated rankings
+    feedCache.prompters = undefined;
+    global.fetch = async input => {
+      const page = Number(new URL(String(input)).searchParams.get("page") ?? "1");
+      if (page === 1) return Response.json(Array.from({ length: 100 }, (_, i) => intake(900 - i, "Maple")));
+      return new Response(null, { status: 503 });
+    };
+    expect((await GET(request())).status).toBe(503);
+
     // Unauthenticated stops after page 1 even when page 1 has 100 rows
     delete process.env.GITHUB_TOKEN;
     feedCache.prompters = undefined;
