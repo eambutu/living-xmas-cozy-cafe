@@ -1,0 +1,374 @@
+import { expect, test } from "@playwright/test";
+import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
+import { visit } from "./basement-helpers";
+import { project } from "./world";
+
+test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
+  const row = {
+    number: 50, state: "open", title: "A book nook", updated_at: "2026-12-20T04:51:38Z",
+    labels: ["roadmap", { name: "status:triage" }, "area:rooms", "status:in-progress"],
+    body: "Depends on #45",
+  };
+  const [issue] = parseIssue(row);
+  expect(issue).toMatchObject({ area: "Rooms", status: "intake", dependsOn: [] });
+  expect(issue).not.toHaveProperty("body");
+  expect(parseIssue({ ...row, labels: ["Status:Triage"] })[0]).toMatchObject({ area: "AI Triage", status: "intake" });
+  expect(parseIssue({ ...row, state: "closed" })).toEqual([]);
+  expect(parseIssue({ ...row, pull_request: {} })).toEqual([]);
+  expect(parseIssue({ ...row, title: "Shop now" })).toEqual([]);
+  expect(parseIssue({ ...row, title: "Join our crypto airdrop" })).toEqual([]);
+  expect(parseIssue({ ...row, user: { login: "Free-Crypto" } })).toEqual([]);
+  expect(parseIssue({ ...row, body: "Use this discount code" })).toEqual([]);
+
+  const [pull] = parsePull({ ...row, number: 51, body: "Closes #50" });
+  const feed = { issues: [issue], pulls: [pull], sampleIssues: false, samplePulls: false };
+  for (const tab of ["Board", "Roadmap", "My Tasks"] as const) {
+    const { lanes, linkedPulls } = factory(feed, tab, [50]);
+    expect(linkedPulls.get(50)).toEqual([pull]);
+    expect(filterLanes(lanes, { query: "status:triage", area: "Rooms" }).Intake).toEqual([issue]);
+    expect(Object.values(lanes).flat()).toEqual([issue]);
+  }
+  expect(factory(feed, "PRs").lanes["Open PR"]).toEqual([pull]);
+  const guest = parseIssue({ ...row, labels: ["intake"] });
+  expect(factory({ ...feed, issues: guest, pulls: [{ ...pull, checks: "failed" }] }).lanes["Needs Fix"]).toEqual(guest);
+});
+
+test("the wall, overlay and parcel line share one stage per linked task", () => {
+  const base = { state: "open", title: "Factory work", updated_at: "2026-12-20T18:00:00Z" };
+  const [issue] = parseIssue({ ...base, number: 145, labels: ["roadmap", "area:ci", "status:in-progress"] });
+  expect(issue.area).toBe("Factory");
+  const [pr] = parsePull({ ...base, number: 167, labels: ["area:factory"], body: "Closes #145" });
+  const feed = { issues: [issue], pulls: [pr], sampleIssues: false, samplePulls: false };
+  expect(factory({ ...feed, pulls: [] }).lanes.Building).toEqual([issue]);
+  for (const [stage, fields] of [
+    ["Building", { draft: true }], ["Checks pending", { checks: "running" }], ["Checks pending", { checks: "pending" }],
+    ["Needs Fix", { checks: "failed" }], ["Needs Fix", { conflicts: true }],
+    ["Ready / In Review", { checks: "passed" }], ["Open PR", {}], ["Open PR", { checks: "unknown" }],
+    ["Open PR", { checks: "not-found" }], ["Open PR", { checks: "stale" }],
+    ["Open PR", { checks: "cancelled" }], ["Open PR", { checks: "merge-unconfirmed" }],
+  ] as const) {
+    for (const tab of ["Board", "PRs", "Roadmap", "My Tasks"] as const) {
+      const pull = { ...pr, ...fields };
+      const { lanes } = factory({ ...feed, pulls: [pull] }, tab, [issue.number]);
+      const expected = tab === "PRs" ? pull : issue;
+      expect(lanes[stage]).toEqual([expected]);
+      expect(Object.values(lanes).flat()).toEqual([expected]);
+    }
+  }
+  const held = factory({ ...feed, issues: [{ ...issue, dependsOn: [99] }] });
+  expect(held.hasHolds).toBe(true);
+  expect(held.lanes.Blocked).toHaveLength(0);
+  expect(factory(feed).hasHolds).toBe(false);
+  const standalone = { ...pr, number: 170, linkedIssues: [999], checks: "running" as const };
+  const multiple = factory({ ...feed, pulls: [pr, { ...pr, number: 169, conflicts: true }, standalone] });
+  expect(multiple.lanes["Needs Fix"]).toEqual([issue]);
+  expect(multiple.lanes["Checks pending"]).toEqual([standalone]);
+  expect(Object.values(multiple.lanes).flat()).toHaveLength(2);
+});
+
+test("Factory counts completed tasks once and keeps standalone merges and partial work visible", () => {
+  const base = { state: "closed", title: "Ship the reading nook", updated_at: "2026-12-20T18:00:00Z", labels: ["area:rooms"] };
+  const [done] = parseIssue({ ...base, number: 10 });
+  const [queued] = parseIssue({ ...base, number: 11, state: "open" });
+  const [merged] = parsePull({ ...base, number: 20, body: "Closes #10", merged_at: base.updated_at });
+  const partial = { ...merged, number: 21, linkedIssues: [11] };
+  const standalone = { ...merged, number: 22, linkedIssues: [999] };
+  const feed = { issues: [done, queued], pulls: [merged, partial, standalone], sampleIssues: false, samplePulls: false };
+  const { lanes, linkedPulls } = factory(feed);
+  expect(lanes.Shipped).toEqual([done, standalone]);
+  expect(lanes.Queued).toEqual([queued]);
+  expect(Object.values(lanes).flat()).toHaveLength(3);
+  expect(filterLanes(lanes, { query: "#20", area: "Rooms", linkedPulls }).Shipped).toEqual([done]);
+  expect(filterLanes(lanes, { query: "#21", linkedPulls }).Queued).toEqual([queued]);
+  expect(factory(feed, "My Tasks", [10]).lanes.Shipped).toEqual([done]);
+  expect(factory(feed, "PRs").lanes.Shipped).toEqual(feed.pulls);
+  expect(Object.values(factory(feed, "Roadmap").lanes).flat()).toEqual([queued]);
+  const followUp = { ...merged, number: 23, state: "open" as const, merged: false };
+  for (const view of ["Board", "My Tasks"] as const) {
+    const result = factory({ ...feed, pulls: [merged, followUp] }, view, [10]);
+    expect(result.lanes.Shipped).toEqual([done]);
+    expect(result.lanes["Open PR"]).toEqual([]);
+    expect(result.linkedPulls.get(10)).toEqual([merged, followUp]);
+  }
+});
+
+test("Factory recent activity orders tasks across stages by the newest issue or PR update", () => {
+  const base = { state: "open", title: "Light the path", updated_at: "2026-12-20T18:00:00Z", labels: ["area:rooms"] };
+  const [issue] = parseIssue({ ...base, number: 10 });
+  const [done] = parseIssue({ ...base, number: 11, state: "closed", updated_at: "2026-12-20T20:00:00Z" });
+  const [pr] = parsePull({ ...base, number: 20, body: "Closes #10", updated_at: "2026-12-20T21:00:00Z" });
+  const standalone = { ...pr, number: 21, linkedIssues: [], updatedAt: "2026-12-20T19:00:00Z" };
+  const { lanes, linkedPulls } = factory({
+    issues: [issue, done, { ...issue, number: 12, updatedAt: "" }],
+    pulls: [standalone, pr, { ...pr, number: 22, updatedAt: issue.updatedAt }],
+    sampleIssues: false, samplePulls: false,
+  });
+  const rows = recentActivity(lanes, linkedPulls);
+  expect(rows.map(row => row.item.number)).toEqual([10, 11, 21, 12]);
+  expect(rows[0].updatedAt).toBe(Date.parse(pr.updatedAt));
+  expect(recentActivity(lanes, linkedPulls, ["Shipped"]).map(row => row.item)).toEqual([done]);
+  expect(lanes["Open PR"]).toEqual([issue, standalone]);
+});
+
+test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed checks", async ({ page }) => {
+  const row = { state: "open", updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" } };
+  const issues = [
+    "Plant a winter herb garden", "Add a reading nook", "Light the snowy path", "Send a postcard",
+  ].flatMap((title, index) => parseIssue({ ...row, title, number: 100 + index, labels: ["area:rooms"] }));
+  const pulls = issues.slice(1).flatMap(issue => parsePull({
+    ...row, number: issue.number + 10, title: issue.title, body: "Closes #" + issue.number, labels: ["roadmap"],
+  }));
+  pulls[0].draft = true;
+  pulls[1].title = "Install lanterns";
+  pulls[1].updatedAt = "2026-12-21T19:00:00Z";
+  pulls[2].checks = "pending";
+  issues.push(...parseIssue({ ...row, number: 104, title: "A book nook", labels: ["roadmap", "status:triage", "area:rooms"] }));
+  issues.push(...parseIssue({ ...row, number: 105, title: "A tea cart", labels: ["area:rooms"] }));
+  const feed: WorldFeed = { issues, pulls, sampleIssues: false, samplePulls: false };
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+  }));
+  await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?open=world-feed");
+  const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+  const allIssues = sheet.getByRole("button", { name: "All issues", exact: true });
+  await expect(allIssues).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByRole("button", { name: /^(All|PRs|Roadmap)$/ })).toHaveCount(0);
+  await expect(sheet.getByRole("article").filter({ hasText: issues[0].title })).toContainText("No linked PR in this feed");
+  await expect(sheet.getByRole("link", { name: /PR #111 · Draft/ })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: /PR #112 · Checks unavailable here/ })).toHaveAttribute("href", pulls[1].url);
+  await expect(sheet.getByRole("link", { name: /PR #113 · Checks pending/ })).toBeVisible();
+  await expect(sheet.locator("section[data-stage='Queued']").getByRole("article")).toHaveCount(2);
+  const rows = sheet.getByRole("article");
+  await expect(rows).toHaveCount(6);
+  expect(await rows.evaluateAll(nodes => nodes.every((node, index) =>
+    !index || node.getBoundingClientRect().top >= nodes[index - 1].getBoundingClientRect().bottom))).toBe(true);
+  await page.screenshot({ path: "smoke-screenshots/factory-states.png" });
+  await sheet.getByRole("button", { name: "Recent activity" }).click();
+  await expect(rows).toHaveCount(6);
+  await expect(rows.first()).toContainText("Light the snowy path");
+  await expect(rows.first()).toContainText("Open PR");
+  await expect(rows.first().locator("time")).toHaveAttribute("datetime", "2026-12-21T19:00:00.000Z");
+  await page.screenshot({ path: "smoke-screenshots/factory-recent.png" });
+  await sheet.getByRole("button", { name: "Comment on PR #112" }).click();
+  const draft = sheet.getByLabel("Comment on #112");
+  await draft.fill("Please keep this draft");
+  await allIssues.click();
+  await expect(rows.first()).toContainText("A book nook");
+  await expect(draft).toHaveValue("Please keep this draft");
+  await sheet.getByRole("button", { name: "1 Intake" }).click();
+  await expect(sheet.getByRole("article")).toHaveCount(1);
+  await expect(sheet.getByRole("link", { name: /#104.*A book nook/ })).toHaveAttribute("href", repoUrl + "/issues/104");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await sheet.getByRole("button", { name: "Recent activity" }).click();
+  await sheet.getByRole("button", { name: "1 Open PR" }).click();
+  await expect(sheet.getByRole("article")).toHaveCount(1);
+  await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
+  await expect(sheet.getByRole("link", { name: "Checks for PR #112" })).toHaveAttribute("href", pulls[1].url + "/checks");
+  await expect(sheet.getByRole("button", { name: "Comment on issue #102" })).toBeVisible();
+  await expect(draft).toHaveValue("Please keep this draft");
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await sheet.getByRole("searchbox").fill("lanterns #112");
+  await expect(sheet.getByRole("status")).toContainText("1 matching task");
+  await expect(sheet.getByRole("article")).toContainText("Install lanterns");
+  expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: "smoke-screenshots/factory-open-pr.png" });
+  await page.route("**/api/github/comment", route => route.fulfill({
+    status: 401, json: { error: "Your GitHub session expired." },
+  }));
+  await sheet.getByRole("button", { name: "Comment on PR #112" }).click();
+  await expect(draft).toHaveValue("Please keep this draft");
+  await sheet.getByRole("button", { name: "Post comment" }).click();
+  await expect(sheet.getByRole("alert")).toContainText("Your GitHub session expired.");
+  await expect(draft).toHaveValue("Please keep this draft");
+  await expect(sheet.getByRole("article").getByRole("button", { name: "Sign in with GitHub", exact: true })).toBeVisible();
+});
+
+test("factory plain-text search matches literal tokens across fields and composes with filters", () => {
+  expect(searchTokens("")).toEqual([]);
+  expect(searchTokens("   \t\n  ")).toEqual([]);
+  expect(searchTokens("  Rooftop   #12 ")).toEqual(["rooftop", "#12"]);
+
+  const base = { state: "open" as const, updated_at: "2026-12-20T18:00:00Z" };
+  const [issueA] = parseIssue({
+    ...base, number: 154, title: "Factory view: add plain-text search bar",
+    labels: ["roadmap", "area:factory", "status:in-progress"], user: { login: "Maple" }, body: "",
+  });
+  const [issueB] = parseIssue({
+    ...base, number: 155, title: "Open the rooftop observatory",
+    labels: ["roadmap", "area:rooms", "status:queued"], user: { login: "Cedar" }, body: "",
+  });
+  const [linkedPr] = parsePull({
+    ...base, number: 201, title: "Implement board search",
+    labels: ["area:factory"], user: { login: "devin-ai-integration[bot]" },
+    body: "Closes #154",
+  });
+  const [standalonePr] = parsePull({
+    ...base, number: 202, title: "Polish cocoa steam",
+    labels: ["area:cozy-gameplay"], user: { login: "eambutu" },
+    body: "Part of #999",
+  });
+  const feed: WorldFeed = {
+    issues: [issueA, issueB],
+    pulls: [{ ...linkedPr, checks: "running" }, { ...standalonePr, checks: "passed" }],
+    sampleIssues: false,
+    samplePulls: false,
+  };
+  const board = factory(feed);
+
+  // Empty and whitespace queries are no-ops.
+  expect(matchesSearch(issueA, "", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "   ", board.linkedPulls)).toBe(true);
+
+  // Case-insensitive title, #number, area, label, author, and linked PR matching.
+  expect(matchesSearch(issueA, "PLAIN-TEXT", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "#154", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "154", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "factory maple", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "@maple status:in-progress", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "#201 [bot]", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, "pull request #201", board.linkedPulls)).toBe(true);
+  expect(matchesSearch(issueA, ".*")).toBe(false);
+  expect(matchesSearch(standalonePr, "#999 eambutu")).toBe(true);
+  expect(matchesSearch(standalonePr, "pull request cocoa")).toBe(true);
+
+  // Missing bookmarked issue matching.
+  expect(matchesMissingIssue(321, "")).toBe(true);
+  expect(matchesMissingIssue(321, "#321")).toBe(true);
+  expect(matchesMissingIssue(321, "issue 321")).toBe(true);
+  expect(matchesMissingIssue(321, "observatory")).toBe(false);
+
+  // Composing search with tab and area filters updates stage lane counts accurately.
+  const allFiltered = filterLanes(board.lanes, { query: "factory #201", linkedPulls: board.linkedPulls });
+  expect(allFiltered["Checks pending"]).toEqual([issueA]);
+  expect(allFiltered.Queued).toEqual([]);
+  expect(allFiltered["Ready / In Review"]).toEqual([]);
+
+  const areaAndSearch = filterLanes(board.lanes, {
+    query: "rooftop",
+    area: "Rooms",
+    linkedPulls: board.linkedPulls,
+  });
+  expect(areaAndSearch.Queued).toEqual([issueB]);
+  expect(areaAndSearch["Checks pending"]).toEqual([]);
+  const gameplay = filterLanes(board.lanes, { query: "cocoa", area: "Cozy Gameplay" });
+  expect(Object.values(gameplay).flat()).toEqual([feed.pulls[1]]);
+  expect(recentActivity(gameplay, board.linkedPulls).map(row => row.item)).toEqual([feed.pulls[1]]);
+  const ci = { ...standalonePr, labels: ["Area:CI"] };
+  const infra = { ...standalonePr, number: 203, labels: ["area:infra-security"] };
+  const pullsOnly = factory({ ...feed, issues: [], pulls: [ci, infra] });
+  expect(filterLanes(pullsOnly.lanes, { area: "Factory" })["Open PR"]).toEqual([ci]);
+  expect(filterLanes(pullsOnly.lanes, { area: "Infra & Security" })["Open PR"]).toEqual([infra]);
+
+  const wrongArea = filterLanes(board.lanes, {
+    query: "rooftop",
+    area: "Factory",
+    linkedPulls: board.linkedPulls,
+  });
+  expect(Object.values(wrongArea).flat()).toEqual([]);
+
+  const mineBoard = factory(feed, "My Tasks", [154, 155]);
+  const mineFiltered = filterLanes(mineBoard.lanes, { query: "cedar", linkedPulls: mineBoard.linkedPulls });
+  expect(mineFiltered.Queued).toEqual([issueB]);
+  expect(mineFiltered["Checks pending"]).toEqual([]);
+});
+
+for (const [device, width, height] of [
+  ["desktop", 1280, 720],
+  ["tablet", 1024, 768],
+  ["phone", 390, 844],
+] as const) {
+  test.describe(`Factory board on ${device}`, () => {
+    const touch = device !== "desktop";
+    test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
+
+    test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const cards = sheet.getByRole("article");
+      const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
+      if (touch) await card.scrollIntoViewIfNeeded();
+      else await card.hover();
+      const before = await sheet.evaluate(el => el.scrollTop);
+      if (touch) {
+        const session = await page.context().newCDPSession(page);
+        const { x, y } = await card.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        });
+        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 160 }] });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        await page.mouse.wheel(0, 160);
+      }
+      await expect.poll(() => sheet.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
+      await sheet.evaluate(el => el.scrollTop = el.scrollHeight);
+      await expect(cards.last()).toBeInViewport({ ratio: 1 });
+      await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
+test("Basement world-feed search filters cards, isolates keyboard shortcuts, and clears on Escape", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+  await visit(page, "basement", [0, 0, 0]);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("world-feed-display"));
+  const point = await project(page, [-2.8, 2.86, -4.7]);
+  await page.mouse.click(point.x, point.y);
+
+  const wall = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(wall).toBeVisible();
+  const search = wall.getByRole("searchbox", { name: "Search factory tasks" });
+  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  const playerPos = () => page.evaluate(() => {
+    const p = window.cafeScene.getObjectByName("local-player")!.position;
+    return [p.x, p.z] as const;
+  });
+  const before = await playerPos();
+
+  // Typing WASD and world-shortcut letters filters cards without moving the avatar or opening chat.
+  await search.click();
+  await page.keyboard.type("rooftop rooms", { delay: 10 });
+  await expect(search).toHaveValue("rooftop rooms");
+  await expect(wall.getByRole("status")).toContainText("1 matching task");
+  await expect(pipeline.getByRole("button", { name: "1 Building", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("button", { name: "0 Shipped", exact: true })).toBeVisible();
+  await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
+  await expect(wall.locator("article.factory-ticket")).toContainText("Open the rooftop observatory");
+
+  // Press world shortcut keys while focused in search; overlay stays open and avatar stays put.
+  await page.keyboard.type(" wasdeqbfr/");
+  await page.keyboard.press("Enter");
+  await expect(wall).toBeVisible();
+  await expect(wall.getByText("No matching tasks")).toBeVisible();
+  const after = await playerPos();
+  expect(Math.hypot(after[0] - before[0], after[1] - before[1])).toBeLessThan(0.01);
+
+  // Empty-state Clear search restores all cards and refocuses the search box.
+  await wall.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await expect(pipeline.getByRole("button", { name: "5 Shipped", exact: true })).toBeVisible();
+
+  // Area filters work directly on the board; Escape clears search even from a filter button.
+  await search.fill("#19");
+  const areaButton = wall.getByRole("group", { name: "Filter tasks by area" }).getByRole("button", { name: "Cozy Gameplay" });
+  await areaButton.click();
+  await expect(areaButton).toBeFocused();
+  await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
+  await expect(wall.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
+  await page.keyboard.press("Escape");
+  await expect(wall).toBeVisible();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await expect(wall).toBeHidden();
+});
