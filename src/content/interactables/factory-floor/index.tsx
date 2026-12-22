@@ -325,9 +325,14 @@ export default defineInteractable({
   position: origin,
   // Keep the parent prompt inside the assembly press.
   interactionRadius: 1,
-  colliders: Object.values(bays).map(({ x, z, yaw, scale }) => ({
-    x, z, width: padSize * scale, depth: padSize * scale, rotationY: yaw,
-  })),
+  colliders: [
+    // Fill the unreachable pockets between the angled gantries and the back wall
+    // so a guest here when the Factory is re-enabled returns to spawn.
+    { x: 0.7, z: -1.27, width: 13.6, depth: 0.82 },
+    ...Object.values(bays).map(({ x, z, yaw, scale }) => ({
+      x, z, width: padSize * scale, depth: padSize * scale, rotationY: yaw,
+    })),
+  ],
   Component: Dispatch,
   stations,
   Overlay: Manifest,

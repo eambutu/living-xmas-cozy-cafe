@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
-import { buildFloor, canStand, stationRoute, toWorld } from "../src/core/floor";
+import { buildFloor, canStand, restorePosition, stationRoute, toWorld } from "../src/core/floor";
 import { dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
 import { hologram } from "../src/content/interactables/factory-floor/hologram";
 import { boxColor, rack } from "../src/content/interactables/factory-floor/workshop";
@@ -89,12 +89,24 @@ test("factory floor leaves the former signpost clear and each machine reachable 
   expect(Math.hypot(line.position[0] - formerSign[0], line.position[2] - formerSign[2]))
     .toBeGreaterThan(line.interactionRadius!);
   expect(line.stations).toHaveLength(7);
-  expect(line.colliders).toHaveLength(7);
+  expect(line.colliders).toHaveLength(8); // Seven pads and the rear wall clearance.
   // The former continuous counter is now an open cross aisle.
   for (let x = 8.5; x < 22; x += 0.25) expect(canStand([x, 0, -0.4], floor)).toBe(true);
   for (const station of line.stations!) {
     expect(canStand(toWorld(line.position, station.position), floor)).toBe(false);
     expect(stationRoute(room.spawnPosition, toWorld(line.position, station.approach), floor)).not.toBeNull();
+  }
+});
+
+test("re-enabling the factory restores guests behind the rear gantries to spawn", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "basement")!;
+  const items = ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug);
+  const off = buildFloor(room, items.filter(item => item.slug !== "factory-floor"));
+  const on = buildFloor(room, items);
+  for (const x of [room.bounds.maxX, 20.46, 10.5]) {
+    const position: [number, number, number] = [x, 0, room.bounds.minZ];
+    expect(canStand(position, off)).toBe(true);
+    expect(restorePosition(position, on, room.spawnPosition)).toEqual(room.spawnPosition);
   }
 });
 
