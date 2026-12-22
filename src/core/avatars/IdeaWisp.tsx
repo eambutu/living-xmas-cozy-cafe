@@ -13,19 +13,15 @@ const finish = hit + 0.74;
 const sparks = 32;
 const { smoothstep } = THREE.MathUtils;
 
-function launch(actor: THREE.Group, floor: Floor, origin: THREE.Vector3, landing: THREE.Vector3) {
-  const screen = actor.getObjectByName("activity:phone")?.getObjectByName("screen");
-  if (!screen) return false;
-  screen.localToWorld(origin.set(0, 0.19, 0));
+function aim(actor: THREE.Group, floor: Floor, origin: THREE.Vector3, landing: THREE.Vector3) {
   const { x, y, z } = actor.position;
   const side = origin.x < x - 0.1 ? -1 : 1;
   // Prefer open floor beside the sender, not the table or terminal in front.
   for (const dx of [side, -side]) {
     landing.set(x + dx * 1.08, y + 0.045, z + 0.22);
-    if (canStand(landing.toArray(), floor)) return true;
+    if (canStand(landing.toArray(), floor)) return;
   }
   landing.set(x, y + 0.045, z);
-  return true;
 }
 
 // Sample the same arc for the light and its tapered tail, even at low frame rates.
@@ -65,12 +61,17 @@ export function IdeaWisp({ actor, floor, onDone }: {
     age.current += Math.min(delta, 0.16);
     if (t >= (reduced ? 1.4 : finish)) return onDone();
     if (t < lift) return;
-    // Freeze the launch in room space so walking away doesn't drag the impact.
-    if (!launched.current) {
-      launched.current = launch(actor.current, floor, origin, landing);
-      if (!launched.current) return;
+    // The glow stays on the phone; only a flying wisp detaches into room space.
+    if (reduced || !launched.current) {
+      const screen = actor.current.getObjectByName("activity:phone")?.getObjectByName("screen");
+      head.visible = !!screen;
+      if (!screen) return;
+      screen.localToWorld(origin.set(0, 0.19, 0));
+      if (!reduced) {
+        aim(actor.current, floor, origin, landing);
+        launched.current = true;
+      }
     }
-    head.visible = true;
     head.quaternion.copy(camera.quaternion);
     if (reduced) {
       head.position.copy(origin);
