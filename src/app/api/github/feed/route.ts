@@ -80,7 +80,6 @@ async function roadmap(token: string | null) {
   const signal = AbortSignal.timeout(5000);
   const items = new Map<number, RoadmapItem>();
   const commentCounts = new Map<number, number>();
-  let declines = 0;
   let health: WorldFeed["health"];
   const counts = { curated: 0, intake: 0, triage: 0 };
   let authenticated = false;
@@ -105,10 +104,7 @@ async function roadmap(token: string | null) {
       if (!parsed.length) continue;
       const item = parsed[0];
       if (items.has(item.number)) continue;
-      if (item.status === "Declined") {
-        if (declines >= maxRecentDeclines) continue;
-        declines++;
-      } else {
+      if (item.status !== "Declined") {
         const bucket = isTriage(item) ? "triage" : item.status === "intake" ? "intake" : "curated";
         if (counts[bucket] >= pageSize) continue;
         counts[bucket]++;
@@ -116,6 +112,13 @@ async function roadmap(token: string | null) {
       items.set(item.number, item);
       const count = commentCount(row);
       if (count) commentCounts.set(item.number, count);
+    }
+    // GitHub orders by edits, but the dashboard shows the most recent closures.
+    const declines = [...items.values()].filter(item => item.status === "Declined")
+      .sort((a, b) => (b.closedAt ?? b.updatedAt).localeCompare(a.closedAt ?? a.updatedAt));
+    for (const item of declines.slice(maxRecentDeclines)) {
+      items.delete(item.number);
+      commentCounts.delete(item.number);
     }
     if (!authenticated || rows.length < pageSize) break;
     if (page === maxPages || Object.values(counts).every(count => count >= pageSize)) {

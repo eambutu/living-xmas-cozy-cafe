@@ -4,8 +4,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { flushSync } from "react-dom";
 import type { InteractableDefinition } from "@/sdk/types";
 import { useVinyl } from "@/sdk/vinyl/player";
-import { useLiveVersion } from "../useLiveVersion";
-import { chatCommand } from "../Mentions";
+import { useLiveVersion } from "../features/live-update/useLiveVersion";
+import { chatCommand } from "../features/chat/Mentions";
 import { useDirectoryStore } from "../features/directory/DirectoryProvider";
 import { useInteractions } from "../features/interactions/InteractionsProvider";
 import { usePresence } from "../features/presence/PresenceProvider";
@@ -91,9 +91,9 @@ export function HudUiProvider({ children }: { children: React.ReactNode }) {
 
   const command = useMemo(() => chatCommand(chatInput), [chatInput]);
   const typingIdea = ideaIntake?.Overlay && (
-    (activeInteractable === ideaIntake && editingIdea) || (editingChat && !!command?.draft)
+    (activeInteractable === ideaIntake && editingIdea) || (editingChat && command?.target === "ideaIntake")
   );
-  const typingChat = editingChat && !!chatInput.trim() && !command && chatInput.trim() !== "/";
+  const typingChat = editingChat && !command && chatInput.trim() !== "/";
   const viewingFactory = worldFeed?.Overlay && activeInteractable === worldFeed;
   const status = typingIdea ? "typing_idea" : typingChat ? "typing_chat" : viewingFactory ? "viewing_factory" : null;
 

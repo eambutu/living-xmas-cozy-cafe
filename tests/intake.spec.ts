@@ -17,7 +17,7 @@ import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { parseIssue, parseTriageNote } from "../src/app/api/github/feed/parse";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { issueNumbers } from "../src/sdk/submitIdea";
 import { bookmarkSnapshotKey, parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
@@ -989,6 +989,9 @@ test("declined Factory and CI ideas stay in the pipeline but aren't optimization
   expect(health.pipeline).toContainEqual({ stage: "Declined", count: 2 });
   expect(health.optimizations).toEqual([]);
   expect(health.share).toBe("0%");
+  const pull = { ...sampleFeed.pulls[0], labels: [], linkedIssues: [200] };
+  const linked = factoryHealth({ sampleIssues: false, samplePulls: false, issues, pulls: [pull] });
+  expect(linked.optimizations).toEqual([pull]);
 });
 
 test("declines show the latest safe trusted reply, not an earlier question or visitor comment", () => {
@@ -1031,6 +1034,7 @@ test("the feed bounds and caches decline notes without displacing open issues", 
     feedCache.until = 0;
     const declined = Array.from({ length: 10 }, (_, index) => ({
       ...issue, number: 200 + index, state: "closed", state_reason: "not_planned", comments: 1,
+      closed_at: index === 9 ? "2026-12-19T00:00:00Z" : "2026-12-01T00:00:00Z",
     }));
     const calls: string[] = [];
     globalThis.fetch = async input => {
@@ -1048,6 +1052,8 @@ test("the feed bounds and caches decline notes without displacing open issues", 
     expect(issues[0]).toMatchObject({ number: 200, status: "Declined", triageNote: { author: closingReply.user.login } });
     expect(issues[1]).toMatchObject({ number: 201, status: "Declined" });
     expect(issues[1].triageNote).toBeUndefined();
+    expect(issues.filter(item => item.status === "Declined").map(item => item.number))
+      .toEqual([200, 201, 202, 203, 204, 209]);
     expect(issues.at(-1)?.status).toBe("intake");
     await GET(request);
     await GET(new Request(request.url + "?ids=200"));
@@ -1350,6 +1356,8 @@ test("Tab completes slash commands for inline arguments without running them", a
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("/");
   await expect(list.getByRole("option")).toHaveCount(3);
+  const nametag = page.locator("[data-avatar-id]");
+  await expect(nametag).not.toContainText("Typing");
   await chat.press("ArrowDown");
   await expect(factory).toHaveAttribute("aria-selected", "true");
   await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);
@@ -1357,6 +1365,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await chat.press("Tab");
   await expect(chat).toHaveValue("/idea ");
   await expect(chat).toBeFocused();
+  await expect(nametag).toContainText("Typing an idea");
   await expect(dialog).toBeHidden();
   await expect(list).toBeHidden();
   await chat.pressSequentially("hello @guest");
@@ -1425,6 +1434,38 @@ test("empty chat shows a quiet command hint only on focus and preserves drafts",
 
 test.describe("touch chat commands", () => {
   test.use({ hasTouch: true });
+  test("tapping empty chat and idea fields shows typing before any draft", async ({ page }) => {
+    await observeWorld(page);
+    const { chat, dialog, broadcasts, requests } = await openChat(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const nametag = page.locator("[data-avatar-id]");
+    await expect(nametag).toBeAttached();
+    await chat.tap();
+    await expect(chat).toHaveValue("");
+    await expect(nametag).toContainText("Typing in chat…");
+    await chat.fill("/");
+    await page.getByRole("option", { name: /\/idea/ }).tap();
+    const idea = dialog.getByLabel("Your idea");
+    await expect(idea).toBeFocused();
+    await expect(idea).toHaveValue("");
+    await expect(nametag).toContainText("Typing an idea");
+    await idea.blur();
+    await expect(nametag).not.toContainText("Typing");
+    await idea.tap();
+    await expect(nametag).toContainText("Typing an idea");
+    await page.waitForFunction(() =>
+      window.cafeScene?.getObjectByName("local-player")?.getObjectByName("activity:phone")?.visible);
+    await idea.fill("a\u200b");
+    await idea.fill("\u200b");
+    await expect(nametag).not.toContainText("Typing");
+    await idea.fill("A quiet spot by the window");
+    await expect(nametag).toContainText("Typing an idea");
+    await dialog.getByRole("button", { name: "Close" }).tap();
+    await expect(nametag).not.toContainText("Typing");
+    expect(broadcasts).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
   test("tapping a command opens the board on a narrow phone", async ({ page }) => {
     await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
     const { chat, broadcasts } = await openChat(page);
@@ -1607,6 +1648,10 @@ test("typing at the chat limit renews the badge without changing the draft", asy
   const nametag = page.locator("[data-avatar-id]");
   await expect(nametag).toBeAttached();
   const full = "a".repeat(180);
+  await chat.focus();
+  await expect(nametag).toContainText("Typing in chat…");
+  await page.clock.fastForward(5100);
+  await expect(nametag).not.toContainText("Typing in chat…");
   await chat.fill(full);
   await expect(nametag).toContainText("Typing in chat…");
   await page.clock.fastForward(3000);

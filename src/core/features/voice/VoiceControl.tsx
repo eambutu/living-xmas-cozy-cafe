@@ -3,11 +3,15 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { MenuAction, MenuRule, MenuSheet, MenuTabs } from "@/sdk/Menu";
-import { useHudUi } from "./hud/HudUiContext";
-import { hudEnamel, hudPill, hudPillAction } from "./hudStyles";
-import { useWorldContext } from "./WorldProvider";
-import { MicIcon } from "./voice/MicIcon";
-import type { ProximityVoiceState } from "./voice/useProximityVoice";
+import { useHudUi } from "../../hud/HudUiContext";
+import { hudEnamel, hudParchment, hudPill, hudPillAction } from "../../hudStyles";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
+import { useNotifications } from "../notifications/NotificationsProvider";
+import { usePresence } from "../presence/PresenceProvider";
+import { MicIcon } from "./MicIcon";
+import { avatarDistance, computeVoiceGain, VOICE_SILENCE_THRESHOLD } from "./proximityVoice";
+import type { ProximityVoiceState } from "./useProximityVoice";
+import { useVoice } from "./VoiceProvider";
 
 function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState, "pttActive" | "setPttActive">) {
   const hold = useRef<number | string | null>(null);
@@ -81,9 +85,13 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
 }
 
 export function VoiceControl() {
-  const { voice, soundMuted } = useWorldContext();
-  const { talkSlot } = useHudUi();
+  const voice = useVoice();
+  const { soundMuted } = useNotifications();
+  const { connected } = useRoomTransport();
+  const { players, selfPlayer, tutorial } = usePresence();
+  const { talkSlot, overlayOpen } = useHudUi();
   const [open, setOpen] = useState(false);
+  const [tipDismissed, setTipDismissed] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -121,6 +129,15 @@ export function VoiceControl() {
   const selectedOutputValue = voice.outputDeviceId;
 
   const volumePercent = Math.round(voice.volume * 100);
+
+  const showTip = !tipDismissed && !open && !voice.enabled && !voice.joining && connected &&
+    !overlayOpen && tutorial.step === "done" &&
+    Object.values(players).some((peer) =>
+      peer.id !== selfPlayer.id && peer.voiceEnabled && computeVoiceGain(
+        avatarDistance(selfPlayer.position, peer.position),
+        voice.isPeerMuted(peer.id), soundMuted, voice.muteAll, voice.volume,
+      ) > VOICE_SILENCE_THRESHOLD,
+    );
 
   const statusLabel = !voice.enabled
     ? "Voice"
@@ -251,6 +268,7 @@ export function VoiceControl() {
         type="button"
         data-testid="voice-trigger"
         aria-controls="voice-popover"
+        aria-describedby={showTip ? "voice-tip" : undefined}
         aria-expanded={open}
         aria-label={voice.enabled ? `Proximity voice: ${statusLabel}` : "Proximity voice (off)"}
         onClick={() => setOpen((v) => !v)}
@@ -271,6 +289,32 @@ export function VoiceControl() {
         <MicIcon muted={!voice.enabled || voice.micMuted} />
         <span className="max-sm:sr-only">{statusLabel}</span>
       </button>
+
+      {showTip && (
+        // A directly referenced hidden description is still read. Hide its contents instead.
+        <div id="voice-tip">
+          <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/hud:hidden group-has-[>[role=status]]/hud:hidden group-has-[[role=dialog],[role=listbox]]/hud:hidden`}>
+            <span aria-hidden="true" className="absolute -top-1.5 right-[65px] size-3 rotate-45 border-t border-l border-[#e5bd79] bg-[#fff6e4]" />
+            <div role="tooltip" className="text-xs leading-snug">
+              <strong className="block font-serif text-sm text-[#325545]">Voice chat nearby</strong>
+              Tap the mic to join in.
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss voice tip"
+              className="ml-1 grid size-11 cursor-pointer place-items-center rounded-full hover:bg-[#ebdcc4] focus-visible:outline-2 focus-visible:outline-[#912f27]"
+              onClick={() => {
+                setTipDismissed(true);
+                trigger.current?.focus();
+              }}
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
 
       {talkSlot && !open && voice.enabled && voice.mode === "ptt" && !voice.micMuted && createPortal(
         <MobilePushToTalk pttActive={voice.pttActive} setPttActive={setPttActive} />,
@@ -306,7 +350,10 @@ export function VoiceControl() {
               {voice.error && <p role="alert" className="mt-2 text-sm font-semibold text-[#933529]">{voice.error}</p>}
               {audioCheckSection}
               <div className="mt-3 flex justify-end">
-                <MenuAction disabled={voice.joining} onClick={() => void voice.joinVoice()}>
+                <MenuAction disabled={voice.joining} onClick={() => {
+                  setTipDismissed(true);
+                  void voice.joinVoice();
+                }}>
                   {voice.joining ? "Requesting mic…" : "Join Voice"}
                 </MenuAction>
               </div>

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { CharacterPicker } from "../avatars/CharacterPicker";
-import { EmoteBar } from "../EmoteBar";
+import { EmoteBar } from "../features/emotes/EmoteBar";
 import { FactoryToastBanner } from "../FactoryUpdates";
 import { SpatialChatBar } from "../features/chat/SpatialChatBar";
 import { FollowingPill } from "../features/follow/FollowingPill";
@@ -10,11 +10,11 @@ import { LiveUpdateBanner } from "../features/live-update/LiveUpdateBanner";
 import { CoreControlsRows, RoomMenu } from "../features/room-menu/RoomMenu";
 import { RecoveringServingBanner } from "../features/servings/RecoveringServingBanner";
 import { NowPlaying } from "../features/vinyl/NowPlaying";
-import { GuestCard } from "../GuestCard";
-import { Participants } from "../Participants";
-import { VoiceControl } from "../VoiceControl";
-import { PlayerActions, WalkStick } from "../PlayerActions";
-import { StickerPicker } from "../StickerPicker";
+import { GuestCard } from "../features/directory/GuestCard";
+import { Participants } from "../features/directory/Participants";
+import { VoiceControl } from "../features/voice/VoiceControl";
+import { PlayerActions, WalkStick } from "../features/movement/PlayerActions";
+import { StickerPicker } from "../features/stickers/StickerPicker";
 import { useChat } from "../features/chat/ChatProvider";
 import { useNotifications } from "../features/notifications/NotificationsProvider";
 import { useRoomTransport } from "../transport/RoomTransportContext";

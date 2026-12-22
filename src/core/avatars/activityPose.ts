@@ -1,7 +1,7 @@
 import { MathUtils, type Object3D, Quaternion, Vector3 } from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
 import type { Activity } from "../../../party/protocol";
-import type { CoasterSlide } from "../coasterSlide";
+import type { CoasterSlide } from "../features/servings/coasterSlide";
 
 const { smoothstep } = MathUtils;
 

@@ -13,14 +13,14 @@ import {
   computeVoiceGain,
   sanitizeVoiceSettings,
   toggleMutedVoiceId,
-} from "../src/core/voice/proximityVoice";
+} from "../src/core/features/voice/proximityVoice";
 import { openRooms } from "./world";
 import {
   VOICE_OUTPUT_DEVICE_STORAGE_KEY,
   computeAudioInputLevel,
   computeRms,
   sanitizeOutputDeviceId,
-} from "../src/core/voice/voiceAudioTest";
+} from "../src/core/features/voice/voiceAudioTest";
 
 test("voice spatial gain attenuates smoothly with distance and respects volume and mute flags", () => {
   expect(computeVoiceGain(0, false, false, false)).toBe(1);
@@ -157,6 +157,11 @@ test("voice is off by default, never prompts mic before opt-in, and persists per
   await expect(trigger).toBeVisible({ timeout: 35_000 });
 
   // 1. Off by default: zero mic requests, zero voice frames sent.
+  const tip = page.getByRole("tooltip").filter({ hasText: "Voice chat nearby" });
+  await expect(tip).toBeVisible();
+  await expect(trigger).toHaveAccessibleDescription(/Tap the mic to join in/);
+  await expect(page.getByRole("img", { name: "On voice" })).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: test.info().outputPath("voice-desktop.png") });
   const beforeStats = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(beforeStats.micCalls).toBe(0);
   expect(sentFrames.some((f) => f.type === "voice_state" || f.type === "voice_signal")).toBe(false);
@@ -175,12 +180,16 @@ test("voice is off by default, never prompts mic before opt-in, and persists per
 
   // 2. Opting in requests mic permission and enables controls; leaving stops mic tracks.
   await trigger.click();
+  await expect(tip).toBeHidden();
   await page.getByRole("button", { name: "Join Voice" }).click();
   await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
   const afterJoin = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(afterJoin.micCalls).toBe(1);
 
   await page.getByRole("button", { name: "Leave voice" }).click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(tip).toBeHidden();
   const afterLeave = await page.evaluate(() => (window as unknown as { __voiceStats: () => { micCalls: number; stoppedTracks: number } }).__voiceStats());
   expect(afterLeave.stoppedTracks).toBeGreaterThanOrEqual(1);
 

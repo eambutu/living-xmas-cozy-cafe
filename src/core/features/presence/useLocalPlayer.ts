@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientMessage, Gait, PlayerState, ProfilePatch, Vec3 } from "../../party/protocol";
-import { guestName, headLook, LOOK_INTERVAL_MS } from "../../party/protocol";
+import type { ClientMessage, Gait, PlayerState, ProfilePatch, Vec3 } from "../../../../party/protocol";
+import { guestName, headLook, LOOK_INTERVAL_MS } from "../../../../party/protocol";
 import type { Consumable, InteractableDefinition, Seat } from "@/sdk/types";
-import { canStand, restorePosition, type Floor } from "./floor";
+import { canStand, restorePosition, type Floor } from "../../floor";
 import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
-import { defaultAvatar, resolveAvatar } from "./avatars/catalog";
-import { initialAvatar, saveAvatar } from "./avatars/preference";
+import { defaultAvatar, resolveAvatar } from "../../avatars/catalog";
+import { initialAvatar, saveAvatar } from "../../avatars/preference";
 
 const SWEATERS = ["#b84137", "#3e6955", "#486785", "#dc9042", "#97435a", "#387779"];
 const HATS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
@@ -70,6 +70,7 @@ export function useLocalPlayer(
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
+      snowball: undefined,
       wispsAt: undefined,
       walking: false,
       gait: "walk",

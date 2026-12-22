@@ -76,8 +76,9 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
     ? (reportAge ? "Snapshot · " + reportAge : "Current duration")
     : health ? "No main runs yet" : "Report unavailable";
 
-  const tasks = issues.filter(issue => issue.status !== "Declined" && (issue.area === "Factory" || factoryLabel(issue)));
-  const ids = new Set(tasks.map(task => task.number));
+  const factoryIssues = issues.filter(issue => issue.area === "Factory" || factoryLabel(issue));
+  const tasks = factoryIssues.filter(issue => issue.status !== "Declined");
+  const ids = new Set(factoryIssues.map(issue => issue.number));
   const improvements = pulls.filter(pr => factoryLabel(pr) || pr.linkedIssues?.some(id => ids.has(id)));
   const optimizations = [...tasks, ...improvements].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const total = issues.length + pulls.length;

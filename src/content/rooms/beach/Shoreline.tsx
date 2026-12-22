@@ -3,7 +3,7 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { Scenery, useWorldClock, type Model, type Vec3 } from "@sdk";
+import { FirstPersonOnly, Scenery, useWorldClock, type Model, type Vec3 } from "@sdk";
 
 const palms: Vec3[] = [[-6.9, 3.4, -6.7], [2.55, 2.94, -6.92], [8.8, 3.8, -6.34]];
 
@@ -55,20 +55,55 @@ function PalmLeaves({ at: [x, y, z] }: { at: Vec3 }) {
   );
 }
 
+export function dunes(m: Model) {
+  const cream = "#ffefd0";
+  const cedar = "#a4633d";
+  // Cabins sit beyond the drift fence, facing the court.
+  for (const [i, color] of ["#358786", "#cf5b41", "#efaf42"].entries()) {
+    m.group([i * 3.25 - 6.8, 0, 14.2 + Math.cos(i * 2)], Math.PI + (i - 1) * 0.14, () => {
+      m.add("box", color, [0, 1.31, 0], [2.57, 2.62, 2.52]);
+      m.add("box", cream, [0, 1.11, 1.29], [1.43, 2.22, 0.13]);
+      m.add("box", color, [0, 1.01, 1.37], [1.19, 2.02, 0.06]);
+      for (let j = 0; j < 5; j++) {
+        m.add("box", cream, [0, 1.28 + j * 0.13, 1.41], [0.91, 0.06, 0.08], [0.32, 0, 0]);
+      }
+      for (const side of [-1, 1]) {
+        m.add("box", cream, [side * 1.21, 1.31, 1.26], [0.16, 2.62, 0.14]);
+      }
+      m.add("box", cream, [0, 2.66, 0.14], [2.96, 0.19, 3.25], [0.12, 0, 0]);
+    });
+  }
+  for (let i = 0; i < 10; i++) {
+    const x = -11 + i * 2.2;
+    const z = 10.2 + Math.cos(i * 0.8);
+    m.add("drift", "#e5bc80", [x, -0.06, z], [2.93, 0.92 + 0.34 * Math.sin(i), 2.05]);
+    for (let j = -2; j <= 2; j++) {
+      m.add("cone", j % 2 ? "#74834b" : "#99a858", [x + j * 0.15, 0.64, z - 1.24],
+        [0.08, 0.99 + 0.22 * Math.cos(i + j), 0.08], [0.2, 0, -j * 0.28]);
+    }
+    m.add("drum", cedar, [x, 0.58, 7.74], [0.1, 1.16, 0.1]);
+    m.add("drum", cream, [x, 1.03, 7.74], [0.108, 0.09, 0.108]);
+    if (i > 0) {
+      m.rod(cream, [x - 2.2, 0.94, 7.74], [x - 1.1, 0.71, 7.74], 0.037);
+      m.rod(cream, [x - 1.1, 0.71, 7.74], [x, 0.94, 7.74], 0.037);
+    }
+  }
+}
+
 const night = new THREE.Color("#163658");
 const day = new THREE.Color("#368eaf");
 const shallows = new THREE.Color("#52c9bb");
 const moonlit = new THREE.Color("#317992");
 const sunset = new THREE.Color("#da9579");
 
-// One sheet joins the two beaches. Negative distances expose the wet sand;
-// the moving edge stays within its overlap with the water on both sides.
+// Wrap the surf around the whole sandbar, including behind the boardwalk.
 const surf = `
   varying vec2 shore;
   uniform float time, daylight;
   uniform vec3 deep, shoal;
   void main() {
     vec2 d = vec2(shore.x - 10.35, -shore.y - 8.05);
+    d = max(d, vec2(-shore.x - 13.2, shore.y - 24.5));
     float along = shore.x + shore.y;
     float wave = sin(time * 0.82 + along * 0.54);
     float chop = sin(along * 2.7 + time) * 0.065 + sin(along * 5.2 - time) * 0.035;
@@ -107,7 +142,7 @@ export function Shoreline() {
   return (
     <>
       <mesh name="beach-surf" rotation-x={-Math.PI / 2} position-y={-0.025}>
-        <planeGeometry args={[112, 112]} />
+        <planeGeometry args={[120, 120]} />
         <shaderMaterial ref={material} uniforms={initial} fragmentShader={surf} vertexShader={`
           varying vec2 shore;
           void main() {
@@ -118,6 +153,9 @@ export function Shoreline() {
         `} />
       </mesh>
       <Scenery build={trunks} />
+      <FirstPersonOnly>
+        <Scenery build={dunes} shadows={false} />
+      </FirstPersonOnly>
       {palms.map(at => <PalmLeaves key={at[0]} at={at} />)}
     </>
   );

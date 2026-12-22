@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { hasSnowballs, SNOWBALL_COOLDOWN_MS, type Activity, type Snowball } from "../../../../party/protocol";
+import { hasSnowballs, inSnowballRange, SNOWBALL_COOLDOWN_MS, type Activity, type Snowball } from "../../../../party/protocol";
 import { prepareActivity } from "../../../../party/servings";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { usePresence } from "../presence/PresenceProvider";
@@ -10,6 +10,8 @@ import { useTavernProps } from "../tavern-props/TavernPropsProvider";
 
 export interface ActivitiesContextValue {
   snowballs: Snowball[];
+  snowballTarget?: string;
+  nextSnowballTarget?: () => void;
   setActivity: (activity: Activity | null) => void;
   workspaceFull: boolean;
 }
@@ -53,7 +55,22 @@ function useSnowballs() {
 export function ActivitiesProvider({ children }: { children: React.ReactNode }) {
   const { send: sendSocket } = useRoomTransport();
   const snowballs = useSnowballs();
-  const { selfPlayer, localPlayer, patchLocal, savePreferredActivity } = usePresence();
+  const { selfPlayer, players, localPlayer, patchLocal, savePreferredActivity } = usePresence();
+  const [chosen, setChosen] = useState<string>();
+  const aim = useMemo(() => {
+    if (selfPlayer.snowball !== "aiming" || selfPlayer.snowballsOff || selfPlayer.away) return;
+    const targets = Object.values(players).filter((guest) =>
+      guest.id !== selfPlayer.id && !guest.away && !guest.snowballsOff &&
+      inSnowballRange(selfPlayer.position, guest.position)
+    );
+    const index = Math.max(0, targets.findIndex((guest) => guest.id === chosen));
+    return {
+      snowballTarget: targets[index]?.id,
+      nextSnowballTarget: targets.length > 1
+        ? () => setChosen(targets[(index + 1) % targets.length].id)
+        : undefined,
+    };
+  }, [selfPlayer, players, chosen]);
   const { settings, pending, slideCoaster } = useServingsStore();
   const { candles } = useTavernProps();
 
@@ -90,10 +107,11 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   const value = useMemo<ActivitiesContextValue>(
     () => ({
       snowballs,
+      ...aim,
       setActivity,
       workspaceFull,
     }),
-    [snowballs, setActivity, workspaceFull],
+    [snowballs, aim, setActivity, workspaceFull],
   );
 
   return (
