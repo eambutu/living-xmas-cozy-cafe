@@ -2,7 +2,7 @@ import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { bumpFlight, contact } from "../party/volleyball";
 import {
-  aimTarget, BUMP_HIT_REACH, bumpDuration, canDive, contactHeight, NET_X, sameSideBumpTarget, shouldBumpSameSide,
+  aimTarget, BUMP_HIT_REACH, bumpDuration, canDive, contactHeight, DIVE_REACH, NET_X, sameSideBumpTarget, shouldBumpSameSide,
 } from "../src/content/rooms/beach/aim";
 import type { VolleyballState } from "../src/content/rooms/beach/Volleyball";
 import { observeWorld, pauseBeforeWalking } from "./world";
@@ -78,11 +78,11 @@ test("same-side bumps stay near the net on the hitter's side and respect serve, 
 
 test("dives only rescue low falling shots just beyond reach, once per cooldown", () => {
   expect(canDive(BUMP_HIT_REACH, 1, true, 3000)).toBe(false);
-  expect(canDive(4.36, 1, true, 3000)).toBe(false);
-  expect(canDive(4, 1.4, true, 3000)).toBe(false);
-  expect(canDive(4, 1, false, 3000)).toBe(false);
-  expect(canDive(4, 1, true, 2999)).toBe(false);
-  expect(canDive(4, 1, true, 3000)).toBe(true);
+  expect(canDive(DIVE_REACH + 0.01, 1, true, 3000)).toBe(false);
+  expect(canDive(DIVE_REACH - 0.2, 1.4, true, 3000)).toBe(false);
+  expect(canDive(DIVE_REACH - 0.2, 1, false, 3000)).toBe(false);
+  expect(canDive(DIVE_REACH - 0.2, 1, true, 2999)).toBe(false);
+  expect(canDive(DIVE_REACH - 0.2, 1, true, 3000)).toBe(true);
 });
 
 async function trackShots(page: Page) {
@@ -105,12 +105,12 @@ test("bumping a low incoming ball extends reach for a high save, not a second di
   await page.goto("/?room=beach");
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("halo:beach-volleyball"));
   await pauseBeforeWalking(page);
-  for (const [z, time, expected] of [[-1.5, 1450, 1], [-1.6, 1450, 1], [-1.7, 1450, 2]]) {
+  for (const [z, time, expected] of [[-0.7, 1450, 1], [-0.8, 1450, 1], [-0.9, 1450, 2]]) {
     const launchedAt = await page.evaluate(() => Date.now());
     send({
       type: "ns_state_updated", namespace: "beach", key: "volleyball",
       value: {
-        origin: [4, 1, z], target: [0, 0.24, z], velocity: [-4 / 1.55, 6.02, 0],
+        origin: [4, 1, z], target: [-1, 0.24, z], velocity: [-5 / 1.55, 6.02, 0],
         flightDuration: 1.55, launchedAt, lastSide: "west", rally: 1,
       },
     });
@@ -129,13 +129,13 @@ test("bumping a low incoming ball extends reach for a high save, not a second di
   send({
     type: "ns_state_updated", namespace: "beach", key: "volleyball",
     value: {
-      origin: [4, 1, 0], target: [-1, 0.24, 0], velocity: [-5 / 1.55, 6.02, 0],
+      origin: [4, 1, 0.8], target: [-1.5, 0.24, 0.8], velocity: [-5.5 / 1.55, 6.02, 0],
       flightDuration: 1.55, launchedAt, lastSide: "west", rally: 2,
     },
   });
   await expect.poll(() => page.evaluate(() =>
     window.cafeScene.getObjectByName("halo:beach-volleyball")?.parent?.position.z,
-  )).toBe(0);
+  )).toBe(0.8);
   await page.clock.fastForward(1400);
   await page.keyboard.press("g");
   await page.clock.fastForward(100);
@@ -167,6 +167,18 @@ for (const touch of [false, true]) {
       }
       await page.screenshot({ path: "smoke-screenshots/practice-" + (touch ? "touch" : "keyboard") + ".png" });
       await pauseBeforeWalking(page);
+
+      // Standing 3.1m away by the practice sign is out of reach; move the resting ball within reach first.
+      send({
+        type: "ns_state_updated", namespace: "beach", key: "volleyball",
+        value: {
+          origin: [-3.0, 0.24, 1.5], target: [-3.0, 0.24, 1.5], velocity: [0, 0, 0],
+          flightDuration: 0, launchedAt: 0, lastSide: "west", rally: 0,
+        },
+      });
+      await expect.poll(() => page.evaluate(() =>
+        window.cafeScene.getObjectByName("halo:beach-volleyball")?.parent?.position.z,
+      )).toBe(1.5);
 
       const hit = page.locator('button[data-action="bump"]');
       if (touch) {

@@ -9,6 +9,7 @@ export function onBeachSand({ position: [x], seatId }: Pick<PlayerState, "positi
 
 // Painted sidelines, not the larger walkable sand or spectator seats.
 export const BEACH_COURT = Object.freeze({ minX: -4.6, maxX: 6.6, minZ: -3.2, maxZ: 3.2 });
+export const BEACH_SERVICE_DEPTH = 1.6;
 export const BEACH_HOP_MS = 800;
 export const BEACH_HIT_COOLDOWN_MS = 500;
 
@@ -22,6 +23,13 @@ export function beachMoveStart(start: unknown, now: number) {
 export function onBeachCourt({ position: [x, , z], seatId }: Pick<PlayerState, "position" | "seatId">) {
   return !seatId && x >= BEACH_COURT.minX && x <= BEACH_COURT.maxX &&
     z >= BEACH_COURT.minZ && z <= BEACH_COURT.maxZ;
+}
+
+export function inBeachServiceZone({ position: [x, , z], seatId }: Pick<PlayerState, "position" | "seatId">) {
+  return !seatId && z >= BEACH_COURT.minZ && z <= BEACH_COURT.maxZ && (
+    (x >= BEACH_COURT.minX - BEACH_SERVICE_DEPTH && x < BEACH_COURT.minX) ||
+    (x > BEACH_COURT.maxX && x <= BEACH_COURT.maxX + BEACH_SERVICE_DEPTH)
+  );
 }
 
 export function beachHopHeight(ageMs: number) {

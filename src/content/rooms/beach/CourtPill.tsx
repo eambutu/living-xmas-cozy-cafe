@@ -3,7 +3,7 @@
 import { Html } from "@react-three/drei";
 import { useMemo, useRef, useState } from "react";
 import {
-  MAX_SIDE_TOUCHES, courtSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
+  MAX_SIDE_TOUCHES, courtSide, serviceSide, serverId, useCourtTips, useCozySfx, useEmitRoomEvent, usePersistentState, useRoomEvent, useWorld,
   plushieName, type BeachMatch, type CourtSide, type MatchCallKind, type VolleyResult,
 } from "@sdk";
 import { beachRecords, DISPLAY_LIMIT, EMPTY_RECORDS } from "./records";
@@ -58,8 +58,10 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
   const leaders = useMemo(() => beachRecords(records.value), [records.value]);
   const [panel, setPanel] = useState<"match" | "records" | null>(null);
   const [size, setSize] = useState<1 | 2>(1);
-  const standing = courtSide(selfPlayer.position);
+  const active = match?.ball;
+  const inCourt = courtSide(selfPlayer.position);
   const team = match?.teams.west.includes(selfId) ? "west" : match?.teams.east.includes(selfId) ? "east" : null;
+  const standing = inCourt ?? (active && team ? serviceSide(selfPlayer.position) : null);
 
   useRoomEvent<VolleyResult>("beach", "matchWon", (result, meta) => {
     if (team || standing) playSoftChime();
@@ -69,11 +71,10 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
     }
   });
 
-  const active = match?.ball;
   const mode = match?.size ?? size;
   const matchLabel = active || team ? "View match" : match ? `Join ${mode}v${mode}` : "Start match";
   const toggleMatch = () => setPanel(panel === "match" ? null : "match");
-  const canJoin = connected && standing && !team && !active;
+  const canJoin = connected && inCourt && !team && !active;
   const serving = match ? serverId(match) : "";
   const playerLabel = (id: string | undefined) =>
     !id ? "Guest" : id === selfId ? "You" : (plushieName(id) ?? players[id]?.name.slice(0, 12) ?? "Guest");
@@ -147,7 +148,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
             )}
             {team && !active && connected && (
               <button className={primary}
-                disabled={!standing} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
+                disabled={!inCourt} onClick={() => emit("court", { action: "fill" })}>Fill with AI</button>
             )}
             {team ? (
               <button className={button} onClick={() => emit("court", { action: "leave" })}>Leave</button>
@@ -187,7 +188,7 @@ export function CourtPill({ match, rally, sideTouches = 0, canHit, canBlock, onA
               {!connected ? "Connect to the room to play a match." :
                 active && !team ? "Match in progress. Watch the score here until the court is free." :
                 active ? "Tap H to serve, or hold H + Space for a jump serve; bump, set, or spike to return." :
-                !standing ? "Step inside the court lines to play a match." :
+                !inCourt ? "Step inside the court lines to play a match." :
                 <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
             </p>
             {canJoin && (

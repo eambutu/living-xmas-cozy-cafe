@@ -31,7 +31,7 @@ import { propPresses } from "./features/presence/useLookAround";
 import { canSkateTrick, isSkating } from "./stride";
 import { discoBeat, onDanceFloor } from "@/sdk/vinyl/disco";
 import { useDiscoSong } from "@/sdk/vinyl/player";
-import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, onBeachCourt } from "@/sdk/beachCourt";
+import { BEACH_HOP_MS, beachHopHeight, beachMoveStart, inBeachServiceZone, onBeachCourt } from "@/sdk/beachCourt";
 
 const NAMEPLATE_HEIGHT = 2.68;
 export const SEAT_OFFSET = 0.26;
@@ -244,7 +244,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     figure.current.position.y += motion.emote.pose.hop * (1 - pose);
     if (poseSource.gait === "skate") figure.current.position.y += 0.1 * (1 - pose);
     if (court) {
-      const onCourt = onBeachCourt(poseSource);
+      const onCourt = onBeachCourt(poseSource) || inBeachServiceZone(poseSource);
       const time = serverNow();
       if (onCourt) {
         const hop = beachHopHeight(time - jumpedAt.current);

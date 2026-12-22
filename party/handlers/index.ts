@@ -18,7 +18,7 @@ export function createRoomDispatcher() {
   const activities = createActivitiesHandler({ servings, candles });
   const movement = createMovementHandler({ servings, activities });
   const presence = createPresenceHandler({ servings, movement });
-  const namespace = createNamespaceHandler();
+  const namespace = createNamespaceHandler({ movement });
   namespace.registerNamespaceEventHook(createEmotesHook());
   namespace.registerNamespaceEventHook(servings.createOrderServedHook());
   namespace.registerNamespaceStateHook(servings.createBaristaStateHook());
