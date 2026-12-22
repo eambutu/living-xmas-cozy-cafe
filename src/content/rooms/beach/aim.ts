@@ -1,7 +1,7 @@
-import { MAX_SIDE_TOUCHES, type BeachMatch, type PlayerState, type VolleyBall } from "@sdk";
+import { BUMP_REACH, MAX_SIDE_TOUCHES, type BeachMatch, type PlayerState, type VolleyBall } from "@sdk";
 
+export { BUMP_REACH };
 export const NET_X = 1;
-export const BUMP_REACH = 3.2;
 const DIVE_REACH = 4.35;
 const DIVE_COOLDOWN_MS = 3000;
 

@@ -2,15 +2,15 @@ import { once } from "node:events";
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import {
-  bumpFlight, contact, courtAction, finishPlay, flightDurationFor, isLineCall, isNetTapeGraze,
-  JUMP_SERVE_TOSS_PEAK, leaveCourt, MAX_SIDE_TOUCHES, netImpact, nextServerId, plushieShot, plushieTurn,
-  returnAnchor, SERVE_TOSS_PEAK, serveFlight, serverId, serveTossHeight,
+  BUMP_MAX_HEIGHT, BUMP_REACH, bumpFlight, bumpPassQuality, canBumpBall, contact, courtAction, finishPlay,
+  flightDurationFor, isLineCall, isNetTapeGraze, JUMP_SERVE_TOSS_PEAK, leaveCourt, MAX_SIDE_TOUCHES, netImpact,
+  nextServerId, plushieShot, plushieTurn, returnAnchor, SERVE_TOSS_PEAK, serveFlight, serverId, serveTossHeight,
   type BeachMatch, type Side,
 } from "../party/volleyball";
 import { CourtPose } from "../src/core/avatars/courtPose";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import {
-  blockBall, groundContactTime, hasHitGround, INITIAL_BALL, launchBall, sanitizeBallState,
+  BLOCK_WINDOW_MS, blockBall, groundContactTime, hasHitGround, INITIAL_BALL, launchBall, sanitizeBallState,
 } from "../src/content/rooms/beach/ball";
 import { shouldBumpSameSide } from "../src/content/rooms/beach/aim";
 import { Vector3 } from "three";
@@ -34,6 +34,70 @@ function score(match: BeachMatch, fault = false) {
   const flight = hit(match, serverId(match), match.serving === "west" ? 4 : -2, fault ? 3.21 : 0);
   return finishPlay(flight, flight.deadline)!;
 }
+
+test("bumps require horizontal and vertical range, block window is tight, and bump timing changes pass quality", () => {
+  expect(BLOCK_WINDOW_MS).toBeLessThanOrEqual(300);
+
+  // Horizontal and vertical bump reach checks.
+  const player: [number, number, number] = [-2, 0, 0];
+  expect(canBumpBall([-2, 1.2, 0], player)).toBe(true);
+  expect(canBumpBall([-2 - BUMP_REACH - 0.1, 1.2, 0], player)).toBe(false);
+  expect(canBumpBall([-2, BUMP_MAX_HEIGHT + 0.1, 0], player)).toBe(false);
+
+  // Free-play launchBall rejects out-of-range and too-high bumps.
+  const incoming = launchBall("bump", INITIAL_BALL, new Vector3(-2, 0.24, 0), player, false, 1000, 0, {
+    target: [4, 0], dive: false, bot: false,
+  })!;
+  const incomingWest = { ...incoming, lastSide: "west" as const, launchedAt: 1000, flightDuration: 1.5, velocity: [0, 6.2, 0] as [number, number, number] };
+  expect(launchBall("bump", incomingWest, new Vector3(-2 - BUMP_REACH - 0.2, 1.1, 0), player, false, 2000, 1000, {
+    target: [-0.5, 0], dive: false, bot: false,
+  })).toBeNull();
+  expect(launchBall("bump", incomingWest, new Vector3(-2, BUMP_MAX_HEIGHT + 0.2, 0), player, false, 2000, 1000, {
+    target: [-0.5, 0], dive: false, bot: false,
+  })).toBeNull();
+
+  // Timing changes pass quality (sweet vs early vs late).
+  expect(bumpPassQuality(1.1, -2.5)).toBe("sweet");
+  expect(bumpPassQuality(2.2, -1.0)).toBe("early");
+  expect(bumpPassQuality(1.1, 2.0)).toBe("early");
+  expect(bumpPassQuality(0.4, -3.0)).toBe("late");
+
+  const sweet = launchBall("bump", incomingWest, new Vector3(-2, 1.1, 0), player, false, 2000, 1000, {
+    target: [4.2, 1.5], dive: false, bot: false,
+  })!;
+  const early = launchBall("bump", incomingWest, new Vector3(-2, 2.2, 0), player, false, 2000, 1000, {
+    target: [4.2, 1.5], dive: false, bot: false,
+  })!;
+  const late = launchBall("bump", incomingWest, new Vector3(-2, 0.4, 0), player, false, 2000, 1000, {
+    target: [4.2, 1.5], dive: false, bot: false,
+  })!;
+  expect(sweet.passQuality).toBe("sweet");
+  expect(early.passQuality).toBe("early");
+  expect(late.passQuality).toBe("late");
+  expect(sweet.target[0]).toBeCloseTo(4.2, 2);
+  expect(early.target[0]).toBeLessThan(sweet.target[0]);
+  expect(late.target[0]).toBeLessThan(sweet.target[0]);
+  expect(early.flightDuration).toBeLessThan(sweet.flightDuration);
+  expect(late.flightDuration).toBeGreaterThan(sweet.flightDuration);
+
+  // Scored-match server courtAction enforces bump height/reach and records passQuality.
+  let match = join(join(null, "west", "a"), "east", "b");
+  match = courtAction(match, guest("a", "west"), {
+    action: "serve", deadline: match.deadline, x: 4, z: 0, jump: false,
+  }, 2000)!;
+  const ball = match.ball!;
+  // Mid-flight near peak on east side (ball still too high to bump).
+  const highAt = ball.launchedAt + Math.round(ball.flightDuration * 500);
+  expect(courtAction(match, guest("b", "east"), {
+    action: "bump", deadline: match.deadline, x: -2, z: 0,
+  }, highAt)).toBe(match);
+  // Falling through the sweet spot on east side -> clean sweet pass.
+  const sweetAt = ball.launchedAt + Math.round(ball.flightDuration * 850);
+  const returned = courtAction(match, guest("b", "east"), {
+    action: "bump", deadline: match.deadline, x: -2, z: 0,
+  }, sweetAt)!;
+  expect(returned.ball?.passQuality).toBe("sweet");
+});
 
 test("standing serves and jump serves clear the net, toss higher on hold, and enforce server rules", () => {
   expect(serveTossHeight(0, false)).toBeCloseTo(0.85, 2);
