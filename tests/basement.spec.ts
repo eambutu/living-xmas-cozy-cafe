@@ -3,7 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
-import { parseDecisionNote, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { parseDecisionNote, parseHealth, parseIssue, parsePull, parseRecentCi, parseTrustedQuestion, pullChecks, unsafeVisitorText } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
@@ -712,9 +712,14 @@ test("E takes the basement hatch to the upstairs mat and back", async ({ page })
 test("Factory triage screens advertising even in trusted replies", () => {
   const owner = { user: { login: "eambutu" }, author_association: "OWNER", updated_at: "2026-12-20T13:00:00Z" };
   const item = sampleFeed.issues[0];
-  for (const body of ["Sponsored by Acme Coffee.", "Use coupon code WINTER.", "Use coupon-code WINTER."]) {
+  for (const body of [
+    "Sponsored by Acme Coffee.", "Use coupon code WINTER.", "Use coupon-code WINTER.",
+    "Sponsored in part by Acme Coffee.", "Use coupon codes WINTER and SNOW at checkout.",
+  ]) {
     expect(parseDecisionNote([{ ...owner, body }], item)).toBeUndefined();
+    expect(parseTrustedQuestion([{ ...owner, body: body + " Interested?" }])).toBeUndefined();
   }
+  expect(unsafeVisitorText("Add a coupon code spam filter to the tavern chat")).toBe(false);
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
 });
 

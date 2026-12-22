@@ -104,6 +104,12 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
+// Extra screening for replies shown verbatim, not an intake rule for guest ideas.
+function promotionalReply(text: string) {
+  const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");
+  return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
+}
+
 function* trustedComments(comments: unknown) {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
@@ -120,7 +126,7 @@ function* trustedComments(comments: unknown) {
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
-    if (!full || unsafePublicText(full)) continue;
+    if (!full || unsafePublicText(full) || promotionalReply(full)) continue;
     yield { row, time, author, full };
   }
 }
@@ -397,7 +403,7 @@ const groups = new Map<string, RoadmapItem["area"]>([
   ["area:cozy-gameplay", "Cozy Gameplay"], ["area:infra-security", "Infra & Security"],
 ]);
 
-const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|(?:discount|coupon|referral) ?code|sponsored by|paid partnership|order now|visit our store)\b/;
+const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)|percent off|discount code|order now|visit our store)\b/;
 const requesterSpam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
 
 // Check the full visitor text before shortening it for the GitHub title.
