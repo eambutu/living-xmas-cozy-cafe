@@ -189,7 +189,13 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await phone.screenshot({ path: "smoke-screenshots/tennis-landscape.png" });
     await tips.tap({ timeout: 10_000 });
     await expect(guide).toBeHidden();
-    await start.tap({ trial: true, timeout: 10_000 });
+    await start.tap({ timeout: 10_000 });
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
+    await tips.tap();
+    await expect(guide).toBeInViewport({ ratio: 1 });
+    await dock.getByRole("button", { name: "Wide" }).tap({ timeout: 10_000 });
+    await expect(guide).toBeHidden();
+    await expect(dock.getByRole("status")).toHaveText("Free play · Rally 1");
   } finally {
     await phone.close();
     await worker.stop();

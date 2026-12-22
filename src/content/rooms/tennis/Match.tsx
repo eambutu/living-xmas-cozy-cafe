@@ -114,6 +114,8 @@ export function Match() {
   const server = game && !waiting ? tennisServer(game) : "";
   const turn = game && active ? tennisTurn(game) : null;
   const canSwing = connected && !!team && team === standing && active && team === turn && (!serving || server === selfId);
+  // Closing the guide on pointerdown would move another button under the trailing tap.
+  const shotMode = tips ? "tap" : "hold";
 
   const input = useGameInput({
     directions: "none", enabled: canSwing, actionKeys: { h: "drive", j: "wide" },
@@ -207,14 +209,15 @@ export function Match() {
         onPointerDown={event => event.stopPropagation()}
         className="group pointer-events-auto absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-1 sm:flex-row
           [@media(max-height:480px)]:data-[guide=true]:flex-row min-[500px]:[@media(max-height:480px)]:flex-row
-          max-sm:[@media(max-height:420px)]:data-[guide=true]:left-[calc(50%+3.75rem)]
-          max-sm:[@media(max-height:420px)]:data-[guide=true]:max-w-[calc(100vw-8.5rem)]
+          min-[500px]:max-sm:[@media(max-height:420px)]:data-[guide=true]:left-[calc(50%+3.75rem)]
+          min-[500px]:max-sm:[@media(max-height:420px)]:data-[guide=true]:max-w-[calc(100vw-8.5rem)]
           rounded-2xl border-2 border-[#e5bd79] bg-linear-to-b from-[#335e4b] to-[#143531] p-1 text-center text-xs
           font-bold text-[#fff3d3] shadow-md top-[calc(5rem+var(--tutorial-offset,0px)+env(safe-area-inset-top))]
           sm:top-auto sm:bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:[@media(max-height:540px)]:bottom-auto
           sm:[@media(max-height:540px)]:top-[4rem]">
         <div className="flex w-full min-w-0 items-center justify-center gap-1 sm:w-auto
-          [@media(max-height:480px)]:group-data-[guide=true]:w-auto [@media(max-height:480px)]:group-data-[guide=true]:[&>:not(button)]:hidden">
+          [@media(max-height:480px)]:group-data-[guide=true]:shrink-0 [@media(max-height:480px)]:group-data-[guide=true]:w-auto
+          [@media(max-height:480px)]:group-data-[guide=true]:[&>:not(button)]:hidden">
           {inPlay && <svg viewBox="-66 -43 132 86" aria-label="Court radar" className="w-16 min-w-12 rounded-lg bg-[#397194] sm:w-20">
             <path d="M-50 -34H50V34H-50ZM0 -36V36" stroke="#f3d7a9" strokeWidth="2" fill="none" />
             {sides.map(side => game.teams[side].map(id => {
@@ -235,7 +238,7 @@ export function Match() {
               setTips(!tips);
             }}>How to play</button>
         </div>
-        <div className="flex shrink-0 items-center gap-1 empty:hidden [@media(max-height:480px)]:group-data-[guide=true]:hidden">
+        <div className="flex shrink-0 items-center gap-1 empty:hidden [@media(max-height:480px)]:group-data-[guide=true]:[&>button]:hidden">
           {!game && <button className={key + " bg-[#ffda85]!"} disabled={!canJoin}
             onClick={() => join(1, true)}>Free play</button>}
           {!team && (!game || waiting) && ([1, 2] as const).map(size => (!game || game.size === size) &&
@@ -247,8 +250,8 @@ export function Match() {
           {team && active && <TouchPad input={input} layout="none" label="Tennis shots"
             className="my-0! [&_.touch-pad-actions]:gap-1! [&_button]:min-w-11! [&_button]:px-1! [&_button]:text-xs! [&_button]:cursor-pointer"
             actions={[
-              { id: "drive", disabled: !canSwing, label: <>{serving ? "Serve" : "Drive"}<span className="max-sm:hidden"> · H</span></> },
-              { id: "wide", disabled: !canSwing, label: <>Wide<span className="max-sm:hidden"> · J</span></> },
+              { id: "drive", mode: shotMode, disabled: !canSwing, label: <>{serving ? "Serve" : "Drive"}<span className="max-sm:hidden"> · H</span></> },
+              { id: "wide", mode: shotMode, disabled: !canSwing, label: <>Wide<span className="max-sm:hidden"> · J</span></> },
             ]} />}
           {team && <button aria-label="Leave tennis" className="min-h-11 min-w-11 cursor-pointer rounded-xl hover:bg-white/15"
             onClick={() => emit("play", { action: "leave" })}>Leave</button>}
