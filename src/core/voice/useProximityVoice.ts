@@ -631,12 +631,22 @@ export function useProximityVoice({
             setOutputRoutingWarning("Could not route to selected speaker; using system default.");
           }
           if (peersRef.current.get(peerId) === entry && entry.fallbackAudio) {
-            audioEl.muted = false;
+            const latestPeer = playersRef.current[peerId];
+            const latestDist = latestPeer ? avatarDistance(selfPlayerRef.current.position, latestPeer.position) : Infinity;
+            const latestGain = computeVoiceGain(
+              latestDist,
+              mutedIdsRef.current.has(peerId),
+              globalMutedRef.current,
+              muteAllRef.current,
+              volumeRef.current,
+            );
+            audioEl.volume = latestGain;
+            audioEl.muted = latestGain <= 0.001;
             void audioEl.play().catch(() => {});
           }
         });
       } else {
-        audioEl.muted = false;
+        audioEl.muted = initialGain <= 0.001;
         void audioEl.play().catch(() => {});
       }
     }
@@ -1128,6 +1138,7 @@ export function useProximityVoice({
           entry.gain.gain.value = targetGain;
         } else if (entry.fallbackAudio && entry.audioEl) {
           entry.audioEl.volume = targetGain;
+          entry.audioEl.muted = targetGain <= 0.001;
         }
       }
 
@@ -1174,6 +1185,7 @@ export function useProximityVoice({
         entry.gain.gain.value = targetGain;
       } else if (entry.fallbackAudio && entry.audioEl) {
         entry.audioEl.volume = targetGain;
+        entry.audioEl.muted = targetGain <= 0.001;
       }
     }
   }, [globalSoundMuted, muteAll, mutedIds, volume]);
