@@ -219,6 +219,7 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   await canvas.hover({ position: await project(page, [-5.2, 1.14, 10.49]) });
   await expect(candle).toHaveAttribute("aria-keyshortcuts", "Q");
   await expect(book).toHaveAttribute("aria-keyshortcuts", "E");
+  await page.clock.fastForward(16); // Let SceneLabels place the newly hovered prompt.
   const promptsOverlap = async () => {
     const primary = await book.boundingBox();
     const hovered = await candle.boundingBox();
@@ -230,8 +231,10 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   await page.evaluate(pauseNextIdleFade);
   await page.clock.fastForward(7000);
   await expect(book).toHaveAttribute("data-idle");
+  await page.clock.fastForward(16);
   await expect(book).toHaveCSS("pointer-events", "auto");
   expect(await promptsOverlap()).toBe(false);
+  await page.clock.resume();
   await book.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
   await expect(book).toHaveCSS("opacity", "0");
   await expect(candle).toHaveCSS("opacity", "1");
@@ -243,7 +246,6 @@ test("a faded E prompt frees its space for the hovered candle without losing its
   await expect(book).toHaveCSS("opacity", "0");
   await expect.poll(promptsOverlap).toBe(true);
   expect(await haloOpacity(page, "guestbook")).toBe(1);
-  await page.clock.resume();
   await page.keyboard.press("e");
   await expect(page.getByRole("dialog", { name: "Tavern Guestbook" })).toBeVisible();
 });
