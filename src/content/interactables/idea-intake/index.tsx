@@ -182,12 +182,16 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
           <div className="menu-note mt-1 flex items-start justify-between gap-2">
             <span key={showLengthError ? "alert" : "hint"} role={showLengthError ? "alert" : undefined}
               className={showLengthError ? "text-[#912f27]" : undefined}>
-              12–{MAX_IDEA_LENGTH} characters · Plain text
+              {error && signedIn ? "Public via your GitHub account" : `12–${MAX_IDEA_LENGTH} characters · Plain text`}
             </span>
             <span id="idea-count" className="w-[9ch] shrink-0 whitespace-nowrap text-right font-mono">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
-          {error && <p role="alert" className="text-sm text-[#912f27]">{error}</p>}
-          <p className="menu-note">{privacyNote}</p>
+          <div className="menu-note grid">
+            {/* Size the shared note slot for the longest intake error at the current width. */}
+            <span aria-hidden="true" className="invisible col-start-1 row-start-1">{ideaValidationMessage}</span>
+            <p className={`col-start-1 row-start-1 ${error ? "invisible" : ""}`}>{privacyNote}</p>
+            {error && <p role="alert" className="col-start-1 row-start-1 text-[#912f27]">{error}</p>}
+          </div>
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
           {githubAuth.configured && !signedIn && (

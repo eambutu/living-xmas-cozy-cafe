@@ -11,7 +11,7 @@ import {
 } from "../src/app/api/github/intake/auth";
 import { POST } from "../src/app/api/github/intake/route";
 import { GET as attachments, POST as upload } from "../src/app/api/github/intake/upload/route";
-import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
+import { fitsScreenshotPixels, ideaValidationMessage, maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
 import { MAX_PER_HOUR, MAX_PER_IP_WINDOW, readIdea } from "../src/app/api/github/intake/guard";
 import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
@@ -1533,6 +1533,7 @@ for (const hasTouch of [false, true]) {
 
     test("the counter and form stay put through digit and validation changes", async ({ page }) => {
       await page.route("**/api/github/intake/upload", route => route.fulfill({ json: { enabled: true } }));
+      await page.route("**/api/github/intake", route => route.fulfill({ status: 400, json: { error: ideaValidationMessage } }));
       await page.route("**/api/auth/github/session", route => route.fulfill({ json: {
         configured: true, signedIn: hasTouch, user: hasTouch ? { login: "maple-dev" } : undefined,
       } }));
@@ -1552,6 +1553,13 @@ for (const hasTouch of [false, true]) {
         await expect(dialog.getByRole("alert")).toHaveCount(length < 12 ? 1 : 0);
         expect(await layout(), `${length} characters`).toEqual(initial);
       }
+      await idea.fill("Add a link to example.com");
+      await submit.click();
+      await expect(dialog.getByRole("alert")).toHaveText(ideaValidationMessage);
+      expect(await layout()).toEqual(initial);
+      await idea.fill(prompt);
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+      expect(await layout()).toEqual(initial);
       await expectFit(page);
     });
   });
