@@ -2,7 +2,7 @@
 
 import { hudParchment, hudEnamel, hudPillAction } from "./hudStyles";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
-import { activities, type Activity } from "../../party/protocol";
+import { activities, hasSnowballs, type Activity } from "../../party/protocol";
 import { needsWorkspace, sharedCounter } from "../../party/servings";
 import { MAX_FRAME } from "./floor";
 import { useRoomTransport } from "./transport/RoomTransportContext";
@@ -277,14 +277,18 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
 
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
   const { selfPlayer, players, taste, tasting } = usePresence();
-  const { setActivity, workspaceFull } = useActivities();
+  const { setActivity, workspaceFull, snowballs, snowballTarget, nextSnowballTarget } = useActivities();
   const {
     primary, targets, interact, nearestInteractable, activeInteractableSlug,
     activePortalPrompt, setActivePortalPrompt, setActiveInteractableSlug,
   } = useInteractions();
   const { stand, autoWalk } = useMovement();
   const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
-  const { disabledSlugs, emitNamespaceEvent } = useRoomTransport();
+  const { disabledSlugs, emitNamespaceEvent, connected, roomSlug, send } = useRoomTransport();
+  const snowAction = useRef<HTMLButtonElement>(null);
+  const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
+  const target = snowballTarget ? players[snowballTarget] : undefined;
+  const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === snowballTarget);
   const lighter = targets.find((target) => target.kind === "lighter" && target.action?.kind === "return");
   const { seatId, heldItem } = selfPlayer;
   const canUseActivity = !!seatId && !heldItem && !lighter;
@@ -330,13 +334,16 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
         focusChat(key === "/");
         return;
       }
-      if ((key === "e" && primary) || key === "q") {
+      if (key === "e" && snowAction.current) {
+        if (hudMenuOpen()) return;
+        snowAction.current.click();
+      } else if ((key === "e" && primary) || key === "q") {
         // Projected prompts can leave a narrow viewport while still active.
         const action = document.querySelector<HTMLButtonElement>(`button[data-target][aria-keyshortcuts="${key.toUpperCase()}"]`);
         if (!action || !action.getClientRects().length ||
           getComputedStyle(action).visibility !== "visible") return;
         const isPrimary = action.dataset.target === primary?.id;
-        if (isPrimary !== (key === "e")) return;
+        if ((isPrimary && !snowAction.current) !== (key === "e")) return;
         action.click();
       } else if (key === "r" && canUseActivity && !blocked) {
         setActivity(quickActivity);
@@ -358,12 +365,41 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup && !ticket) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket && !snowball) return null;
   return (
     <div
       data-activities={canUseActivity || undefined}
       className={`col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5 self-center sm:justify-center sm:pointer-coarse:col-start-3 sm:pointer-coarse:justify-end sm:pointer-coarse:self-end ${canUseActivity ? "max-lg:grid max-lg:w-full max-lg:max-w-72 grid-cols-1 min-[25rem]:grid-cols-[auto_1fr] max-lg:justify-self-end sm:max-lg:justify-self-center max-md:[&>button]:px-2" : ""}`}
     >
+      {snowball && (
+        <div className="flex max-w-full items-center gap-1">
+          <button
+            ref={snowAction}
+            type="button"
+            className={actionStyle + " min-w-0"}
+            aria-keyshortcuts="E"
+            disabled={snowball === "aiming" && (!target || cooling)}
+            onClick={() => {
+              if (snowball === "held") send({ type: "aim_snowball" });
+              else if (target) send({ type: "throw_snowball", targetId: target.id });
+            }}
+          >
+            <Key>E</Key>
+            <span className="truncate">
+              {snowball === "held" ? "Aim snowball" : !target ? "No guests in range" :
+                cooling ? "Snowball cooldown" : "Throw at " + target.name}
+            </span>
+          </button>
+          {nextSnowballTarget && (
+            <button type="button" className={actionStyle} onClick={nextSnowballTarget} aria-label="Next snowball target">
+              Next
+            </button>
+          )}
+          <button type="button" className={actionStyle} onClick={() => send({ type: "drop_snowball" })} aria-label="Drop snowball">
+            Drop
+          </button>
+        </div>
+      )}
       {seatId && (
         <button type="button" className={actionStyle} onClick={stand} aria-keyshortcuts="Space">
           <Key>Space</Key> Stand up

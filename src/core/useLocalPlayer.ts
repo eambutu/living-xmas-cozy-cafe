@@ -70,6 +70,7 @@ export function useLocalPlayer(
     const heldItem = snapshot ? (snapshot.portionsLeft === 0 ? null : snapshot.heldItem) : undefined;
     patchLocal({
       id: "local-guest",
+      snowball: undefined,
       walking: false,
       gait: "walk",
       coasting: undefined,

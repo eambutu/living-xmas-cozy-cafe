@@ -412,6 +412,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       patchLocal({
         ...(reconciled ?? {}),
         id: msg.selfId,
+        snowball: selfSnapshot?.snowball,
         joinedAt: selfSnapshot?.joinedAt ?? Date.now(),
         ...(restoreActivity ? {} : { activity: null }),
       });

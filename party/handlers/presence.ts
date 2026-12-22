@@ -181,7 +181,10 @@ export function createPresenceHandler(deps: {
           const existing = ctx.players.get(sender.id);
           if (!existing) return;
           const { name, avatarId } = existing;
-          if (typeof msg.snowballsOff === "boolean") existing.snowballsOff = msg.snowballsOff || undefined;
+          if (typeof msg.snowballsOff === "boolean") {
+            existing.snowballsOff = msg.snowballsOff || undefined;
+            if (msg.snowballsOff) existing.snowball = undefined;
+          }
           if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
           if (msg.avatarId !== undefined) {
             existing.avatarId = resolveAvatar(msg.avatarId);

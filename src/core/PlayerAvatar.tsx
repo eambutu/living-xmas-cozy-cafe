@@ -43,7 +43,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const height = useRef(0);
-  const { snowballs } = useActivities();
+  const { snowballs, snowballTarget } = useActivities();
   const incoming = snowballs.find((ball) => ball.targetId === player.id);
   const start = useRef(player.position);
   const walkEpoch = useRef(player.walkEpoch);
@@ -242,6 +242,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         ))}
       </group>
       <group ref={root} name={isSelf ? "local-player" : player.id} position={start.current} rotation-y={facing.current}>
+        {snowballTarget === player.id && (
+          <mesh name="snowball-target" position-y={0.05} rotation-x={-Math.PI / 2} raycast={() => null}>
+            <ringGeometry args={[0.53, 0.59, 32]} />
+            <meshBasicMaterial color="#ffce70" toneMapped={false} />
+          </mesh>
+        )}
         <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[0.456, 32]} />
           <meshBasicMaterial color="#321814" transparent opacity={0.28} depthWrite={false} />
@@ -271,6 +277,12 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
         >
           {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
           {isSelf && <SceneLabels pose={figure} />}
+          {player.snowball && (
+            <mesh name="held-snowball" position={[0.46, player.snowball === "aiming" ? 1.28 : 0.89, 0.32]}>
+              <icosahedronGeometry args={[0.16, 1]} />
+              <meshLambertMaterial color="#f4fbff" emissive="#253549" flatShading />
+            </mesh>
+          )}
           <CharacterModel
             motion={motion}
             gait={player.gait}

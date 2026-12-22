@@ -32,6 +32,7 @@ export interface PlayerState extends Partial<HeadLook> {
   role: string | null;
   joinedAt: number;
   snowballsOff?: boolean;
+  snowball?: "held" | "aiming";
   away?: boolean;
   seatId?: string | null;
   /** Server-owned continuity boundary, retained across coalesced updates. */
