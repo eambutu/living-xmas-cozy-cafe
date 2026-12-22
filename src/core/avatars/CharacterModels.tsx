@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { useFrame } from "@react-three/fiber";
+import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
 import type { ReactNode } from "react";
@@ -77,12 +77,13 @@ function rigCharacter(model: ReturnType<typeof createCharacter>) {
   return model;
 }
 
-function Plush({ geometry, meshRef }: {
+function Plush({ geometry, meshRef, castShadow = true }: {
+  castShadow?: boolean;
   geometry: THREE.BufferGeometry;
   meshRef?: RefObject<THREE.Mesh | null>;
 }) {
   return (
-    <mesh ref={meshRef} args={[geometry]} castShadow>
+    <mesh ref={meshRef} args={[geometry]} castShadow={castShadow}>
       <meshStandardMaterial vertexColors roughness={0.93} />
     </mesh>
   );
@@ -167,7 +168,8 @@ const elbowPoint = new THREE.Vector3();
 const segmentDir = new THREE.Vector3();
 const ikScratch = createArmIkScratch();
 
-function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, snowball }: {
+function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, snowball, firstPersonCourt }: {
+  firstPersonCourt?: boolean;
   snowball?: PlayerState["snowball"];
   activity?: ActivityPose;
   lighter?: ReactNode;
@@ -238,6 +240,11 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
     const target = motion.court ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
     solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
+    if (firstPersonCourt) {
+      // Keep the contact pose, but extend the sleeve out of the bottom of the frame.
+      shoulder.current.set(side * 0.55, 0, 0);
+      elbowPoint.lerpVectors(shoulder.current, target, 0.5);
+    }
     const tip = paw.current.position.copy(target);
     updateCurvedSleeveGeometry(sleeveGeometry, shoulder.current, elbowPoint, tip, model.flippers);
 
@@ -257,7 +264,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
   const prefix = side < 0 ? "left" : "right";
   return (
     <>
-      <Plush geometry={sleeveGeometry} />
+      <Plush geometry={sleeveGeometry} castShadow={!firstPersonCourt} />
       <group ref={upperMarker} name={`${prefix}-upper-arm`} />
       <group ref={forearmMarker} name={`${prefix}-forearm`} />
       <group ref={paw} name={`${prefix}-paw`} position={[side * 0.446, 0.517, 0.083]}>
@@ -267,7 +274,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
             <meshLambertMaterial color="#f4fbff" emissive="#253549" flatShading />
           </mesh>
         )}
-        {!model.flippers && <Plush geometry={model.paw} />}
+        {!model.flippers && <Plush geometry={model.paw} castShadow={!firstPersonCourt} />}
         {!model.flippers && side > 0 && activity?.activity === "phone" && (
           <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
             <Plush geometry={model.paw} />
@@ -283,7 +290,32 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
   );
 }
 
+function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }) {
+  const scene = useThree((state) => state.scene);
+  const view = useRef<THREE.Group>(null);
+  const arms = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => {
+    if (!view.current || !arms.current) return;
+    const weight = motion.court?.weight ?? 0;
+    view.current.visible = weight > 0;
+    if (!weight) return;
+    view.current.position.copy(camera.position);
+    view.current.quaternion.copy(camera.quaternion);
+    // Fit the sleeves to the lens on narrow phones. The rig faces +Z, the eye -Z.
+    const projection = camera.projectionMatrix.elements;
+    view.current.scale.set(0.64 / projection[0], 0.72 / projection[5], -0.85);
+    arms.current.position.set(0, -0.88 - (1 - weight), 0.49);
+  });
+  return createPortal(
+    <group ref={view} name="first-person-court-arms" visible={false} raycast={() => false}>
+      <group ref={arms}>{children}</group>
+    </group>,
+    scene,
+  );
+}
+
 type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball"> & {
+  firstPersonCourt?: boolean;
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
@@ -294,7 +326,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, portionsLeft, item, preview, lighter,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, portionsLeft, item, preview, lighter, firstPersonCourt,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -418,6 +450,15 @@ export const CharacterModel = memo(function CharacterModel({
     }
   }, -0.25);
 
+  const arms = (
+    <>
+      <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion}
+        snowball={heldItem ? snowball : undefined} />
+      <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion}
+        snowball={heldItem ? undefined : snowball} />
+    </>
+  );
+
   return (
     <>
       <Boot side={-1} geometry={model.feet} motion={motion} skates={gait === "skate"} />
@@ -430,10 +471,7 @@ export const CharacterModel = memo(function CharacterModel({
       {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
-        <Arm activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion}
-          snowball={heldItem ? snowball : undefined} />
-        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion}
-          snowball={heldItem ? undefined : snowball} />
+        {firstPersonCourt ? <CourtArms motion={motion}>{arms}</CourtArms> : arms}
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
             {!activity && (studying || kitVisible) && <Headphones motion={motion} />}
