@@ -103,7 +103,7 @@
       display: none;
     }
 
-    &:has(.chat[data-chat-active]) [data-sprint-toggle] {
+    &:has(.chat[data-chat-active], .chat :global(#emote-bar)) [data-sprint-toggle] {
       display: none;
     }
 
@@ -245,10 +245,14 @@
   .controls:has([data-activities]) [data-walk-zone] {
     right: 0;
   }
+
+  .controls:has([data-activities]) [data-sprint-toggle] {
+    display: none;
+  }
 }
 
 @media (width < 22rem) {
-  .controls:has([data-activities]) > :has(> [data-walk-zone]) {
+  .controls:has([data-activities]) > :has([data-walk-zone]) {
     margin-left: 0;
   }
 }

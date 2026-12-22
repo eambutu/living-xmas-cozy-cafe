@@ -40,7 +40,10 @@ export function EmoteBar() {
 
   useEffect(() => {
     function dismiss(event: Event) {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Element | null;
+      if (panel.current?.contains(target)) return;
+      if (event.type === "pointerdown" && target?.closest?.("form")?.contains(panel.current)) return;
+      setOpen(false);
     }
     function keydown(event: KeyboardEvent) {
       if (open && event.key === "Escape") {
@@ -58,11 +61,13 @@ export function EmoteBar() {
     document.addEventListener("keydown", keydown);
     if (open) {
       document.addEventListener("pointerdown", dismiss);
+      document.addEventListener("click", dismiss);
       document.addEventListener("focusin", dismiss);
     }
     return () => {
       document.removeEventListener("keydown", keydown);
       document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("click", dismiss);
       document.removeEventListener("focusin", dismiss);
     };
   }, [open, play, activeInteractableSlug, activePortalPrompt]);
@@ -76,7 +81,11 @@ export function EmoteBar() {
         aria-expanded={open}
         aria-controls="emote-bar"
         title="Emotes (1–9)"
-        onClick={() => setOpen(!open)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setOpen(!open);
+          trigger.current?.focus();
+        }}
         className="grid size-9 cursor-pointer place-items-center rounded-full text-[#805234] transition hover:bg-[#f4e4ca] active:scale-95 aria-expanded:bg-[#325545] aria-expanded:text-[#fff6e4] motion-reduce:transition-none"
       >
         <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

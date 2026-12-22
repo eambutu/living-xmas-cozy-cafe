@@ -109,11 +109,11 @@ export function WalkStick() {
   }
 
   return (
-    <div className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:block">
+    <div className="pointer-events-none relative col-start-1 row-start-1 row-end-3 mb-3.5 ml-4 flex items-end gap-1.5 select-none sm:row-end-2 sm:mb-3 sm:hidden sm:self-end sm:pointer-coarse:flex">
       <div ref={anchor} className="relative size-[104px] shrink-0">
         <div
           data-walk-zone
-          className="pointer-events-auto absolute -top-10 -bottom-3 -left-4 touch-none max-sm:-right-12 sm:-right-3"
+          className="pointer-events-auto absolute -top-10 -right-3 -bottom-3 -left-4 touch-none"
           onPointerDown={(e) => {
             if (!e.isPrimary || !anchor.current || !ring.current) return;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -157,12 +157,12 @@ export function WalkStick() {
         aria-pressed={touchSprint}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={toggleTouchSprint}
-        className={`${hudEnamel} ${hudPillAction} pointer-events-auto absolute -top-14 left-0 z-10 flex min-h-11 min-w-11 touch-manipulation items-center justify-center gap-1.5 px-3 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912]`}
+        className={`${hudEnamel} ${hudPillAction} pointer-events-auto relative z-10 flex min-h-11 min-w-11 shrink-0 touch-manipulation items-center justify-center gap-1.5 px-0 text-[13px] font-semibold shadow-md aria-pressed:bg-[#e5bd79] aria-pressed:text-[#2a1912] sm:px-3`}
       >
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
           <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
         </svg>
-        <span data-sprint-label>Sprint</span>
+        <span data-sprint-label className="hidden sm:inline">Sprint</span>
       </button>
     </div>
   );
