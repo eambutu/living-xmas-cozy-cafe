@@ -297,7 +297,7 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
   // Concurrency cap (#681): keep half of the 20-slot pool free for PR checks and merge-train
   for (const jobName of ["full-suite", "rerun-failed-shards"]) {
     const jobBlock = releaseTrain.match(
-      new RegExp(`^  ${jobName}:\\n([\\s\\S]*?)(?=^  [a-zA-Z0-9_-]+:\\n|$)`, "m"),
+      new RegExp(`^  ${jobName}:\\n([\\s\\S]*?)(?=^  [a-zA-Z0-9_-]+:\\n|(?![\\s\\S]))`, "m"),
     )?.[1];
     assert.ok(jobBlock, `release-train.yml must define job ${jobName}`);
     const capMatch = jobBlock.match(
