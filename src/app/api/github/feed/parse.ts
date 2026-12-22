@@ -432,9 +432,10 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const labels = item.labels.map(label => label.toLowerCase());
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
+  const declineLabel = labels.some(label => ["duplicate", "wontfix", "status:declined"].includes(label));
+  if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !declineLabel) return [];
   const declined = item.state === "closed" && (
-    row.state_reason === "not_planned" || row.state_reason === "duplicate"
-    || labels.some(label => ["duplicate", "wontfix", "status:declined"].includes(label))
+    row.state_reason === "not_planned" || row.state_reason === "duplicate" || declineLabel
   );
   if (declined || triage || (!area && !labels.includes("roadmap"))) {
     // Visitor text is never a source of dependencies or a shipped milestone.
