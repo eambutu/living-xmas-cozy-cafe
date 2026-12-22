@@ -34,7 +34,10 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
   const writes = [];
   let edited;
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    if (options.method === "GET") return Response.json(comments);
+    if (options.method === "GET") {
+      const start = (Number(new URL(url).searchParams.get("page")) - 1) * 100;
+      return Response.json(comments.slice(start, start + 100));
+    }
     if (options.method === "PATCH") edited = JSON.parse(options.body).body;
     writes.push(options.method + " " + new URL(url).pathname);
     return Response.json({});
@@ -60,6 +63,11 @@ test("a satisfied check stays silent on reruns and pushes, but new affected work
   assert.ok(edited.startsWith(REGRESSION_RESOLVED_MARKER));
   comments.push({ ...approval, updated_at: "2026-12-21T10:06:00Z", body: "Do not merge." });
   assert.equal(regressionBlocker([{ ...alert, body: edited }, ...comments.slice(1)], "old"), null);
+  assert.ok(await sync("new", [hit]));
+  // The newest eligible response can be beyond the first five pages.
+  comments.splice(1, 2, ...Array(499).fill({}), approval);
+  assert.equal(await sync("new", [hit]), null);
+  comments.push({ ...approval, updated_at: "2026-12-21T10:08:00Z", body: "Do not merge." });
   assert.ok(await sync("new", [hit]));
 });
 

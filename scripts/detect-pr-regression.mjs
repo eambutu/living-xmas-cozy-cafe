@@ -583,12 +583,12 @@ async function enrichHitFromGitHub(hit, repository, token) {
 
 async function listPrComments(repository, prNumber, token) {
   const all = [];
-  for (let page = 1; page <= 5; page += 1) {
+  for (let page = 1; ; page += 1) {
     const batch = await githubRequest(
       `repos/${repository}/issues/${prNumber}/comments?per_page=100&page=${page}`,
       token,
     );
-    if (!Array.isArray(batch) || batch.length === 0) break;
+    if (!Array.isArray(batch)) throw new Error("Unable to read PR comment history");
     all.push(...batch);
     if (batch.length < 100) break;
   }
