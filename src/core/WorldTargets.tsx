@@ -295,6 +295,23 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   const cameraMovingRef = useRef(false);
   const replaying = useRef(false);
   const replayHit = useRef(false);
+  const pointerPos = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const track = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") pointerPos.current = { x: e.clientX, y: e.clientY };
+    };
+    const clear = () => { pointerPos.current = null; };
+    window.addEventListener("pointermove", track, { passive: true, capture: true });
+    window.addEventListener("pointerenter", track, { passive: true, capture: true });
+    document.documentElement.addEventListener("pointerleave", clear);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerenter", track, true);
+      document.documentElement.removeEventListener("pointerleave", clear);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
   const [cameraMoving, setCameraMoving] = useState(false);
   useFrame(({ camera, events }) => {
     if (paused) return;
@@ -308,14 +325,21 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
+    const pos = pointerPos.current;
+    const underPointer = pos ? document.elementFromPoint(pos.x, pos.y) : null;
+    const overHoverButton = !!(
+      hoverButton.current &&
+      underPointer?.closest?.("[data-target]")?.getAttribute("data-target") === hoverButton.current
+    );
+    if (overHoverButton) return;
     if (hoverButton.current) {
       const id = hoverButton.current;
       hoverButton.current = null;
       leave(id);
     }
-    const overCanvas = canvas.matches(":hover");
-    if (overCanvas || hoverRef.current) {
-      replaying.current = overCanvas;
+    const overCanvas = pos ? underPointer === canvas : canvas.matches(":hover");
+    if (overCanvas) {
+      replaying.current = true;
       replayHit.current = false;
       try {
         events.update?.();
@@ -325,6 +349,8 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
       if (hoverRef.current && !replayHit.current && timer.current === undefined) {
         leave(hoverRef.current.id);
       }
+    } else if (hoverRef.current && timer.current === undefined) {
+      leave(hoverRef.current.id);
     }
   });
 
