@@ -5,7 +5,7 @@ import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Seat, Vec3 } from "@/sdk/types";
-import { inBeachServiceZone, onBeachCourt } from "@/sdk/beachCourt";
+import { onBeachCourt } from "@/sdk/beachCourt";
 import { useWorldContext } from "./WorldProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import {
@@ -298,7 +298,7 @@ export function LocalPlayerController() {
     const ease = firstFrame.current ? 1 : 1 - Math.exp(-Math.min(delta, 0.12) * 6);
     // Zoom optically so the eye follows the same wall-safe orbit even at
     // the extremes. Temporarily yield the lens to menus and preparation.
-    const court = activeRoom.slug === "beach" && (onBeachCourt(player) || inBeachServiceZone(player));
+    const court = activeRoom.slug === "beach" && onBeachCourt(player);
     const phoneCourt = !firstPerson && court && size.width < 640;
     // Leave headroom for high sets above the phone controls.
     const courtZoom = phoneCourt ? (size.height <= 420 ? 0.6 : 0.75) : 1;
