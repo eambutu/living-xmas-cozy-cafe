@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useGitHubAuth } from "@/sdk/githubAuth";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { FactoryUpdates, useFactoryUpdates } from "../../FactoryUpdates";
 import { ThingsToTry } from "../../GuestGuide";
@@ -13,6 +14,24 @@ import { useInteractions } from "../interactions/InteractionsProvider";
 import { useMovement } from "../movement/MovementProvider";
 
 const menuSummary = "cursor-pointer py-2.5 font-semibold text-[var(--pine)] marker:text-[var(--brass)]";
+
+function GitHubSignOut() {
+  const { signedIn, signingOut, signOut } = useGitHubAuth();
+  const [failed, setFailed] = useState(false);
+  if (!signedIn) return null;
+  return (
+    <div className="border-t border-[var(--hairline)]">
+      <button type="button" className="menu-row text-sm font-semibold text-[var(--pine)]" disabled={signingOut}
+        onClick={async () => {
+          setFailed(false);
+          setFailed(!await signOut());
+        }}>
+        {signingOut ? "Signing out…" : "Sign out of GitHub"}
+      </button>
+      {failed && <p role="alert" className="menu-note">Couldn’t sign out. Your GitHub account is still connected.</p>}
+    </div>
+  );
+}
 
 export function RoomMenu() {
   const { activeRoom, rooms } = useRoomTransport();
@@ -167,6 +186,7 @@ export function RoomMenu() {
               <HudSlot slot="cafe-menu:controls" props={{ pointer: "coarse" }} />
             </dl>
           </details>
+          <GitHubSignOut />
         </MenuSheet>
       )}
     </div>

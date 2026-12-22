@@ -64,7 +64,6 @@ function Confirmation({ result, onAnother }: { result: Receipt; onAnother: () =>
   );
 }
 
-const privacyNote = "Ideas are public. Don’t include your name, email address or phone number.";
 const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
 
 function Prompt({ onClose, section }: InteractableOverlayProps) {
@@ -81,8 +80,8 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
   const emit = useEmitRoomEvent("idea-intake");
   const { roomSlug } = useWorld();
   const githubAuth = useGitHubAuth();
-  const login = githubAuth.signedIn && githubAuth.user?.login;
-  const { signingOut } = githubAuth;
+  const { signedIn, signingOut } = githubAuth;
+  const privacyNote = `Ideas are public${signedIn ? " under your GitHub account" : ""}. Don’t include your name, email address or phone number.`;
   const inBasement = useRef(false);
   useLayoutEffect(() => {
     inBasement.current = roomSlug === "basement";
@@ -104,11 +103,6 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
     return () => document.removeEventListener("keydown", keepOpen);
   }, [sending]);
 
-  async function signOut() {
-    const success = await githubAuth.signOut();
-    setError(success ? "" : "Couldn’t sign out. Your GitHub account is still connected.");
-  }
-
   async function submit() {
     if (!canSubmit) return;
     setSending(true);
@@ -122,7 +116,7 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
       const receipt = await submitIdea({
         prompt: prompt.trim(),
         screenshotUrl: url,
-        anonymous: !login,
+        anonymous: !signedIn,
       });
       setResult(receipt);
       setDraft(undefined);
@@ -166,24 +160,14 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
           </div>
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
-          {githubAuth.configured && (
+          {githubAuth.configured && !signedIn && (
             <div data-testid="idea-github-auth" className="menu-note mt-2 flex flex-wrap items-center justify-center gap-x-2">
-              {login ? (
-                <>
-                  <span className="break-all">Signed in as @{login}</span>
-                  <button type="button" className="min-h-10 underline underline-offset-2" disabled={sending || signingOut}
-                    onClick={signOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
-                </>
-              ) : (
-                <>
-                  <button type="button" className="min-h-10 underline underline-offset-2" disabled={sending || preparing}
-                    onClick={() => {
-                      saveIdeaDraftForSignIn({ prompt });
-                      githubAuth.signIn("/?open=idea-intake");
-                    }}>Sign in with GitHub</button>
-                  <span>(optional)</span>
-                </>
-              )}
+              <button type="button" className="min-h-10 underline underline-offset-2" disabled={sending || preparing}
+                onClick={() => {
+                  saveIdeaDraftForSignIn({ prompt });
+                  githubAuth.signIn("/?open=idea-intake");
+                }}>Sign in with GitHub</button>
+              <span>(optional)</span>
             </div>
           )}
           <MenuAction onClick={submit} disabled={!canSubmit}
