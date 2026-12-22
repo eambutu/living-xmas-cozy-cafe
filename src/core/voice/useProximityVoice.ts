@@ -819,23 +819,16 @@ export function useProximityVoice({
         return;
       }
 
-      micTestStreamRef.current = testStream;
-      micTestActiveRef.current = true;
-      // Pause live transmission while the local mic test is running so Open Mic never broadcasts.
-      if (localStreamRef.current) {
-        for (const track of localStreamRef.current.getAudioTracks()) {
-          track.enabled = false;
-        }
-      }
-      setMicTestActive(true);
-      void refreshOutputDevices();
-
       const Ctx = typeof window !== "undefined"
         ? (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
         : undefined;
       if (!Ctx) {
+        for (const track of testStream.getTracks()) {
+          track.stop();
+        }
         throw new Error("Microphone level meter is unavailable in this browser.");
       }
+      micTestStreamRef.current = testStream;
       const ctx = new Ctx();
       micTestCtxRef.current = ctx;
       if (ctx.state === "suspended") {
@@ -847,6 +840,16 @@ export function useProximityVoice({
       source.connect(analyser);
       micTestSourceRef.current = source;
       micTestAnalyserRef.current = analyser;
+
+      micTestActiveRef.current = true;
+      // Pause live transmission only after meter setup succeeds so a synchronous failure never strands Open Mic muted.
+      if (localStreamRef.current) {
+        for (const track of localStreamRef.current.getAudioTracks()) {
+          track.enabled = false;
+        }
+      }
+      setMicTestActive(true);
+      void refreshOutputDevices();
 
       const samples = new Uint8Array(128);
       micTestTimerRef.current = window.setInterval(() => {
