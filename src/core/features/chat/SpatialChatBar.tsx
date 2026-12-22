@@ -215,7 +215,7 @@ export function SpatialChatBar() {
         )}
       </form>
       <div
-        data-compact={!expanded || undefined}
+        data-compact={(!expanded && !(helpResult && view === "idle")) || undefined}
         // Let messages sit beside the 280px picker when there is room,
         // so they clear the top bar on short landscape phones.
         className={`absolute inset-x-0 bottom-full ${expanded
