@@ -21,6 +21,8 @@ import { MAX_PER_IP_WINDOW } from "../src/app/api/github/intake/guard";
 import { POST as commentPost } from "../src/app/api/github/comment/route";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
+import { signOutOfGitHub } from "../src/sdk/githubAuth";
+import { submitIdea } from "../src/sdk/submitIdea";
 
 const TEST_SECRET = "test-session-secret-0123456789abcdef";
 const TEST_ENV = {
@@ -804,6 +806,34 @@ test("intake honors anonymous submissions and signals cleared expired sessions",
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnv(saved);
+  }
+});
+
+test("sign-out waits for a pending screenshot and its signed-in idea request", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: string[] = [];
+  const screenshotUrl = "https://cafe.test/screenshot.webp";
+  const prompt = "Add a lantern by the door";
+  let uploaded = "";
+  try {
+    globalThis.fetch = async (input, init) => {
+      calls.push(String(input));
+      if (input === "/api/github/intake/upload") return Response.json({ url: screenshotUrl });
+      if (input === "/api/github/intake") {
+        expect(JSON.parse(String(init?.body))).toEqual({ prompt, anonymous: false, screenshotUrl });
+        return Response.json({ mode: "prefill", fallbackUrl: repoUrl + "/issues/new" });
+      }
+      return Response.json({ ok: true });
+    };
+    const sending = submitIdea({ prompt, anonymous: false }, {
+      image: new Blob(), onUploaded: url => { uploaded = url; },
+    });
+    const logout = signOutOfGitHub();
+    await Promise.all([sending, logout]);
+    expect(uploaded).toBe(screenshotUrl);
+    expect(calls).toEqual(["/api/github/intake/upload", "/api/github/intake", "/api/auth/github/logout"]);
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
 

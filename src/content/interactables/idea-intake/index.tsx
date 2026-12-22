@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler
 import {
   consumeIdeaDraftForSignIn, defineInteractable, ideaValidationMessage, requesterValidationMessage,
   MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, saveIdeaDraftForSignIn,
-  submitIdea, uploadIntakeScreenshot, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
+  submitIdea, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
 import { Screenshot } from "./Screenshot";
@@ -109,14 +109,13 @@ function Prompt({ onClose, section }: InteractableOverlayProps) {
     setError("");
     let url = screenshotUrl;
     try {
-      if (image && !url) {
-        url = await uploadIntakeScreenshot(image);
-        setScreenshotUrl(url);
-      }
       const receipt = await submitIdea({
         prompt: prompt.trim(),
-        screenshotUrl: url,
+        screenshotUrl,
         anonymous: !signedIn,
+      }, image && {
+        image,
+        onUploaded: value => { url = value; setScreenshotUrl(value); },
       });
       setResult(receipt);
       setDraft(undefined);

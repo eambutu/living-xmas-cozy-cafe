@@ -38,10 +38,9 @@ const listeners = new Set<() => void>();
 
 export function trackGitHubAuthRequest<T>(promise: Promise<T>): Promise<T> {
   inflightAuth.add(promise);
-  void promise.finally(() => {
+  return promise.finally(() => {
     inflightAuth.delete(promise);
   });
-  return promise;
 }
 
 export function clearCachedGitHubSession() {
