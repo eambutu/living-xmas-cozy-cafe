@@ -117,7 +117,12 @@ test.describe("Rink controls", () => {
     const axel = await pose("local-player");
     expect(axel.turn).toBeCloseTo(Math.PI);
     expect(axel.lift).toBeGreaterThan(1);
-    await expect.poll(() => sent).toEqual(["spin", "axel"]);
+    // Deliver an input ahead of the pending HUD reset after a slow frame.
+    await page.evaluate(() => {
+      window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "x" })), 500);
+    });
+    await page.clock.fastForward(1100);
+    await expect.poll(() => sent).toEqual(["spin", "axel", "jump"]);
   });
 });
 

@@ -278,23 +278,27 @@ function ActivityPicker({ quickActivity, blocked }: { quickActivity: Activity | 
   );
 }
 
+const TRICK_COOLDOWN_MS = TRICK_MS + 150;
+
 function SkateActions() {
   const { emitNamespaceEvent } = useRoomTransport();
   const { localPlayer, floor } = usePresence();
   const [active, setActive] = useState<SkateTrick | null>(null);
-  const cooldown = useRef<number | undefined>(undefined);
+  const readyAt = useRef(0);
+  const reset = useRef<number | undefined>(undefined);
 
   const play = useCallback((id: SkateTrick) => {
-    if (cooldown.current !== undefined || !canSkateTrick(localPlayer.current, floor)) return;
+    // A slow frame can leave the reset timer queued behind the next keypress.
+    const now = performance.now();
+    if (now < readyAt.current || !canSkateTrick(localPlayer.current, floor)) return;
+    readyAt.current = now + TRICK_COOLDOWN_MS;
     emitNamespaceEvent("skating-rink", "trick", id);
     setActive(id);
-    cooldown.current = window.setTimeout(() => {
-      cooldown.current = undefined;
-      setActive(null);
-    }, TRICK_MS + 150);
+    window.clearTimeout(reset.current);
+    reset.current = window.setTimeout(() => setActive(null), TRICK_COOLDOWN_MS);
   }, [emitNamespaceEvent, localPlayer, floor]);
 
-  useEffect(() => () => window.clearTimeout(cooldown.current), []);
+  useEffect(() => () => window.clearTimeout(reset.current), []);
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.repeat || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
