@@ -14,6 +14,7 @@ import { OverheadPower } from "@/sdk/style";
 import type { ActivityPose } from "./activityPose";
 import type { CourtPose } from "./courtPose";
 import { ActivityProps } from "./ActivityProps";
+import { HeldSnowball } from "./SnowballToss";
 import {
   ARM_LENGTH,
   ARM_SLEEVE_BASE_RADIUS,
@@ -170,9 +171,10 @@ const elbowPoint = new THREE.Vector3();
 const segmentDir = new THREE.Vector3();
 const ikScratch = createArmIkScratch();
 
-function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, snowball, firstPersonCourt }: {
+function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, snowball, snowballMeltsAt, firstPersonCourt }: {
   firstPersonCourt?: boolean;
   snowball?: PlayerState["snowball"];
+  snowballMeltsAt?: number;
   activity?: ActivityPose;
   lighter?: ReactNode;
   side: number;
@@ -266,12 +268,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
       <group ref={upperMarker} name={`${prefix}-upper-arm`} />
       <group ref={forearmMarker} name={`${prefix}-forearm`} />
       <group ref={paw} name={`${prefix}-paw`} position={[side * 0.446, 0.517, 0.083]}>
-        {snowball && (
-          <mesh name="held-snowball" position={[0, 0.19, 0.045]}>
-            <icosahedronGeometry args={[0.16, 1]} />
-            <meshLambertMaterial color="#f4fbff" emissive="#253549" flatShading />
-          </mesh>
-        )}
+        {snowball && <HeldSnowball meltsAt={snowballMeltsAt} />}
         {!model.flippers && <Plush geometry={model.paw} castShadow={!firstPersonCourt} />}
         {!model.flippers && side > 0 && activity?.activity === "phone" && (
           <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
@@ -313,7 +310,7 @@ function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }
   );
 }
 
-type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball"> & {
+type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball" | "snowballMeltsAt"> & {
   firstPersonCourt?: boolean;
   motion: Motion;
   item?: Consumable;
@@ -325,7 +322,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, portionsLeft, item, preview, lighter, firstPersonCourt,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, snowballMeltsAt, portionsLeft, item, preview, lighter, firstPersonCourt,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -452,9 +449,9 @@ export const CharacterModel = memo(function CharacterModel({
   const arms = (
     <>
       <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion}
-        snowball={heldItem ? snowball : undefined} />
+        snowball={heldItem ? snowball : undefined} snowballMeltsAt={heldItem ? snowballMeltsAt : undefined} />
       <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion}
-        snowball={heldItem ? undefined : snowball} />
+        snowball={heldItem ? undefined : snowball} snowballMeltsAt={heldItem ? undefined : snowballMeltsAt} />
     </>
   );
 

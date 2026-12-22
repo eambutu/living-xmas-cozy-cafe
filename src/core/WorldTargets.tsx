@@ -9,7 +9,6 @@ import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
 import { useActivities } from "./features/activities/ActivitiesProvider";
-import { hasSnowballs } from "../../party/protocol";
 import { snowballOwnsInteractKey, type propActionKeys, type RoomProp, type Target } from "./interactions";
 import { propPresses } from "./features/presence/useLookAround";
 import styles from "./WorldTargets.module.css";
@@ -264,10 +263,10 @@ function PropMenu({ target, actions, quiet, interact, primaryShortcut }: {
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
-    roomSlug, connected, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
+    roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk, connected,
   } = useWorldContext();
-  const { hasSnowballTarget } = useActivities();
-  const snowball = !!(connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball);
+  const { hasSnowballTarget, activeSnowball } = useActivities();
+  const snowball = !!(connected && !selfPlayer.snowballsOff && !selfPlayer.away && activeSnowball);
   const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);

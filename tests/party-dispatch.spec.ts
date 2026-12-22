@@ -22,6 +22,13 @@ import { createFollowHandler } from "../party/handlers/world/follow";
 import { createShoulderTapHandler } from "../party/handlers/world/shoulder-tap";
 import type { ClientMessage, PlayerState, ServerMessage } from "../party/protocol";
 import { wispAgeMs, wispStartAt } from "../party/protocol/presence";
+import {
+  SNOWBALL_MELT_MS,
+  SNOWBALL_WARM_MELT_RATE,
+  snowballLife,
+  snowballMeltsAt,
+  snowballRemainingMs,
+} from "../party/protocol/snowballs";
 import { EMOTE_EVENT, EMOTE_NAMESPACE } from "../party/protocol/emotes";
 import type { WorldEvent, WorldGuest } from "../party/protocol/world";
 import {
@@ -601,6 +608,118 @@ test("snowballs respect snowy rooms, membership, distance and saved or live opt-
     await dispatch(ctx, alice, toss);
     expect(throws()).toHaveLength(room === "skating-rink" ? 1 : 0);
   }
+});
+
+test("snowball melt math carries seamlessly across cold and warm rooms and clamps malformed input", () => {
+  const start = snowballMeltsAt(SNOWBALL_MELT_MS, "town-square", 10_000)!;
+  expect(start).toBe(10_000 + SNOWBALL_MELT_MS);
+  // After 15s outdoors, 30s of cold-equivalent budget remains (life = 2/3).
+  const carried = snowballRemainingMs(start, "town-square", 25_000);
+  expect(carried).toBe(SNOWBALL_MELT_MS - 15_000);
+  expect(snowballLife(start, "town-square", 25_000)).toBeCloseTo(2 / 3, 5);
+  // Carrying into a warm room keeps the same visual life while melting faster.
+  const indoors = snowballMeltsAt(carried, "tavern", 26_000)!;
+  expect(indoors).toBe(26_000 + Math.round(carried / SNOWBALL_WARM_MELT_RATE));
+  expect(snowballLife(indoors, "tavern", 26_000)).toBeCloseTo(2 / 3, 5);
+  // Returning to a snowy room slows melting back down without jumping life.
+  const leftAfterWarm = snowballRemainingMs(indoors, "tavern", 36_000);
+  expect(leftAfterWarm).toBe(carried - 10_000 * SNOWBALL_WARM_MELT_RATE);
+  const backOutside = snowballMeltsAt(leftAfterWarm, "skating-rink", 36_000)!;
+  expect(snowballLife(backOutside, "skating-rink", 36_000)).toBeCloseTo(
+    snowballLife(indoors, "tavern", 36_000),
+    5,
+  );
+  // Malformed or expired values yield no snowball; huge values clamp to SNOWBALL_MELT_MS.
+  for (const bad of [0, -100, NaN, Infinity, "10000", null, undefined]) {
+    expect(snowballMeltsAt(bad, "tavern", 0)).toBeUndefined();
+  }
+  expect(snowballMeltsAt(1e20, "town-square", 1000)).toBe(1000 + SNOWBALL_MELT_MS);
+});
+
+test("carried snowballs can be aimed and thrown in non-snowy rooms and melt on alarm or late actions", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("tavern");
+  const dispatcher = createRoomDispatcher();
+  const { dispatch, handlers } = dispatcher;
+  const snowballs = handlers.find((h) => h.name === "snowballs")!;
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+
+  await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
+  await dispatch(ctx, alice, {
+    type: "join",
+    name: "Alice",
+    position: [0, 0, 2],
+    snowball: "aiming",
+    snowballRemainingMs: 15_000,
+  });
+  const player = ctx.players.get(alice.id)!;
+  expect(player.snowball).toBe("held");
+  expect(player.snowballMeltsAt).toBe(player.joinedAt + Math.round(15_000 / SNOWBALL_WARM_MELT_RATE));
+  expect(snowballs.nextAlarmAt?.()).toBe(player.snowballMeltsAt);
+  expect(broadcasts.at(-1)?.msg).toMatchObject({
+    type: "player_joined",
+    player: { id: alice.id, snowball: "held", snowballMeltsAt: player.snowballMeltsAt },
+  });
+
+  // Aiming and throwing work in the Tavern when carrying a snowball.
+  await dispatch(ctx, alice, { type: "aim_snowball" });
+  expect(player.snowball).toBe("aiming");
+  broadcasts.length = 0;
+  await dispatch(ctx, alice, { type: "throw_snowball", targetId: bob.id });
+  expect(player.snowball).toBeUndefined();
+  expect(player.snowballMeltsAt).toBeUndefined();
+  expect(snowballs.nextAlarmAt?.()).toBeUndefined();
+  expect(broadcasts.some(({ msg }) => msg.type === "snowball" && msg.targetId === bob.id)).toBe(true);
+
+  // Melting on alarm clears the snowball and broadcasts to peers and self.
+  const carol = createFakeRoomConnection("carol").conn;
+  await dispatch(ctx, carol, {
+    type: "join",
+    name: "Carol",
+    position: [1, 0, 2],
+    snowball: "held",
+    snowballRemainingMs: 9_000,
+  });
+  const carolState = ctx.players.get(carol.id)!;
+  const meltsAt = carolState.snowballMeltsAt!;
+  expect(snowballs.nextAlarmAt?.()).toBe(meltsAt);
+  broadcasts.length = 0;
+  await snowballs.onAlarm?.(ctx, meltsAt);
+  expect(carolState.snowball).toBeUndefined();
+  expect(carolState.snowballMeltsAt).toBeUndefined();
+  expect(snowballs.nextAlarmAt?.()).toBeUndefined();
+  expect(broadcasts.at(-1)).toMatchObject({
+    msg: { type: "player_updated", player: { id: carol.id, snowball: undefined } },
+    exclude: undefined,
+  });
+
+  // A snowball already past its melt timestamp cannot be aimed or thrown even before alarm ticks.
+  const dan = createFakeRoomConnection("dan").conn;
+  await dispatch(ctx, dan, {
+    type: "join",
+    name: "Dan",
+    position: [1, 0, 1],
+    snowball: "held",
+    snowballRemainingMs: 9_000,
+  });
+  const danState = ctx.players.get(dan.id)!;
+  danState.snowballMeltsAt = Date.now() - 1;
+  broadcasts.length = 0;
+  await dispatch(ctx, dan, { type: "aim_snowball" });
+  expect(danState.snowball).toBeUndefined();
+  expect(danState.snowballMeltsAt).toBeUndefined();
+  expect(broadcasts.some(({ msg }) => msg.type === "player_updated" && msg.player.id === dan.id)).toBe(true);
+
+  // Hibernation restore re-registers the melt alarm.
+  const eve = createFakeRoomConnection("eve").conn;
+  const restoredAt = Date.now() + 12_000;
+  snowballs.onRestore?.(ctx, eve, {
+    seen: Date.now(),
+    player: { ...carolState, id: eve.id, snowball: "held", snowballMeltsAt: restoredAt },
+  });
+  expect(snowballs.nextAlarmAt?.()).toBe(restoredAt);
+  snowballs.onClose?.(ctx, eve.id, 1000);
+  expect(snowballs.nextAlarmAt?.()).toBeUndefined();
 });
 
 test("validateStickerBody accepts valid stickers and rejects mixed or unknown payloads", () => {
