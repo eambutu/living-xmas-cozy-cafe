@@ -36,6 +36,7 @@ import {
 } from "../volleyball";
 import { atCooler } from "../water-cooler";
 import { isCondition, WEATHER_KEY, weatherCooldown } from "../weather";
+import { snowman } from "../snowman";
 import { catTrip, chooseVisit, type CatVisit } from "../cafe-cat";
 
 const MAX_EVENT_BYTES = 4096;
@@ -145,6 +146,18 @@ export function createNamespaceHandler(): NamespaceHandler {
   }
 
   // Built-in room-scoped namespace hooks.
+  registerNamespaceEventHook({
+    namespace: "town-square",
+    beforeBroadcast(ctx, sender, msg) {
+      if (msg.event !== "smooch") return { allow: true };
+      const player = ctx.players.get(sender.id);
+      if (ctx.roomName !== "town-square" || !player || player.away || msg.payload !== null) return { allow: false };
+      const [x, , z] = player.position;
+      const nearby = Math.hypot(x - snowman.x, z - snowman.z) <= snowman.interactionRadius;
+      return { allow: nearby && ctx.takeCooldown(snowman.id, snowman.cooldownMs) };
+    },
+  });
+
   registerNamespaceEventHook({
     namespace: "cafe-cat",
     beforeBroadcast(ctx, sender, msg) {
