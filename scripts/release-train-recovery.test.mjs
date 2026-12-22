@@ -652,6 +652,33 @@ test("recordInconclusiveIssue and formatRecoverySummary report all outcomes clea
   });
   assert.equal(resRepeat.action, "existing");
   assert.equal(repeatComments.length, 0);
+
+  // A different inconclusive diagnosis on the same candidate SHOULD post one update comment
+  const newDiagComments = [];
+  const resNewDiag = await recordInconclusiveIssue({
+    bisectResult: {
+      status: "inconclusive",
+      reason: "candidate_passed_on_bisect",
+      failingSpecs: ["tests/hud.spec.ts"],
+      tested: [],
+    },
+    runUrl: "https://github.com/org/repo/actions/runs/779",
+    candidateSha: "cand12345678",
+    prodSha: "prod12345678",
+    githubApi: {
+      listOpenIssues: async () => [
+        { number: 900, html_url: "https://github.com/org/repo/issues/900", body: created[0].body },
+      ],
+      listIssueComments: async () => [],
+      createIssue: async () => {
+        throw new Error("Should not create duplicate issue");
+      },
+      commentOnIssue: async (num, body) => newDiagComments.push({ num, body }),
+    },
+  });
+  assert.equal(resNewDiag.action, "commented");
+  assert.equal(newDiagComments.length, 1);
+  assert.match(newDiagComments[0].body, /candidate_passed_on_bisect/);
   assert.match(created[0].body, /inconclusive/i);
 
   const summary = formatRecoverySummary({

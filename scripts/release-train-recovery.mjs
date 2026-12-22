@@ -1102,6 +1102,7 @@ export async function recordInconclusiveIssue({
 }) {
   const shortCand = candidateSha.slice(0, 8);
   const marker = `<!-- release-train-inconclusive: ${candidateSha} -->`;
+  const diagMarker = `<!-- release-train-inconclusive-diag: ${bisectResult.reason}:${(bisectResult.failingSpecs || []).join(",")} -->`;
   const openIssues = await githubApi.listOpenIssues("area:ci");
   const existing = (openIssues || []).find(
     (issue) => !issue.pull_request && String(issue.body || "").includes(marker),
@@ -1112,11 +1113,28 @@ export async function recordInconclusiveIssue({
   );
 
   if (existing) {
-    return { action: "existing", issueNumber: existing.number, issueUrl: existing.html_url };
+    let alreadyHasDiag = String(existing.body || "").includes(diagMarker);
+    if (!alreadyHasDiag && typeof githubApi?.listIssueComments === "function") {
+      const comments = await githubApi.listIssueComments(existing.number).catch(() => []);
+      alreadyHasDiag = (comments || []).some((c) => String(c?.body || "").includes(diagMarker));
+    }
+    if (alreadyHasDiag) {
+      return { action: "existing", issueNumber: existing.number, issueUrl: existing.html_url };
+    }
+    await githubApi.commentOnIssue(
+      existing.number,
+      [
+        diagMarker,
+        `Bisection reached a new inconclusive result (\`${bisectResult.reason}\`) on run ${runUrl}.`,
+        `- **Failing spec(s)**: ${(bisectResult.failingSpecs || []).map((s) => `\`${s}\``).join(", ") || "(none identified)"}`,
+      ].join("\n"),
+    );
+    return { action: "commented", issueNumber: existing.number, issueUrl: existing.html_url };
   }
 
   const body = [
     marker,
+    diagMarker,
     `Release train run ${runUrl} failed repeatedly at \`${shortCand}\`, and automated bisection was **inconclusive** (\`${bisectResult.reason}\`).`,
     "",
     `- **Production baseline**: \`${prodSha || "<none>"}\``,
