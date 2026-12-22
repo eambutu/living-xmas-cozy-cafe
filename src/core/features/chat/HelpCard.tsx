@@ -1,32 +1,37 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { hudParchment } from "../../hudStyles";
 import type { HelpResult, HelpTopic } from "./helpTopics";
 
 interface HelpCardProps {
   result: HelpResult;
+  overlayOpen?: boolean;
   onSelectTopic: (topic: HelpTopic) => void;
   onShowOverview: () => void;
   onClose: () => void;
 }
 
-export function HelpCard({ result, onSelectTopic, onShowOverview, onClose }: HelpCardProps) {
+export function HelpCard({ result, overlayOpen = false, onSelectTopic, onShowOverview, onClose }: HelpCardProps) {
+  const cardRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (overlayOpen && !(event.target instanceof Node && cardRef.current?.contains(event.target))) return;
       event.stopPropagation();
       onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, overlayOpen]);
 
   const chipClass =
     "min-h-11 cursor-pointer rounded-full border border-[#d6ab67] bg-[#fffaf0] px-3 py-1.5 text-left text-xs font-semibold text-[#325545] transition hover:bg-[#f4dfb6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#912f27]";
 
   return (
     <section
+      ref={cardRef}
       role="region"
       aria-label="Cafe help"
       data-testid="chat-help-card"

@@ -321,6 +321,7 @@ export function SpatialChatBar() {
         {helpResult && view === "idle" && (
           <HelpCard
             result={helpResult}
+            overlayOpen={overlayOpen}
             onSelectTopic={(topic) => setHelpResult(answerHelpQuestion(topic.id))}
             onShowOverview={() => setHelpResult(answerHelpQuestion(""))}
             onClose={() => setHelpResult(null)}
