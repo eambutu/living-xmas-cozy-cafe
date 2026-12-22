@@ -5,7 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
   defineInteractable, MenuRule, MenuSheet, paint, Scenery, usePainting, useWorldFeed,
-  type InteractableOverlayProps, type Station,
+  type InteractableOverlayProps, type Model, type Station,
 } from "@sdk";
 import { feedSource } from "../world-feed/factory";
 import { origin, lineZ, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
@@ -92,17 +92,44 @@ function Press() {
   );
 }
 
+function Delivery({ ticket, offset }: { ticket: Ticket; offset: number }) {
+  const carrier = useRef<Group>(null!);
+  const elapsed = useRef(0);
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  useFrame(({ clock }, delta) => {
+    elapsed.current += Math.min(delta, 0.25);
+    const t = motion.matches || !offset ? 1 : Math.min(1, elapsed.current / 2.8);
+    const lift = Math.sin(t * Math.PI);
+    const drift = motion.matches ? 0 : 0.14 * Math.sin(clock.elapsedTime * 0.86 + ticket.item.number);
+    carrier.current.position.set(offset * (1 - t) + drift * t, 1.49 + lift * 0.28, 1.06 + lift * 0.76);
+  });
+  return <group ref={carrier}><Parcel ticket={ticket} /></group>;
+}
+
 function Counter({ index }: { index: number }) {
   const { id, name } = stops[index];
   const feed = useWorldFeed();
-  const mail = useMemo(() => sortMail(feed)[id], [feed, id]);
+  const line = useMemo(() => sortMail(feed), [feed]);
+  const mail = line[id];
+  const build = useCallback((m: Model) => bench(m, id), [id]);
+  const previous = useRef(line);
+  const [arrivals, setArrivals] = useState<ReturnType<typeof transfers>>([]);
   const [page, setPage] = useState(0);
-  const build = useCallback((m: Parameters<typeof bench>[0]) => bench(m, id), [id]);
+
+  // Give arrivals the belt first, then cycle through the whole rack.
+  // Only travel between machines on a real change of stage.
   useEffect(() => {
+    const incoming = transfers(previous.current, line).filter(move => move.to === index);
+    previous.current = line;
+    setArrivals(incoming);
+    if (incoming.length) setPage(0);
     if (mail.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);
     return () => window.clearInterval(timer);
-  }, [index, mail.length]);
+  }, [index, line, mail.length]);
+
+  const arrival = arrivals[page];
+  const ticket = arrival?.ticket ?? mail[page % mail.length];
   return (
     <>
       <Scenery build={build} shadows={false} />
@@ -110,50 +137,16 @@ function Counter({ index }: { index: number }) {
       <group position={[0, 3.16, -0.931]}>
         <Plaque label={name} count={mail.length} />
       </group>
-      {mail.length > 0 && (
-        <group position={[0, 1.49, 1.06]}>
-          <Parcel ticket={mail[page % mail.length]} />
-        </group>
-      )}
+      {ticket && <Delivery key={ticket.key} ticket={ticket} offset={arrival ? stationX(arrival.from) - stationX(index) : 0} />}
     </>
   );
 }
 
-// Only animate actual changes between snapshots, never invented progress.
 function Dispatch() {
-  const feed = useWorldFeed();
-  const line = useMemo(() => sortMail(feed), [feed]);
-  const previous = useRef(line);
-  const [moving, setMoving] = useState<ReturnType<typeof transfers>>([]);
-  const train = useRef<Group>(null!);
-  const start = useRef(0);
-  useEffect(() => {
-    const moves = transfers(previous.current, line);
-    previous.current = line;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    start.current = performance.now();
-    setMoving(moves);
-    if (!moves.length) return;
-    const timer = window.setTimeout(() => setMoving([]), 3000 + 300 * moves.length);
-    return () => window.clearTimeout(timer);
-  }, [line]);
-  useFrame(() => {
-    const elapsed = performance.now() - start.current;
-    moving.forEach(({ from, to }, i) => {
-      const carrier = train.current.children[i];
-      const t = Math.min(1, Math.max(0, (elapsed - i * 300) / 3000));
-      carrier.position.set(stationX(from + (to - from) * t), 1.5 + Math.sin(t * Math.PI) * 0.26, lineZ + 1.81);
-      carrier.scale.setScalar(Math.min(1, t * 7, (1 - t) * 7));
-      carrier.visible = t > 0 && t < 1;
-    });
-  });
   return (
     <>
       <Scenery build={signpost} shadows={false} />
       <group position={[0, 1.76, 0.16]}><Plaque label="Factory →" /></group>
-      <group ref={train}>
-        {moving.map(({ ticket }) => <group key={ticket.key} name={"transfer:" + ticket.key}><Parcel ticket={ticket} /></group>)}
-      </group>
     </>
   );
 }
