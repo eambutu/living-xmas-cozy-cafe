@@ -74,6 +74,13 @@ test("doubles fills both sides, rotates partners and releases the court when a g
   expect([0, 1, 2, 3, 4, 5, 6, 7].map(west =>
     tennisServer({ ...four, score: { west, east: 0 } }))).toEqual(["Pip", "Jun", "Jun", "Sam", "Sam", "Lee", "Lee", "Pip"]);
   expect(drive(four, guest("Sam", -4), 6)).toBe(four);
+  const wideServe = tennisAction(four, west, { action: "wide", deadline: four.deadline }, 6)!;
+  expect(Math.abs(wideServe.shot!.target[2])).toBeLessThan(TENNIS.singles);
+  const wideReturn = tennisAction(wideServe, guest("Lee", 3, -2), {
+    action: "wide", deadline: wideServe.deadline,
+  }, wideServe.shot!.bounce + 575)!;
+  expect(wideReturn.shot!.target[2]).toBeGreaterThan(TENNIS.singles);
+  expect(wideReturn.shot!.target[2]).toBeLessThan(TENNIS.doubles);
   const ball = drive(four, west, 6);
   const returned = drive(ball, guest("Lee", 3), ball.shot!.bounce + 500);
   expect(returned.shot?.hitter).toBe("Lee");

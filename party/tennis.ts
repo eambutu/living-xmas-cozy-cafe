@@ -116,7 +116,7 @@ function strike(game: Tennis, player: Guest, wide: boolean, now: number): Tennis
   const bad = cue === "early" || cue === "late";
   const serve = !game.shot;
   const sign = origin[0] < 0 ? 1 : -1;
-  const lane = game.size === 1 ? TENNIS.singles : TENNIS.doubles;
+  const lane = serve || game.size === 1 ? TENNIS.singles : TENNIS.doubles;
   const targetZ = wide ? (player.position[2] >= 0 ? -1 : 1) * (lane - 0.25) : 0;
   const depth = serve ? 2.75 : bad ? 5.75 : 3.9;
   const bounce = now + (serve ? 1550 : 1350);
