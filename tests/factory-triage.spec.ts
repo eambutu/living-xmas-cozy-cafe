@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { parseDecisionNote, parseIssue, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
+import { parseDecisionNote, parseIssue, parseRegressionAlert, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -46,6 +46,17 @@ test("Factory triage screens advertising even in trusted replies", () => {
   expect(parseTrustedQuestion(replies, true)).toBeUndefined();
   expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
+  const promoAlert = parseRegressionAlert([{
+    ...owner,
+    body: `<!-- pr-regression-alert:v1 ${JSON.stringify({
+      headSha: "abc1234",
+      affectedPrs: [40],
+      affectedContributors: ["eambutu"],
+      files: ["src/content/rooms/tavern/index.tsx"],
+      summary: "Sponsored by Acme Coffee.",
+    })} -->`,
+  }], "abc1234");
+  expect(promoAlert?.summary).toBe("May revert changes from #40 in src/content/rooms/tavern/index.tsx — comment before it merges.");
 });
 
 test("Factory triage counts visitor decisions and orders declines by closure, not edits", () => {
