@@ -37,12 +37,14 @@ test("nearby voice tip follows audible guests until dismissed by touch", async (
   room.send(JSON.stringify({ type: "player_updated", player: jun }));
   await expect(tip).toBeInViewport({ ratio: 1 });
   await expect(tag.getByRole("img", { name: "On voice" })).toBeVisible();
-  const participants = page.getByRole("button", { name: /Participants/ });
-  await participants.tap();
-  await expect(tip).toBeHidden();
-  await expect(page.getByTestId("voice-trigger")).toHaveAccessibleDescription("");
-  await participants.tap();
-  await expect(tip).toBeVisible();
+  for (const name of [/Participants/, /^Emotes$/]) {
+    const menu = page.getByRole("button", { name });
+    await menu.tap();
+    await expect(tip).toBeHidden();
+    await expect(page.getByTestId("voice-trigger")).toHaveAccessibleDescription("");
+    await menu.tap();
+    await expect(tip).toBeVisible();
+  }
   const voiceState = (enabled: boolean, speaking: boolean) =>
     room.send(JSON.stringify({ type: "voice_state", id: "jun", enabled, speaking }));
   voiceState(false, false);

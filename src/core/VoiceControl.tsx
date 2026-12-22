@@ -287,7 +287,7 @@ export function VoiceControl() {
       {showTip && (
         // A directly referenced hidden description is still read. Hide its contents instead.
         <div id="voice-tip">
-          <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/top-bar:hidden group-has-[~[role=status]]/top-bar:hidden group-has-[~div_[role=dialog]]/top-bar:hidden`}>
+          <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/hud:hidden group-has-[>[role=status]]/hud:hidden group-has-[[role=dialog],[role=listbox]]/hud:hidden`}>
             <span aria-hidden="true" className="absolute -top-1.5 right-[65px] size-3 rotate-45 border-t border-l border-[#e5bd79] bg-[#fff6e4]" />
             <div role="tooltip" className="text-xs leading-snug">
               <strong className="block font-serif text-sm text-[#325545]">Voice chat nearby</strong>
