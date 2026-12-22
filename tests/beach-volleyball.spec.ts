@@ -328,6 +328,20 @@ test("a first-person miss yields to contact and never carries into third person"
   expect(pose.weight).toBe(0);
 });
 
+test("alternating misses switch gestures without repeated taps restarting the swing", () => {
+  const pose = new CourtPose();
+  pose.reach("bump", 1000, "miss");
+  pose.reach("set", 1150, "miss");
+  pose.update(1415, true, true);
+  expect(courtPaw(pose, 1).y).toBeGreaterThan(1);
+  pose.reach("bump", 1420, "miss");
+  pose.update(1640, true, true);
+  expect(courtPaw(pose, 1).x).toBeLessThan(0.14);
+  pose.reach("bump", 1650, "miss");
+  pose.update(1920, true, true);
+  expect(pose.weight).toBe(0);
+});
+
 test("a match confirmation does not replay a first-person reach", () => {
   const pose = new CourtPose();
   pose.reach("set", 1000, "pending");

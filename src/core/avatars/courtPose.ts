@@ -20,9 +20,12 @@ export class CourtPose {
   weight = 0;
   rock = 0;
 
-  // A local reach must neither interrupt a gesture nor consume the next contact.
+  // Switch between misses, but never let a miss interrupt a pending or confirmed hit.
   reach(kind: "bump" | "set", now: number, reason: "miss" | "pending") {
-    if (now - this.start < DURATION && !(reason === "pending" && "reach" in this.gesture)) return;
+    if (now - this.start < DURATION) {
+      if (!("reach" in this.gesture)) return;
+      if (reason === "miss" && (this.gesture.reach === "pending" || this.gesture.kind === kind)) return;
+    }
     this.start = now;
     this.gesture = { kind, reach: reason };
   }
