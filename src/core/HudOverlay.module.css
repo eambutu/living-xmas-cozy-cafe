@@ -8,8 +8,13 @@
 
 /* Let the action row take its actual height in short landscape windows. */
 @media (width < 40rem) and (height < 22rem) {
+  aside:has(~ .controls [data-chat-active]) {
+    display: none;
+  }
+
   :global(body:not(:has([data-court-dock]))) .controls:has([data-chat-active]) {
-    height: calc(100dvh - 4rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    grid-row: 2 / -1;
+    min-height: 0;
     grid-template-rows: minmax(0, 1fr) auto auto;
 
     & [data-walk-zone] {
