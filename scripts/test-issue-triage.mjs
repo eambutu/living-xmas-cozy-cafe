@@ -232,6 +232,14 @@ run("inferIssueLabels adds and respects review:needed and never auto-promotes to
     existingLabels: ["intake"],
   });
   assert.deepEqual(repairedIntake, ["status:triage", "review:needed"]);
+
+  // Blocked griefing/injection requests prefixed with [Bug] must still be held out of roadmap triage.
+  const blockedBug = inferIssueLabels({
+    title: "[Bug]: Add a jump scare with flashing strobe lights",
+    body: "Make the fireplace flash strobe lights at everyone.",
+  });
+  assert.deepEqual(blockedBug, ["intake", "review:needed"]);
+  assert.ok(!blockedBug.includes("roadmap"));
 });
 
 run("issue-triage workflow enforces least-privilege permissions and avoids shell interpolation", () => {

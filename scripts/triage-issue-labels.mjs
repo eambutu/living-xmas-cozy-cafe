@@ -384,10 +384,9 @@ export function inferIssueLabels({ title = "", body = "", existingLabels = [], a
   // Edits can repair intake, never restart ordinary roadmap triage.
   if (action !== "opened") return [];
 
-  const bugReport = existing.has("bug") || isBugReport(title, body);
-
-  // Hold blocked submissions (retail solicitations, injection, griefing, bypasses) out of roadmap triage.
-  if (!hasArea && !hasStatus && !existing.has("roadmap") && !bugReport && classification.verdict === "block") {
+  // Hold blocked submissions (retail solicitations, injection, griefing, bypasses) out of roadmap triage,
+  // even when prefixed with [Bug].
+  if (!hasArea && !hasStatus && !existing.has("roadmap") && classification.verdict === "block") {
     if (classification.signals.length === 1 && classification.signals[0] === "spam") {
       return ["intake"];
     }
