@@ -218,7 +218,8 @@ export function Match() {
         <div className="flex w-full min-w-0 items-center justify-center gap-1 sm:w-auto [@media(max-height:480px)]:flex-1
           [@media(max-height:480px)]:group-data-[guide=true]:flex-none [@media(max-height:480px)]:group-data-[guide=true]:w-auto">
           {inPlay && <svg viewBox="-66 -43 132 86" aria-label="Court radar"
-            className="w-16 min-w-12 rounded-lg bg-[#397194] sm:w-20 [@media(max-height:480px)]:w-12 max-[520px]:[@media(max-height:480px)]:hidden">
+            className="w-16 min-w-12 rounded-lg bg-[#397194] sm:w-20 [@media(max-height:480px)]:w-12
+              max-[520px]:[@media(max-height:480px)]:w-10 max-[520px]:[@media(max-height:480px)]:min-w-10">
             <path d="M-50 -34H50V34H-50ZM0 -36V36" stroke="#f3d7a9" strokeWidth="2" fill="none" />
             {sides.map(side => game.teams[side].map(id => {
               const p = position(id, side);

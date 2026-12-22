@@ -198,8 +198,11 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await phone.screenshot({ path: "smoke-screenshots/tennis-compact-start.png" });
     await start.tap({ timeout: 10_000 });
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
+    const radar = dock.getByLabel("Court radar");
+    await expect(radar).toBeInViewport({ ratio: 1 });
     await tips.tap();
     await expect(guide).toBeInViewport({ ratio: 1 });
+    await expect(radar).toBeInViewport({ ratio: 1 });
     await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve");
     await expect(dock.getByTestId("tennis-cue")).toBeInViewport({ ratio: 1 });
     await phone.screenshot({ path: "smoke-screenshots/tennis-compact-serve.png" });
