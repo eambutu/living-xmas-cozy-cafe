@@ -43,6 +43,7 @@ export function LocalPlayerController() {
   const { firstPerson, touchSprint, pendingHeadTurns } = useMovement();
   const heading = useRef(0);
   const wasWalking = useRef(false);
+  const routeSpeed = useRef(MOVE_SPEED);
   const camTarget = useMemo(() => new THREE.Vector3(), []);
   const pivot = useMemo(() => new THREE.Vector3(), []);
   const firstFrame = useRef(true);
@@ -115,12 +116,14 @@ export function LocalPlayerController() {
     const { position } = localPlayer.current;
     // Each collision check starts at the previous substep, even around corners.
     const steps = Math.ceil(dt / MAX_STEP);
-    const speed = sprinting ? SPRINT_SPEED : MOVE_SPEED;
+    const targetSpeed = sprinting ? SPRINT_SPEED : MOVE_SPEED;
+    const step = steps ? dt / steps : 0;
     let next = position;
     let heading = localPlayer.current.rotationY;
     for (let i = 0; i < steps && route.length; i++) {
+      routeSpeed.current = THREE.MathUtils.damp(routeSpeed.current, targetSpeed, 14, step);
       const from = next;
-      next = followRoute(from, route, speed * dt / steps, floor);
+      next = followRoute(from, route, routeSpeed.current * step, floor);
       if (next[0] !== from[0] || next[2] !== from[2]) {
         heading = Math.atan2(next[0] - from[0], next[2] - from[2]);
       }
@@ -171,6 +174,7 @@ export function LocalPlayerController() {
     }
     const followingActive = !!(followingGuest && !pauseGuestTravel && !trip);
     if (!followingActive) resetFollow();
+    if (!trip && !followingActive) routeSpeed.current = MOVE_SPEED;
     const crossing = driveTransition(steering || pauseGuestTravel, dt);
     if (crossing) {
       velocity.set(0, 0);
