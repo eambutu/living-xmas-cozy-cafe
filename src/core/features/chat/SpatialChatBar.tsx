@@ -25,6 +25,7 @@ export function SpatialChatBar() {
     chatInput,
     setChatInput,
     chatFieldRef,
+    setEditingChat,
     setParticipantsOpen,
     bumpOverlayGeneration,
   } = useHudUi();
@@ -123,8 +124,10 @@ export function SpatialChatBar() {
         <div key={activeRoom.slug} className="flex shrink-0 items-center">
           <HudSlot slot="chat-composer" />
         </div>
-        <ChatField field={chatFieldRef} value={chatInput} onChange={setChatInput}
-          onFocus={showLatest} onRunCommand={submitChat} />
+        <ChatField field={chatFieldRef} value={chatInput}
+          onChange={text => { setChatInput(text); setEditingChat(true); }}
+          onFocus={() => { setEditingChat(!!chatCommand(chatInput)?.draft); showLatest(); }}
+          onBlur={() => setEditingChat(false)} onRunCommand={submitChat} />
         {!chatInput && (
           <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
             Chat

@@ -9,7 +9,7 @@ import {
   headLook,
   type HeadLook,
 } from "../protocol/common";
-import type { PlayerState } from "../protocol/presence";
+import type { NametagStatus, PlayerState } from "../protocol/presence";
 import type { Order } from "../protocol/servings";
 import {
   COUNTER_CLOSED_CODE,
@@ -23,6 +23,10 @@ import type { MovementHandler } from "./movement";
 import type { ServingsHandler } from "./servings";
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function isNametagStatus(value: unknown): value is NametagStatus {
+  return value === "typing_idea" || value === "viewing_factory" || value === "typing_chat";
+}
 
 function sanitizeName(name: unknown): string {
   return guestName(name) || "Guest";
@@ -78,7 +82,7 @@ export function createPresenceHandler(deps: {
 
   return {
     name: "presence",
-    types: ["ping", "join", "away", "look", "update_profile"],
+    types: ["ping", "join", "away", "nametag_status", "look", "update_profile"],
     onClose(ctx, connId) {
       clearPendingLook(connId);
       ctx.clearCooldown("away:" + connId);
@@ -125,6 +129,7 @@ export function createPresenceHandler(deps: {
             joinedAt: now,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
+            nametagStatus: isNametagStatus(msg.nametagStatus) ? msg.nametagStatus : null,
           };
           clearPendingLook(sender.id);
           // player_joined carries the full snapshot.
@@ -143,6 +148,15 @@ export function createPresenceHandler(deps: {
           player.away = msg.away;
           ctx.broadcast({ type: "player_updated", player }, [sender.id]);
           ctx.announceProfile(sender);
+          return;
+        }
+
+        case "nametag_status": {
+          const player = ctx.players.get(sender.id);
+          if (!player || player.nametagStatus === msg.status) return;
+          if (msg.status !== null && !isNametagStatus(msg.status)) return;
+          player.nametagStatus = msg.status;
+          ctx.relayPlayer(sender.id, false);
           return;
         }
 

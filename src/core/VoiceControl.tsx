@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet, MenuTabs } from "@/sdk/Menu";
 import { hudPill, hudPillAction } from "./hudStyles";
 import { useWorldContext } from "./WorldProvider";
+import { MicIcon } from "./voice/MicIcon";
 
 export function VoiceControl() {
   const { voice, soundMuted } = useWorldContext();
@@ -71,11 +72,7 @@ export function VoiceControl() {
                   : "bg-[#ffd37e]"
           }`}
         />
-        <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="9" y="2" width="6" height="11" rx="3" />
-          <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
-          {(!voice.enabled || voice.micMuted) && <path d="M3 3l18 18" />}
-        </svg>
+        <MicIcon muted={!voice.enabled || voice.micMuted} />
         <span className="max-sm:sr-only">{statusLabel}</span>
       </button>
 

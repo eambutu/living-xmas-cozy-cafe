@@ -18,6 +18,8 @@ export interface ProfilePatch {
   order?: Order | null;
 }
 
+export type NametagStatus = "typing_idea" | "viewing_factory" | "typing_chat";
+
 export interface PlayerState extends Partial<HeadLook> {
   id: string;
   name: string;
@@ -31,6 +33,7 @@ export interface PlayerState extends Partial<HeadLook> {
   role: string | null;
   joinedAt: number;
   away?: boolean;
+  nametagStatus?: NametagStatus | null;
   seatId?: string | null;
   /** Server-owned continuity boundary, retained across coalesced updates. */
   walkEpoch?: number;
@@ -48,12 +51,14 @@ export interface PlayerState extends Partial<HeadLook> {
 
 export type PresenceClientMessage =
   | { type: "away"; away: boolean }
+  | { type: "nametag_status"; status: NametagStatus | null }
   | ({ type: "look" } & HeadLook)
   | {
       type: "join";
       gait?: Gait;
       preferredActivity?: Activity;
       away?: boolean;
+      nametagStatus?: NametagStatus | null;
       name: string;
       color: string;
       hatColor: string;

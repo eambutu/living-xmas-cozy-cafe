@@ -1432,11 +1432,14 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   const full = (prompt + " ").padEnd(1500, "a");
   await dialog.getByLabel("Public GitHub handle").fill("@maple-12");
   await idea.fill(full + "b");
+  const typing = page.locator("[data-avatar-id]").getByText("Typing an idea", { exact: true });
+  await expect(typing).toHaveCount(1);
   await expect(idea).toHaveValue(full);
   await expect(idea).toHaveAccessibleDescription("1500/1500");
   expect(requests).toEqual([]);
   await Promise.all([page.waitForResponse("**/api/github/intake"), submit.click()]);
   await expect(dialog.getByRole("status")).toContainText("/factory mine");
+  await expect(typing).toHaveCount(0);
   const link = dialog.getByRole("link", { name: /View issue #123/ });
   await expect(link).toHaveAttribute("href", url);
   await expect(link).toHaveCSS("text-decoration-line", "underline");

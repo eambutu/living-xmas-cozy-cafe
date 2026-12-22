@@ -436,6 +436,33 @@ test("namespace handler enforces shared rate limit before emote cooldown and del
   expect(broadcasts.length).toBe(beforeProtected);
 });
 
+test("Factory presence accepts only known cues and leaves seated activities intact", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext();
+  const dispatcher = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("alice");
+  await dispatcher.dispatch(ctx, conn, { type: "join", name: "Alice", nametagStatus: "viewing_factory" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ type: "player_joined", player: { nametagStatus: "viewing_factory" } });
+  const player = ctx.players.get("alice")!;
+  player.seatId = "east-left";
+  player.activity = "journal";
+  broadcasts.length = 0;
+  for (const status of ["viewing_factory", "private draft", {}, undefined]) {
+    await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status });
+  }
+  expect(broadcasts).toHaveLength(0);
+  expect(player.nametagStatus).toBe("viewing_factory");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: "typing_idea", draft: "private draft" });
+  expect(broadcasts.at(-1)).toMatchObject({
+    msg: { type: "player_updated", player: { nametagStatus: "typing_idea", activity: "journal" } },
+    exclude: ["alice"],
+  });
+  expect(JSON.stringify(broadcasts)).not.toContain("private draft");
+  await dispatcher.dispatch(ctx, conn, { type: "nametag_status", status: null });
+  if (ctx.hasPendingRelay("alice")) ctx.flushPlayer("alice");
+  expect(broadcasts).toHaveLength(2);
+  expect(player).toMatchObject({ nametagStatus: null, seatId: "east-left", activity: "journal" });
+});
+
 test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("tavern");
   const dispatcher = createRoomDispatcher();
@@ -444,6 +471,7 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
     "ping",
     "join",
     "away",
+    "nametag_status",
     "look",
     "update_profile",
     "move",
