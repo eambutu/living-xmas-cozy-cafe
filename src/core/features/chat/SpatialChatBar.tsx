@@ -13,6 +13,8 @@ import { useModeration } from "../moderation/ModerationProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useChat } from "./ChatProvider";
 import { ReactionCounts } from "./ChatReactions";
+import { HelpCard } from "./HelpCard";
+import { answerHelpQuestion, type HelpResult } from "./helpTopics";
 import { useWeatherCommand } from "./useWeatherCommand";
 
 export function SpatialChatBar() {
@@ -41,6 +43,7 @@ export function SpatialChatBar() {
 
   const chatLog = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"idle" | "compact" | "expanded">("idle");
+  const [helpResult, setHelpResult] = useState<HelpResult | null>(null);
   const expanded = view === "expanded";
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
@@ -112,10 +115,15 @@ export function SpatialChatBar() {
 
   const submitChat = (text: string) => {
     const command = chatCommand(text);
-    if (command?.target === "weather") {
+    if (command?.target === "help") {
+      setHelpResult(answerHelpQuestion(command.draft));
+      setChatInput("");
+    } else if (command?.target === "weather") {
+      setHelpResult(null);
       void weather.run(command.valid);
       setChatInput("");
     } else if (command) {
+      setHelpResult(null);
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
       const submitting = !!document.querySelector('[data-overlay] [aria-busy="true"]');
@@ -207,12 +215,12 @@ export function SpatialChatBar() {
         )}
       </form>
       <div
-        data-compact={!expanded || undefined}
+        data-compact={(!expanded && !(helpResult && view === "idle")) || undefined}
         // Let messages sit beside the 280px picker when there is room,
         // so they clear the top bar on short landscape phones.
         className={`absolute inset-x-0 bottom-full ${expanded
           ? `${styles.expandedChat} sm:w-[min(30rem,65vw)] bg-[#fff6e4] shadow-xl`
-          : "max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] max-h-[min(9rem,20dvh)] group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95"} flex-col gap-1 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice ? "hidden" : "flex"}`}
+          : `max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] ${helpResult && view === "idle" ? "z-30 max-h-[calc(100dvh-var(--chat-gap,0.5rem)-7.5rem)] sm:w-[min(25rem,65vw)] [@media(max-height:420px)]:mb-2 [@media(max-height:420px)]:max-h-[calc(100dvh-8.5rem)]" : "max-h-[min(9rem,20dvh)]"} group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95`} flex-col gap-1.5 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice && !helpResult ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice && !helpResult ? "hidden" : "flex"}`}
       >
         <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
           <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1 @max-[8rem]:hidden">
@@ -309,6 +317,15 @@ export function SpatialChatBar() {
               );
             })}
           </div>
+        )}
+        {helpResult && view === "idle" && (
+          <HelpCard
+            result={helpResult}
+            overlayOpen={overlayOpen}
+            onSelectTopic={(topic) => setHelpResult(answerHelpQuestion(topic.id))}
+            onShowOverview={() => setHelpResult(answerHelpQuestion(""))}
+            onClose={() => setHelpResult(null)}
+          />
         )}
         {weather.notice && view === "idle" && (
           <div role="status" className="w-fit shrink-0 rounded-2xl bg-[#fff6e4] px-3 py-2 font-semibold text-[#325545]">

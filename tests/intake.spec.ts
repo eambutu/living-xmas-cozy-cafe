@@ -1518,7 +1518,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await page.keyboard.press("/");
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("/");
-  await expect(list.getByRole("option")).toHaveCount(3);
+  await expect(list.getByRole("option")).toHaveCount(4);
   const nametag = page.locator("[data-avatar-id]");
   await expect(nametag).not.toContainText("Typing");
   await chat.press("ArrowDown");
