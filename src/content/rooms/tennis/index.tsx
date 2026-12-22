@@ -184,7 +184,7 @@ function Preview() {
 
 export default defineRoom({
   slug: "tennis", title: "Indoor Tennis Court",
-  description: "Play a singles or doubles tiebreak under the timber beams at Frost Pine Tennis Club.",
+  description: "Play singles or doubles tennis under the timber beams at Frost Pine Tennis Club.",
   hint: "Grab gear by the West bench or join from either end. Serve by the baseline, let serves bounce once, then volley or return before the second bounce.",
   map: { x: 0.85, y: 1, Preview },
   spawnPosition: [-3.9, 0, 0],

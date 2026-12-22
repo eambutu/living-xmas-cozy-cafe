@@ -45,7 +45,9 @@ export function createTennisHandler(hooks: NamespaceHookRegistrar): RoomFeatureH
   return {
     name: namespace, types: [], handle() {},
     async onStart(ctx) {
-      if (ctx.roomName === namespace) match = await ctx.storage.get<Tennis>(storageKey) ?? null;
+      if (ctx.roomName !== namespace) return;
+      const saved = await ctx.storage.get<Tennis>(storageKey);
+      match = saved && saved.sets && saved.games && typeof saved.served === "number" ? saved : null;
     },
     nextAlarmAt: () => match?.deadline,
     onAlarm(ctx, now) {

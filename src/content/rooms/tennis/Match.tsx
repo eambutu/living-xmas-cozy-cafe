@@ -5,9 +5,9 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import type { Group, Mesh } from "three";
 import {
-  DancingPlush, TENNIS, TouchPad, maplePosition, tennisContact, tennisServer, tennisSide,
-  tennisTeam, tennisTurn, useCozySfx, useEmitRoomEvent, useGameInput, useRoomLiveState, useWorld,
-  type CourtSide, type Tennis, type Vec3,
+  DancingPlush, TENNIS, TouchPad, maplePosition, tennisContact, tennisScore, tennisServeCourt,
+  tennisServer, tennisSide, tennisTeam, tennisTurn, useCozySfx, useEmitRoomEvent, useGameInput,
+  useRoomLiveState, useWorld, type CourtSide, type Tennis, type Vec3,
 } from "@sdk";
 import { Ball, color, Equipment, Racket } from "./Equipment";
 
@@ -119,18 +119,28 @@ export function Match() {
     emit("play", { action: "join", size, freePlay });
   }
   const inPlay = game && !waiting;
+  const court = game && !game.freePlay && serving ? (tennisServeCourt(game) === "deuce" ? "Deuce" : "Ad") : "";
   const status = !game ? "Frost Pine Tennis" :
     game.freePlay ? "Free play · Rally " + (game.shot?.rally ?? 0) :
     waiting ? "West " + game.teams.west.length + "/" + game.size + " · East " + game.teams.east.length + "/" + game.size :
-    "West " + game.score.west + " : " + game.score.east + " East";
+    tennisScore(game);
+  const serveHint = court && cue === "Serve" ? "Serve · " + court :
+    court && cue === "Go to the ball" ? "Serve from " + court : cue;
+  const pointLabel = game?.point && (
+    game.point.won === "match" ? label[game.point.side] + " wins!" :
+    game.point.won === "set" ? "Set " + label[game.point.side] + " · " + game.point.reason :
+    game.point.won === "game" ? "Game " + label[game.point.side] + " · " + game.point.reason :
+    label[game.point.side] + " · " + game.point.reason
+  );
   const hint = game?.point && game.freePlay ? game.point.reason + " · Rally over" :
-    game?.point ? label[game.point.side] + (game.phase === "won" ? " wins!" : " · " + game.point.reason) :
+    pointLabel ? pointLabel :
     (!game || waiting) ? team ? "You: " + label[team] + " · Waiting" :
       full ? "Walk around the net to " + (standing === "west" ? "East →" : "← West") :
       standing ? label[standing] + " · Pick a game" : "Step onto the court" :
     team && team !== standing ? "Back to " + label[team] :
-    canSwing ? cue :
-    serving ? playerName(server) + " to serve" : turn ? label[turn] + " to return" : "";
+    canSwing ? serveHint :
+    serving ? playerName(server) + " to serve" + (court ? " (" + court + ")" : "") :
+    turn ? label[turn] + " to return" : "";
 
   return <>
     <Equipment game={game} playing={!!team} />
@@ -230,8 +240,8 @@ export function Match() {
             [@media(max-height:480px)]:max-h-[max(4rem,100dvh-10rem-var(--tutorial-offset,0px)-env(safe-area-inset-top)-env(safe-area-inset-bottom))]">
           <h3 className="mb-2 border-b border-[#dcb97c] pb-1 font-serif text-base font-bold text-[#245444] [@media(max-height:480px)]:hidden">How to play</h3>
           <p><strong>Move</strong> with WASD or the joystick. Grab a racket and ball from the wall by the West bench, or join on either side to equip automatically.</p>
-          <p className="my-2"><strong>Free play</strong> with Maple has no score. For Singles or Doubles, join opposite sides with friends. First to 7, win by 2.</p>
-          <p><strong>Serve from the baseline.</strong> Stand by the yellow ball. Tap Serve or Drive (H) to hit straight, or Wide (J) to aim across court.</p>
+          <p className="my-2"><strong>Free play</strong> with Maple has no score. Singles and Doubles use real tennis scoring (0, 15, 30, 40, Deuce/Ad, 6-game sets with 7-point tiebreaks, best of 3).</p>
+          <p><strong>Serve from Deuce/Ad.</strong> Stand by the yellow ball on the right (Deuce) or left (Ad) side of the baseline. Tap Serve or Drive (H) down the T, or Wide (J) out wide.</p>
           <p className="mt-2"><strong>Let serves bounce once.</strong> Follow the yellow marker. Swing on “Return now!” or “Volley now!” before the second bounce.</p>
         </div>
       </div>
