@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const hour = 3600000;
@@ -1136,7 +1136,9 @@ async function main() {
     throttleMs,
     dry,
   });
+  const file = process.env.FACTORY_CACHE;
   if (throttle.throttled) {
+    if (file && existsSync(file)) rmSync(file, { force: true });
     const ageMin = (Math.max(0, throttle.ageMs) / 60000).toFixed(1);
     const windowMin = (throttle.throttleMs / 60000).toFixed(0);
     console.log(
@@ -1144,7 +1146,6 @@ async function main() {
     );
     return;
   }
-  const file = process.env.FACTORY_CACHE;
   const cache = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const { report, next, pulls } = await collect(api, now, cache, token ? 420 : 0, hotspotConfigFromEnv());
   if (dry) return console.log(render(report));
