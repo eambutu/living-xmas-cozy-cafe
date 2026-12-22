@@ -21,6 +21,7 @@ interface Shot {
 
 export interface Tennis {
   size: 1 | 2;
+  freePlay?: boolean;
   teams: Record<Side, string[]>;
   first: Side;
   score: Record<Side, number>;
@@ -141,6 +142,8 @@ export function tennisAction(game: Tennis | null, player: Guest, payload: unknow
   if (!side || player.seatId || player.away || (game && now >= game.deadline)) return game;
   if (payload.action === "join") {
     if (!("size" in payload) || (payload.size !== 1 && payload.size !== 2)) return game;
+    const freePlay = "freePlay" in payload && payload.freePlay === true;
+    if (freePlay && (game || payload.size !== 1)) return game;
     if (game && (game.phase !== "waiting" || game.size !== payload.size ||
         tennisTeam(game, player.id) || game.teams[side].length >= game.size)) return game;
     const next: Tennis = game ?? {
@@ -149,6 +152,10 @@ export function tennisAction(game: Tennis | null, player: Guest, payload: unknow
     };
     const teams = { ...next.teams, [side]: [...next.teams[side], player.id] };
     const joined = { ...next, teams };
+    if (freePlay) {
+      teams[other(side)] = [TENNIS.bot];
+      return ready({ ...joined, freePlay }, now);
+    }
     return teams.west.length + teams.east.length === 2 * next.size ? ready(joined, now) : joined;
   }
   if (!game || !("deadline" in payload) || payload.deadline !== game.deadline) return game;
@@ -176,7 +183,8 @@ export function tennisTick(game: Tennis, now: number): Tennis | null {
   }
   if (!shot) return null;
   const side = out(game) ? receiving : other(receiving);
-  const score = { ...game.score, [side]: game.score[side] + 1 };
+  // With no points accumulated the guest always serves the next practice ball.
+  const score = game.freePlay ? game.score : { ...game.score, [side]: game.score[side] + 1 };
   const won = score[side] >= 7 && score[side] - score[other(side)] >= 2;
   return {
     ...game, score, phase: won ? "won" : "point", deadline: now + (won ? 8000 : 2000),
