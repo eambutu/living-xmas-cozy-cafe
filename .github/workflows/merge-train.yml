@@ -371,7 +371,7 @@ jobs:
             core.info(`Merge train finished — merged ${mergedCount} PR(s).`);
 
             if (mergedCount > 0 && process.env.HAS_APP_TOKEN !== "true") {
-              const workflows = ["ci-guardrails.yml", "deploy-partykit.yml"];
+              const workflows = [];
               if (ciImageChanged) workflows.push("build-ci-image.yml");
               for (const workflow_id of workflows) {
                 try {

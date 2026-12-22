@@ -1,0 +1,62 @@
+name: Production Release Train
+
+on:
+  schedule:
+    # Promote main -> production every 15 minutes so Vercel Production and PartyServer deploy the same SHA.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compute promotion and deploy decisions without updating production or dispatching workflows"
+        required: false
+        default: false
+        type: boolean
+      force_partykit_deploy:
+        description: "Force PartyServer Worker deploy on production even if no relevant paths changed"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: write
+  deployments: read
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Mint optional GitHub App token
+        id: app-token
+        env:
+          APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+        if: env.APP_ID != '' && env.APP_PRIVATE_KEY != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+
+      - name: Promote main to production and trigger synchronized deploys
+        id: promote
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          HAS_APP_TOKEN: ${{ steps.app-token.outputs.token != '' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          FORCE_PARTYKIT_DEPLOY: ${{ inputs.force_partykit_deploy || 'false' }}
+          SOURCE_BRANCH: main
+          TARGET_BRANCH: production
+        run: node scripts/release-train.mjs

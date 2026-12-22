@@ -271,22 +271,23 @@ test("workflow files keep deploy triggers, permissions, concurrency, and safety 
     );
   }
 
-  // merge-train.yml: permissions, optional App token with GITHUB_TOKEN fallback, post-merge CI + deploy dispatches
+  // merge-train.yml: permissions, optional App token with GITHUB_TOKEN fallback, post-merge CI image dispatch only
   assert.match(mergeTrain, /^\s*actions:\s*write\b/m);
   assert.match(mergeTrain, /actions\/create-github-app-token@/);
   assert.match(mergeTrain, /steps\.app-token\.outputs\.token\s*\|\|\s*github\.token/);
   assert.match(mergeTrain, /createWorkflowDispatch\(/);
-  assert.match(mergeTrain, /"ci-guardrails\.yml"/);
-  assert.match(mergeTrain, /"deploy-partykit\.yml"/);
+  assert.doesNotMatch(mergeTrain, /"ci-guardrails\.yml"/);
+  assert.doesNotMatch(mergeTrain, /"deploy-partykit\.yml"/);
   assert.match(mergeTrain, /"build-ci-image\.yml"/);
   assert.match(mergeTrain, /ref:\s*"main"/);
 
-  // deploy-partykit.yml: schedule trigger, concurrency queue, main-only guard, Cloudflare secrets, deployment tracking, path sync
+  // deploy-partykit.yml: production-only trigger, concurrency queue, Cloudflare secrets, deployment tracking, path sync
   assert.match(deployPartykit, /^\s*deployments:\s*write\b/m);
-  assert.match(deployPartykit, /schedule:\s*\n(?:\s*#.*\n)*\s*-\s*cron:\s*"\*\/10 \* \* \* \*"/);
+  assert.match(deployPartykit, /branches:\s*\[production\]/);
+  assert.doesNotMatch(deployPartykit, /^\s*schedule:/m);
   assert.match(deployPartykit, /group:\s*deploy-partykit/);
   assert.match(deployPartykit, /cancel-in-progress:\s*false/);
-  assert.match(deployPartykit, /if:\s*github\.ref == 'refs\/heads\/main'/);
+  assert.match(deployPartykit, /if:\s*github\.ref == 'refs\/heads\/production'/);
   assert.match(deployPartykit, /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
   assert.match(deployPartykit, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
   assert.match(deployPartykit, /node scripts\/check-partykit-deploy-needed\.mjs\b/);
