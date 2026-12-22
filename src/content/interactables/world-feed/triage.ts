@@ -16,6 +16,11 @@ function holdReason(issue: RoadmapItem) {
   }
 }
 
+function pendingTriage(issue: RoadmapItem) {
+  return issue.status === "intake" || issue.labels.some(label => label.toLowerCase() === "status:triage") ||
+    (issue.status === "Queued" && !issue.labels.some(label => label.toLowerCase() === "status:ready"));
+}
+
 export function triageSummary(feed: Feed) {
   const groups: Record<"Held" | "Declined" | "Accepted" | "Pending", RoadmapItem[]> = {
     Held: [], Declined: [], Accepted: [], Pending: [],
@@ -27,9 +32,8 @@ export function triageSummary(feed: Feed) {
         !labels.includes("intake") && !labels.includes("roadmap")) continue;
     if (issue.status === "Declined") groups.Declined.push(issue);
     else if (holdReason(issue)) groups.Held.push(issue);
-    else if (issue.status === "intake" || labels.includes("status:triage")) groups.Pending.push(issue);
-    else if (issue.status === "Shipped" || issue.status === "In Progress" || labels.includes("status:ready")) groups.Accepted.push(issue);
-    else groups.Pending.push(issue);
+    else if (pendingTriage(issue)) groups.Pending.push(issue);
+    else groups.Accepted.push(issue);
   }
   // Follow closure order, not later edits to the discussion.
   groups.Declined.sort((a, b) => (b.closedAt ?? b.updatedAt).localeCompare(a.closedAt ?? a.updatedAt));
@@ -59,7 +63,7 @@ export function attentionItems(feed: Feed) {
     }
     const hold = holdReason(issue);
     if (hold) reasons.push(hold);
-    else if (issue.status === "intake") reasons.push("Awaiting triage");
+    else if (pendingTriage(issue)) reasons.push("Awaiting triage");
     for (const pr of pulls) {
       represented.add(pr.number);
       reasons.push(...pullReasons(pr));
