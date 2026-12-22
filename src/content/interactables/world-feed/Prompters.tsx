@@ -19,7 +19,7 @@ export function Prompters() {
   return (
     <section className="factory-prompters" aria-label="Top prompters">
       <h3>Top prompters</h3>
-      <p className="menu-note">Latest 100 submissions by public display name. Select a name to see shipped ideas.</p>
+      <p className="menu-note">Submissions by public display name or GitHub author. Select a name to see shipped ideas.</p>
       {!ranked.length ? (
         <p className="menu-aside mt-5" role="status">
           {people === undefined ? "Counting ideas…" : people === null ? "Rankings are unavailable right now. Try again later." : "No named submissions yet."}

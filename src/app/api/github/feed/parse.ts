@@ -433,6 +433,15 @@ function unshippedReason(reason: unknown, labels: string[]) {
   if (reason === "not_planned" || labels.includes("wontfix")) return "declined";
 }
 
+function prompterGithubFallback(row: Record<string, unknown>): string | undefined {
+  if (!record(row.user) || row.user.type === "Bot") return undefined;
+  const login = clean(row.user.login, 64).normalize();
+  const lower = login.toLowerCase();
+  if (!login || lower.endsWith("[bot]") || lower === "ghost" || lower === "guest") return undefined;
+  if (!publicHandle.test(login) || !/\p{L}/u.test(login) || unsafePublicText(login)) return undefined;
+  return login;
+}
+
 // Declined ideas never enter the roadmap. Count outcomes without publishing
 // their titles, contact handles, receipt codes or raw visitor text.
 export function parsePrompters(rows: unknown[]): Prompter[] {
@@ -444,8 +453,12 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
     if (!item || seen.has(item.number)) continue;
     const labels = item.labels.map(label => label.toLowerCase());
     if (!labels.includes("intake") || labels.includes("invalid")) continue;
-    const name = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
-    if (!name || !/\p{L}/u.test(name) || name.toLowerCase() === "guest") continue;
+    const requesterName = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
+    const validRequester = requesterName && /\p{L}/u.test(requesterName) && requesterName.toLowerCase() !== "guest"
+      ? requesterName
+      : undefined;
+    const name = validRequester ?? prompterGithubFallback(row);
+    if (!name) continue;
     seen.add(item.number);
     const key = name.toLowerCase();
     const person = people.get(key) ?? { name, ideas: 0, declined: 0, shipped: [] };
@@ -462,7 +475,9 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
       person.shipped.push({ number: item.number, title: title && !unsafePublicText(title) ? title : "Shipped idea" });
     }
   }
-  return [...people.values()];
+  return [...people.values()].sort(
+    (a, b) => b.shipped.length - a.shipped.length || b.ideas - a.ideas || a.name.localeCompare(b.name, "en"),
+  );
 }
 
 export function isTriage(item: Pick<Change, "labels">) {
