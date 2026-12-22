@@ -3,7 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import type { DirectionalLight } from "three";
-import { parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
+import { parseDecisionNote, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
@@ -706,6 +706,15 @@ test("E takes the basement hatch to the upstairs mat and back", async ({ page })
     await page.waitForFunction(slug => !!window.cafeScene.getObjectByName("players:" + slug), slug);
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
   }
+});
+
+test("Factory triage screens advertising even in trusted replies", () => {
+  const owner = { user: { login: "eambutu" }, author_association: "OWNER", updated_at: "2026-12-20T13:00:00Z" };
+  const item = sampleFeed.issues[0];
+  for (const body of ["Sponsored by Acme Coffee.", "Use coupon code WINTER.", "Use coupon-code WINTER."]) {
+    expect(parseDecisionNote([{ ...owner, body }], item)).toBeUndefined();
+  }
+  expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
 });
 
 test("Factory triage counts visitor decisions and orders declines by closure, not edits", () => {
