@@ -818,6 +818,14 @@ test("factory parcels follow the same issue and PR through linked work and merge
   expect(transfers(start, sortMail({ ...feed, sampleIssues: true, samplePulls: true }))).toEqual([]);
 });
 
+test("factory pigeonholes require an explicit ready label, not just the default queue", () => {
+  const feed = factoryFeed();
+  feed.issues[2].labels = ["roadmap"];
+  const line = sortMail(feed);
+  expect(line.ready).toEqual([]);
+  expect(line.triage.map(t => t.key)).toContain("idea-63");
+});
+
 test("factory floor is walkable from spawn, with a clear stop at each machine", () => {
   const room = ALL_ROOMS.find(room => room.slug === "basement")!;
   const items = ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug);

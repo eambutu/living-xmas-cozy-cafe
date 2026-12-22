@@ -4,7 +4,7 @@ import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory
 export const stops = [
   { id: "intake", name: "Intake", prop: "Postbox", note: "Fresh ideas arrive here before sorting." },
   { id: "triage", name: "Triage", prop: "Scales", note: "Weighing proposals and checking prerequisites." },
-  { id: "ready", name: "Ready", prop: "Pigeonholes", note: "Approved ideas queued for a builder." },
+  { id: "ready", name: "Ready", prop: "Pigeonholes", note: "Ideas marked ready for a builder." },
   { id: "building", name: "Building", prop: "Stamp press", note: "Work in progress, including draft PRs." },
   { id: "review", name: "PR / Review", prop: "Inspection lens", note: "Open PRs, checks and fixes before shipping." },
   { id: "merged", name: "Merged", prop: "Gift sleigh", note: "Merged PRs and completed ideas." },
@@ -27,7 +27,9 @@ function issueStop(issue: RoadmapItem, stage: Stage): Stop {
     return issue.labels.some(label => label.toLowerCase() === "status:triage") ? "triage" : "intake";
   }
   if (stage === "Blocked") return "triage";
-  if (stage === "Queued") return "ready";
+  if (stage === "Queued") {
+    return issue.labels.some(label => label.toLowerCase() === "status:ready") ? "ready" : "triage";
+  }
   if (stage === "Building") return "building";
   return "review";
 }
