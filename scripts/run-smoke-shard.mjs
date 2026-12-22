@@ -154,6 +154,14 @@ const selectiveEnv = (process.env.SELECTIVE_SPECS || "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+if (subset === "fast") {
+  for (const required of FAST_SUBSET_SPECS) {
+    if (!discoveredSpecs.includes(required)) {
+      console.error(`Missing required fast subset spec: tests/${required}`);
+      process.exit(2);
+    }
+  }
+}
 const subsetSpecs =
   subset === "content"
     ? CONTENT_SUBSET_SPECS

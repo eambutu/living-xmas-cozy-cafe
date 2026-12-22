@@ -4,18 +4,21 @@ import { isNonRuntimeOnly, selectSmokeSpecs } from "./select-smoke-specs.mjs";
 
 const AVAILABLE = [
   "basement.spec.ts",
+  "beach-volleyball.spec.ts",
   "chat-reactions.spec.ts",
   "floor.spec.ts",
   "intake.spec.ts",
   "mobile-controls.spec.ts",
   "notifications.spec.ts",
   "party-dispatch.spec.ts",
+  "playwright-summary.spec.ts",
   "rate-limits.spec.ts",
   "room-state.spec.ts",
   "skating.spec.ts",
   "smoke.spec.ts",
   "voice.spec.ts",
   "volleyball.spec.ts",
+  "weather.spec.ts",
 ];
 
 test("isNonRuntimeOnly skips build/smoke for docs, workflows, and factory scripts", () => {
@@ -27,6 +30,8 @@ test("isNonRuntimeOnly skips build/smoke for docs, workflows, and factory script
 
 test("isNonRuntimeOnly keeps build/smoke for runtime-impacting scripts and ci-guardrails.yml", () => {
   assert.equal(isNonRuntimeOnly(["scripts/generate-content-registry.mjs"]), false);
+  assert.equal(isNonRuntimeOnly(["scripts/validate-content.mjs"]), false);
+  assert.equal(isNonRuntimeOnly(["scripts/summarize-playwright-results.mjs"]), false);
   assert.equal(isNonRuntimeOnly(["scripts/run-smoke-shard.mjs"]), false);
   assert.equal(isNonRuntimeOnly(["scripts/select-smoke-specs.mjs"]), false);
   assert.equal(isNonRuntimeOnly([".github/workflows/ci-guardrails.yml"]), false);
@@ -48,7 +53,14 @@ test("selectSmokeSpecs maps party-only edits without requiring WebGL smoke.spec.
     availableSpecs: AVAILABLE,
   });
   assert.equal(res.reason, "selective");
-  assert.deepEqual(res.specs, ["volleyball.spec.ts"]);
+  assert.deepEqual(res.specs, ["beach-volleyball.spec.ts", "volleyball.spec.ts"]);
+
+  const weather = selectSmokeSpecs({
+    changedFiles: ["party/weather.ts"],
+    availableSpecs: AVAILABLE,
+  });
+  assert.equal(weather.reason, "selective");
+  assert.deepEqual(weather.specs, ["room-state.spec.ts", "weather.spec.ts"]);
 });
 
 test("selectSmokeSpecs includes smoke.spec.ts for focused client edits", () => {
