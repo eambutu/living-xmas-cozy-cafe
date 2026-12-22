@@ -1,5 +1,5 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
-import { VOICE_HEARING_RADIUS, VOICE_MUTES_STORAGE_KEY } from "../src/core/voice/proximityVoice";
+import { VOICE_HEARING_RADIUS, VOICE_MUTES_STORAGE_KEY } from "../src/core/features/voice/proximityVoice";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

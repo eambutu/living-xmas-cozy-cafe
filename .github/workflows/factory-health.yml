@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_run:
-    workflows: ["CI Guardrails"]
+    workflows: ["CI Guardrails", "Merge Train"]
     types: [completed]
   workflow_dispatch:
 
@@ -22,9 +22,13 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
-        ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+        (github.event.workflow_run.name == 'CI Guardrails' &&
+         (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
          github.event.workflow_run.head_branch == 'main' &&
-         github.event.workflow_run.head_repository.full_name == github.repository))
+         github.event.workflow_run.head_repository.full_name == github.repository) ||
+        (github.event.workflow_run.name == 'Merge Train' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -42,4 +46,5 @@ jobs:
       - run: node scripts/factory-health.mjs
         env:
           FACTORY_CACHE: ${{ runner.temp }}/factory-health.json
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_TOKEN: ${{ github.token }}

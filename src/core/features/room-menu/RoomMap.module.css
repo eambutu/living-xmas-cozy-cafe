@@ -17,14 +17,104 @@
   scrollbar-color: var(--brass) transparent;
 }
 
-.sheet nav strong {
+.chart {
+  display: grid;
+  position: relative;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  background: radial-gradient(ellipse closest-side, #e7b55147, transparent);
+}
+
+.destination {
+  position: relative;
+  place-self: center;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  width: 100%;
+  min-height: 44px;
+  padding: 2px 1px;
+  color: var(--pine);
+  border-radius: 16px;
+}
+
+.destination:is(:hover, :focus-visible) {
+  background: #bf85351a;
+}
+
+.destination strong {
+  max-width: 100%;
+  font: bold clamp(12px, 3cqi, 15px)/1.1 var(--display);
+  text-wrap: balance;
   text-shadow: 0 1px 3px #fff2d4, 0 -1px 3px #fff2d4;
 }
 
+.art {
+  position: relative;
+  width: min(90%, 84px);
+  aspect-ratio: 16 / 11;
+  pointer-events: none;
+}
+
+.art > * {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.destination[data-hub] {
+  color: var(--berry);
+  background: radial-gradient(ellipse closest-side, #fff3cf 75%, transparent);
+}
+
+.destination[data-hub] .art {
+  width: min(100%, 90px);
+}
+
+.destination[data-hub] .art::after {
+  content: "♥";
+  position: absolute;
+  right: 5%;
+  top: 2%;
+  display: grid;
+  place-items: center;
+  width: 1.35em;
+  aspect-ratio: 1;
+  font: bold clamp(14px, 4cqi, 21px)/1 Georgia, serif;
+  border: 2px solid #e0b467;
+  border-radius: 50%;
+  background: var(--berry);
+  color: #fff4d9;
+  box-shadow: 0 1px 2px #58301e70;
+}
+
+.here {
+  margin-top: 3px;
+  border-radius: 3px;
+  padding: 2px 5px;
+  background: var(--berry);
+  color: #fff4d9;
+  font-size: clamp(10px, 2.8cqi, 12px);
+  line-height: 1.15;
+  font-weight: bold;
+}
+
+.legend {
+  display: grid;
+  border-top: 3px double var(--brass);
+  margin-top: 4px;
+  padding-top: 5px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
 @container (width < 440px) {
-  .sheet nav button { padding: 0 2px; }
-  .sheet nav button > [inert] { max-width: clamp(70px, 26cqi, 100px); }
-  .sheet nav strong { line-height: 1.1; }
+  .sheet :global(.menu-masthead) { padding-block: 5px; }
+  .sheet :global(.menu-paper) { padding-block: 5px 9px; }
+  .destination { padding-block: 1px; }
+  .destination strong { letter-spacing: -.025em; }
+  .art { width: min(18cqi, 68px); }
+  .destination[data-hub] .art { width: min(19cqi, 72px); }
+  .legend { font-size: 12px; line-height: 1.2; }
 }
 
 /* Let the whole sheet scroll when there's too little space for a map viewport. */

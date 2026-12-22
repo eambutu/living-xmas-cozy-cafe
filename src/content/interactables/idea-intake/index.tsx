@@ -44,7 +44,7 @@ function Confirmation({ result, onAnother, openFactoryIssue }: {
             {result.queued ? "Queued for AI triage" : "Issue created, not queued"}
             {result.postedAs ? ` as @${result.postedAs}` : ""}
             {saved.includes(result.number)
-              ? (openFactoryIssue ? " — track with /factory mine." : " — bookmarked on this browser.")
+              ? (openFactoryIssue ? "." : " — bookmarked on this browser.")
               : " — bookmark failed, keep the GitHub link."}
           </>
         )}
@@ -109,7 +109,9 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
   const normalized = normalizeIdea(prompt);
   const validLength = prompt.length <= MAX_IDEA_LENGTH && normalized.length >= 12 && normalized.length <= MAX_IDEA_LENGTH;
   const canSubmit = validLength && !sending && !preparing && !signingOut;
-  const feedback = !validLength && draft !== undefined ? `Use 12–${MAX_IDEA_LENGTH} characters of plain text.` : error;
+  const showLengthError = !validLength && draft !== undefined;
+  const lengthHint = `Use 12–${MAX_IDEA_LENGTH} characters of plain text. Leave out links and formatting.`;
+  const feedback = error || (showLengthError ? lengthHint : "");
 
   const editing = typing && !sending && !result;
   useEffect(() => {
@@ -177,6 +179,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
         <>
           <MenuRule>Public on GitHub &amp; World Feed</MenuRule>
           <textarea autoFocus aria-label="Your idea" aria-describedby="idea-count" required minLength={12} maxLength={MAX_IDEA_LENGTH}
+            aria-invalid={showLengthError}
             onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             onKeyDown={onShortcut(submit)}
             value={prompt} disabled={sending} onChange={event => {
@@ -186,13 +189,17 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
             }}
             className="mt-3 block w-full resize-none rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base"
             rows={4} placeholder="A little bell that rings when the first snow falls…" />
-          <div className="mt-1 flex gap-2 text-sm">
-            <div>
-              {feedback && <p role="alert" className="text-[#912f27]">{feedback}</p>}
-              {(!feedback || signedIn) && <span className="menu-note">{privacyNote}</span>}
+          <div className="menu-note mt-1 flex items-start justify-between gap-2">
+            <div className="grid flex-1">
+              {/* Reserve space for the longest error without hiding the privacy warning. */}
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1">{ideaValidationMessage}</span>
+              {feedback
+                ? <p role="alert" className="col-start-1 row-start-1 text-[#912f27]">{feedback}</p>
+                : <p className="col-start-1 row-start-1">{lengthHint}</p>}
             </div>
-            <span id="idea-count" className="menu-note ml-auto shrink-0 whitespace-nowrap tabular-nums">{prompt.length}/{MAX_IDEA_LENGTH}</span>
+            <span id="idea-count" className="w-[9ch] shrink-0 whitespace-nowrap text-right font-mono">{prompt.length}/{MAX_IDEA_LENGTH}</span>
           </div>
+          <p className="menu-note">{privacyNote}</p>
           <Screenshot image={image} uploaded={!!screenshotUrl} sending={sending} preparing={preparing} setPreparing={setPreparing}
             onChange={blob => { setImage(blob); setScreenshotUrl(undefined); setError(""); }} />
           {githubAuth.configured && !signedIn && (

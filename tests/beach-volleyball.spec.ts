@@ -509,19 +509,37 @@ async function firstPersonPose(page: Page) {
     const arms = window.cafeScene.getObjectByName("first-person-court-arms")!;
     const actor = window.cafeScene.getObjectByName("local-player")!;
     const camera = window.cafeCamera;
-    const paws = ["left-paw", "right-paw"].map(name => {
-      const paw = arms.getObjectByName(name)!;
+    const sides = ["left", "right"];
+    const paws = sides.map(side => {
+      const paw = arms.getObjectByName(`${side}-paw`)!;
       const point = paw.getWorldPosition(paw.position.clone()).project(camera);
       return Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) < 1;
     });
+    const reach = sides.map(side => {
+      const upper = arms.getObjectByName(`${side}-upper-arm`)!;
+      const forearm = arms.getObjectByName(`${side}-forearm`)!;
+      // The two segment midpoints are half a shoulder-to-paw span apart.
+      return 2 * upper.position.distanceTo(forearm.position);
+    });
+    const scale = arms.getObjectByName("right-paw")!.getWorldScale(arms.scale.clone());
     return {
       height: camera.position.y,
       hop: actor.getObjectByName("pose")!.position.y,
       body: actor.visible,
       arms: arms.visible,
       paws,
+      reach,
+      aspect: Math.abs(scale.x / scale.y),
     };
   });
+}
+
+function expectPlushArms(pose: Awaited<ReturnType<typeof firstPersonPose>>) {
+  expect(pose.aspect).toBeCloseTo(1);
+  for (const span of pose.reach) {
+    expect(span).toBeGreaterThanOrEqual(0.31 - 1e-6);
+    expect(span).toBeLessThanOrEqual(0.36 + 1e-6);
+  }
 }
 
 test("touch bump brings both paws into view and a jump returns to eye level", async ({ page }) => {
@@ -535,7 +553,9 @@ test("touch bump brings both paws into view and a jump returns to eye level", as
   const controls = page.getByRole("group", { name: "Volleyball controls" });
   await controls.getByRole("button", { name: /Bump/ }).tap();
   await page.clock.fastForward(225);
-  expect(await firstPersonPose(page)).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  const bump = await firstPersonPose(page);
+  expect(bump).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  expectPlushArms(bump);
   await page.screenshot({ path: "smoke-screenshots/first-person-bump.png" });
   await controls.getByRole("button", { name: "Jump" }).tap();
   await page.clock.fastForward(400);
@@ -579,6 +599,7 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   await page.clock.fastForward(180);
   const set = await firstPersonPose(page);
   expect(set).toMatchObject({ body: false, arms: true, paws: [true, true] });
+  expectPlushArms(set);
   expect(set.height).toBeCloseTo(1.5 + set.hop);
   await page.screenshot({ path: "smoke-screenshots/first-person-set.png" });
   await page.keyboard.press("k");
@@ -589,7 +610,9 @@ test("a quick set, jump and spike connects once after wind-up and set cooldown",
   await page.clock.fastForward(40);
   await expect.poll(() => hits).toEqual(["set", "spike"]);
   await page.clock.fastForward(185);
-  expect(await firstPersonPose(page)).toMatchObject({ body: false, arms: true, paws: [expect.any(Boolean), true] });
+  const spike = await firstPersonPose(page);
+  expect(spike).toMatchObject({ body: false, arms: true, paws: [expect.any(Boolean), true] });
+  expectPlushArms(spike);
   await page.screenshot({ path: "smoke-screenshots/first-person-spike.png" });
   await page.clock.fastForward(115);
   const x = await page.evaluate(() => {
