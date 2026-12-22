@@ -119,6 +119,8 @@ export function SpatialChatBar() {
           <button
             type="submit"
             aria-label="Send"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => event.stopPropagation()}
             className="chat-focus grid size-9 cursor-pointer place-items-center rounded-full bg-[#325545] text-[#fff4d9] transition hover:bg-[#51705b]"
           >
             <svg
@@ -155,8 +157,7 @@ export function SpatialChatBar() {
             aria-label={toggleLabel}
             title={toggleLabel}
             aria-controls={messages.length || expanded ? "chat-history" : undefined}
-            aria-expanded={expanded}
-            className="chat-focus -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-[#325545] hover:bg-[#f4e4ca] focus-visible:outline-offset-[-2px] aria-expanded:bg-[#f4e4ca] aria-expanded:hover:bg-[#eed5af] aria-[expanded=false]:-mt-2"
+            className={`chat-focus -mr-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-[#325545] focus-visible:outline-offset-[-2px] ${expanded ? "bg-[#f4e4ca] hover:bg-[#eed5af]" : "-mt-2 hover:bg-[#f4e4ca]"}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();

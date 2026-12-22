@@ -67,7 +67,13 @@ for (const touch of [false, true]) {
         await page.keyboard.press("Tab");
         await expect(expand).toBeFocused();
         await page.keyboard.press("Enter");
+        await log.press("/");
+        await expect(field).toBeFocused();
+        await expect(field).toHaveValue("/");
+        await field.press("Escape");
         await field.fill("Count me in!");
+        await log.press("Enter");
+        await expect(field).toBeFocused();
       }
       await expect(collapse).toBeInViewport({ ratio: 1 });
       await expect(rows).toHaveCount(conversation.length);
