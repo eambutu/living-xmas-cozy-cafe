@@ -1,6 +1,6 @@
 import type { RoomFeatureHandler } from "../dispatch";
 import { resolveMentions } from "../mentions";
-import { isChatEmoji, setChatReaction, type SpatialChatMessage } from "../protocol/chat";
+import { isChatEmoji, removeGuestReactions, setChatReaction, type SpatialChatMessage } from "../protocol/chat";
 import type { Vec3 } from "../protocol/common";
 import {
   MAX_CHAT_HISTORY,
@@ -25,8 +25,13 @@ export function createChatHandler(): RoomFeatureHandler {
     onWelcome(_ctx, _conn, welcome) {
       welcome.recentChat = recentChat;
     },
-    onClose(_ctx, connId) {
+    onClose(ctx, connId) {
       lastChatAt.delete(connId);
+      const remaining = removeGuestReactions(recentChat, connId);
+      if (remaining !== recentChat) {
+        recentChat = remaining;
+        void saveChatHistory(ctx.storage, recentChat);
+      }
     },
     async handle(ctx, sender, msg) {
       const existing = ctx.players.get(sender.id);

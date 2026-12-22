@@ -467,6 +467,8 @@ test("chat reactions belong to joined guests and survive room history reloads", 
   const [saved] = await loadChatHistory(storage);
   expect(saved.reactions).toEqual({ bob: "❄️" });
   expect(saved.timestamp).toBe(chat.message.timestamp);
+  dispatcher.get("chat")!.onClose?.(ctx, bob.id, 1000);
+  expect((await loadChatHistory(storage))[0].reactions).toEqual({});
 });
 
 test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {

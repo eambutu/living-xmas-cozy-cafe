@@ -52,6 +52,8 @@ test("guests can add and undo a shared chat reaction by touch", async ({ page })
     await coffee.press("Space");
     await expect(log).toContainText("☕ 1");
     await expect.poll(() => updates.at(-1)).toEqual({ type: "chat_reaction", messageId, reactions: { maple: "☕" } });
+    maple.close();
+    await expect(log).not.toContainText("☕");
     await expect(log.locator("[data-chat-kind]")).toHaveCount(1);
   } finally {
     maple.close();

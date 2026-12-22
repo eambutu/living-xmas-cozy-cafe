@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import type { SpatialChatMessage, Vec3 } from "../../../../party/protocol";
-import { setChatReaction, type ChatEmoji } from "../../../../party/protocol/chat";
+import { removeGuestReactions, setChatReaction, type ChatEmoji } from "../../../../party/protocol/chat";
 import { isStickerId, stickerLabels, type StickerId } from "../../../../party/stickers";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
@@ -124,12 +124,16 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     const unsubReaction = subscribeMessage("chat_reaction", ({ messageId, reactions }) => {
       setRawChat((prev) => prev.map((m) => m.id === messageId ? { ...m, reactions } : m));
     });
+    const unsubLeft = subscribeMessage("player_left", ({ id }) => {
+      setRawChat((prev) => removeGuestReactions(prev, id));
+    });
 
     return () => {
       unsubClose();
       unsubWelcome();
       unsubChat();
       unsubReaction();
+      unsubLeft();
     };
   }, [roomReady, room, subscribeClose, subscribeMessage, localPlayer, presentRef, ping, notify]);
 

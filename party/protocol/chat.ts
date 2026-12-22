@@ -36,6 +36,14 @@ export type SpatialChatMessage = MessageBody & {
   reactions?: ChatReactions;
 };
 
+export function removeGuestReactions(messages: SpatialChatMessage[], playerId: string) {
+  if (!messages.some((m) => m.reactions && Object.hasOwn(m.reactions, playerId))) return messages;
+  return messages.map((message) => {
+    const reactions = setChatReaction(message.reactions, playerId, null);
+    return reactions === message.reactions ? message : { ...message, reactions };
+  });
+}
+
 export type ChatClientMessage =
   | ({ type: "chat" } & MessageBody)
   | { type: "chat_reaction"; messageId: string; emoji: ChatEmoji | null };
