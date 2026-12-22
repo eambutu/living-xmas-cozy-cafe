@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState, type ReactNode } from "react";
 import { useWorldContext } from "@/core/WorldContext";
 import { useMovement } from "@/core/features/movement/MovementProvider";
 import { BEACH_HOP_MS, beachHopHeight, onBeachCourt, onBeachSand } from "./beachCourt";
-import type { CourtSound } from "@/core/soundEffects";
+import type { CourtSound } from "@/core/features/notifications/soundEffects";
 import type {
   InteractableDefinition,
   RoomDefinition,
@@ -55,6 +55,7 @@ export {
 export { canAttachScreenshot, captureCafeSnapshot, prepareIntakeScreenshot, uploadIntakeScreenshot } from "./intakeScreenshot";
 export { areas, repoUrl, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem } from "./worldFeed";
 export {
+  cleanIdeaTitle,
   useFactoryNotifications,
   type FactoryNotification,
   type FactoryNotificationKind,
@@ -73,7 +74,8 @@ export {
   NET_X, NET_TOP, NET_BOTTOM, NET_HALF_Z, NET_POLE_Z, BALL_RADIUS, GRAVITY, BUMP_REACH,
   BLOCK_NET_DIST, BLOCK_X_ZONE, BLOCK_Z_REACH, MAX_SIDE_TOUCHES,
   SPIKE_NET_DIST, SPIKE_REACH, SPIKE_MIN_HEIGHT, SPIKE_SWEET_MIN_HEIGHT, SPIKE_SWEET_MAX_HEIGHT, SPIKE_MAX_HEIGHT, SPIKE_WINDUP_MS,
-  courtSide, isLineCall, serverId, nextServerId, flightDurationFor, bumpFlight, blockFlight,
+  SERVE_TOSS_MS, SERVE_TOSS_HOLD_MS, JUMP_SERVE_TOSS_MAX_MS, JUMP_SERVE_SWING_MS, SERVE_TOSS_PEAK, JUMP_SERVE_TOSS_PEAK,
+  courtSide, isLineCall, serverId, nextServerId, flightDurationFor, bumpFlight, blockFlight, serveFlight, serveTossHeight,
   returnAnchor, netImpact, isNetTapeGraze, contact as volleyContact, canSpikeBall,
   type BeachMatch, type MatchCall, type MatchCallKind, type NetImpact, type PointReason, type VolleyResult,
   type Side as CourtSide, type VolleyBall, type VolleyHit,
@@ -94,6 +96,11 @@ export { TouchPad, type TouchPadAction, type TouchPadProps } from "./TouchPad";
 
 export function defineRoom(def: RoomDefinition): RoomDefinition {
   return def;
+}
+
+/** Mount scenery that would obscure the elevated follow camera only at eye level. */
+export function FirstPersonOnly({ children, fallback = null }: { children: ReactNode; fallback?: ReactNode }) {
+  return useMovement().firstPerson ? children : fallback;
 }
 
 export function defineInteractable(

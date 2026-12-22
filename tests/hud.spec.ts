@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { scheduledStyle } from "../src/sdk/style";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, openRooms } from "./world";
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {

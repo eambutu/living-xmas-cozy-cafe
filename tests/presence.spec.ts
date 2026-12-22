@@ -10,7 +10,7 @@ import {
   type WorldEvent,
   type WorldTicket,
 } from "../party/protocol";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld } from "./world";
 
 test("mentions match whole names, prefer the longest match and ping duplicate names once", () => {

@@ -45,10 +45,10 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const checked = passed + open.filter(pr => pr.checks === "failed" || pr.checks === "cancelled").length;
   const running = open.filter(pr => pr.checks === "pending" || pr.checks === "running").length;
 
-  // Prefer actual merge times when available; fall back to update times.
-  const buckets = [0, 0, 0, 0, 0, 0];
-  let hasMergeTimes = false;
-  for (const pr of pulls) {
+  // The report covers closed PRs independently of the live board's size limit.
+  const buckets = health?.mergeBuckets ?? [0, 0, 0, 0, 0, 0];
+  let hasMergeTimes = !!health?.mergeBuckets;
+  for (const pr of health?.mergeBuckets ? [] : pulls) {
     if (!pr.merged) continue;
     if (pr.mergedAt) hasMergeTimes = true;
     const age = now - Date.parse(pr.mergedAt ?? pr.updatedAt);
@@ -56,19 +56,18 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
     if (index >= 0 && index < buckets.length) buckets[index]++;
   }
   const recent = buckets.reduce((sum, count) => sum + count, 0);
-  // Open PRs can fill the entire feed window and leave no merge history.
-  const hasMergeData = pulls.some(pr => pr.merged);
+  const visibleMerges = pulls.some(pr => pr.merged);
+  const hasMergeData = !!health?.mergeBuckets || visibleMerges;
   const reportAge = snapshotAge(health?.generatedAt, now);
   const rate = health ? health.mergesPerHour.toFixed(1) : hasMergeData ? "≈" + (recent / 2).toFixed(1) : "—";
   const rateDetail = health
     ? (reportAge ? "Last 2h · " + reportAge : "Last 2 hours")
     : hasMergeData ? "Estimated · last 2h" : "No merge data";
-  const ci = checked
-    ? percent(passed, checked)
-    : recentCi?.completed ? percent(recentCi.passed, recentCi.completed) : "—";
-  const ciDetail = checked
-    ? `${passed} of ${checked} open PRs`
-    : recentCi?.completed ? `${recentCi.passed} of ${recentCi.completed} recent runs`
+  // Green PRs auto-merge; the remaining open PRs are not a representative sample.
+  const ci = recentCi?.completed ? percent(recentCi.passed, recentCi.completed) : percent(passed, checked);
+  const ciDetail = recentCi?.completed
+    ? `${recentCi.passed} of ${recentCi.completed} recent runs`
+    : checked ? `${passed} of ${checked} open PRs`
     : running ? "Checks in progress" : "No completed runs";
   const queueDetail = health?.queueMinutes != null
     ? (reportAge ? "Last 2h · " + reportAge : "Last 2 hours")
@@ -90,7 +89,7 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const { lanes } = factory({ ...feed, issues, pulls });
   // Building can represent either a draft PR or an in-progress issue.
   const pipeline = stages.filter(stage => {
-    if (stage === "Shipped") return hasMergeData;
+    if (stage === "Shipped") return visibleMerges;
     if (stage === "Building") return !feed.sampleIssues || !feed.samplePulls;
     if (stage === "Intake" || stage === "Blocked" || stage === "Queued") return !feed.sampleIssues;
     return !feed.samplePulls;
@@ -98,8 +97,10 @@ export function factoryHealth(feed: Feed, now = Date.now()) {
   const pipelineTitle = feed.sampleIssues === feed.samplePulls ? "Pipeline" : feed.sampleIssues ? "PR pipeline" : "Issue pipeline";
   return {
     ...condition(health, open, passed, checked, recentCi),
-    reportAge, rate, rateDetail, hasMergeData, hasMergeTimes, buckets, peak: Math.max(1, ...buckets),
+    reportAge, rate, rateDetail, hasMergeData, hasMergeTimes, reportBuckets: !!health?.mergeBuckets, buckets, peak: Math.max(1, ...buckets),
     queue: minutes(health?.queueMinutes), queueDetail,
+    merge: minutes(health?.mergeMinutes),
+    mergeDetail: health?.mergeMinutes != null ? rateDetail : health ? "No merge samples" : "Report unavailable",
     red: minutes(health?.redMinutes), redDetail,
     passed, checked, ci, ciDetail, open: open.length,
     pipelineTitle, pipeline, busiest: Math.max(1, ...pipeline.map(lane => lane.count)),

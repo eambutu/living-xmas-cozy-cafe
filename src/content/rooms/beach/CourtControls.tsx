@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { TouchPad, useGameInput } from "@sdk";
 
 const allKeys = { h: "bump", g: "send", l: "block", " ": "jump", j: "set", k: "spike" };
@@ -17,9 +18,10 @@ function actionLabel(action: string, key: string, detail?: string) {
   );
 }
 
-export function CourtControls({ scopeRef, scored, serving = false, rally, showTips, canHit, canBlock, panelOpen, onAction }: {
+export function CourtControls({ scopeRef, scored, serving = false, rally, showTips, canHit, canBlock, panelOpen, onAction, onHoldChange }: {
   scopeRef: React.RefObject<HTMLDivElement | null>; scored: boolean; serving?: boolean; rally: number; showTips: boolean;
   canHit: boolean; canBlock: boolean; panelOpen: boolean; onAction: (action: string) => void;
+  onHoldChange?: (action: string, held: boolean) => void;
 }) {
   const canInRallyHit = canHit && (!scored || rally > 0);
   const canAct = canHit || canBlock;
@@ -28,6 +30,19 @@ export function CourtControls({ scopeRef, scored, serving = false, rally, showTi
     globalActions: panelOpen ? globalCourtActions : allGlobalCourtActions,
     actionKeys: serving ? serveKeys : allKeys, onAction,
   });
+  const onHoldChangeRef = useRef(onHoldChange);
+  onHoldChangeRef.current = onHoldChange;
+  useEffect(() => {
+    let prevServe = Boolean(input.current.actions.serve);
+    onHoldChangeRef.current?.("serve", prevServe);
+    return input.subscribe(() => {
+      const nextServe = Boolean(input.current.actions.serve);
+      if (nextServe !== prevServe) {
+        prevServe = nextServe;
+        onHoldChangeRef.current?.("serve", nextServe);
+      }
+    });
+  }, [input]);
   return (
     <div
       className="mt-1 rounded-xl bg-[#fff6e4] p-1.5 font-semibold text-[#503522]

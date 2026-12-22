@@ -104,8 +104,8 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
-  if (!Array.isArray(comments)) return undefined;
+function* trustedComments(comments: unknown) {
+  if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
@@ -115,17 +115,29 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     candidates.push({ row: entry, time });
   }
   candidates.sort((a, b) => b.time - a.time);
-  let fallback: AttentionQuestion | undefined;
   for (const { row, time } of candidates) {
     if (typeof row.body !== "string" || automatedBoilerplate.test(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
     if (!full || unsafePublicText(full)) continue;
+    yield { row, time, author, full };
+  }
+}
+
+export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
+  // The notification feed prefers questions; the dashboard needs the latest reply.
+  for (const { author, full } of trustedComments(comments)) {
+    if (item.state === "closed" && full.endsWith("?")) continue;
+    return { author, snippet: truncateSnippet(full, 240), url: item.url, hasQuestion: full.includes("?") };
+  }
+}
+
+export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
+  let fallback: AttentionQuestion | undefined;
+  for (const { row, time, author, full } of trustedComments(comments)) {
     const hasQuestion = full.includes("?");
-    if (requireQuestionMark) {
-      if (!hasQuestion) return undefined;
-    }
+    if (requireQuestionMark && !hasQuestion) return undefined;
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
     const url = rawUrl.startsWith(repoUrl + "/issues/") ? rawUrl : undefined;
     const question: AttentionQuestion = {
@@ -296,6 +308,8 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
   return {
     ...item, title, merged,
     ...(mergedAt ? { mergedAt } : {}),
+    ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
+      ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
     author,
     url: repoUrl + "/" + kind + "/" + item.number,
   };
@@ -523,9 +537,16 @@ export function parseHealth(row: unknown, now = Date.now()): WorldFeed["health"]
     const short = data.windows["2h"];
     const queueMinutes = short.queueMinutes.p50;
     const mergesPerHour = short.mergesPerHour;
+    const buckets: unknown = short.mergeBuckets;
     const redMinutes = data.main.redMinutes;
     if (valid(mergesPerHour) && (queueMinutes === null || valid(queueMinutes)) && (redMinutes === null || valid(redMinutes))) {
-      return { queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString() };
+      return {
+        queueMinutes, mergesPerHour, redMinutes, generatedAt: new Date(generatedMs).toISOString(),
+        ...(valid(short.mergeMinutes) ? { mergeMinutes: short.mergeMinutes } : {}),
+        ...(Array.isArray(buckets) && buckets.length === 6 &&
+          buckets.every(n => valid(n) && Number.isInteger(n)) &&
+          buckets.reduce((sum, n) => sum + n, 0) === mergesPerHour * 2 ? { mergeBuckets: buckets } : {}),
+      };
     }
   } catch {
     return;

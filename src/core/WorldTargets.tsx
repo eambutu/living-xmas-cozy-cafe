@@ -8,8 +8,9 @@ import { MathUtils, Matrix4, PlaneGeometry, type Mesh, type MeshBasicMaterial, t
 import type { Vec3 } from "@/sdk/types";
 import { paint, usePainting } from "@/sdk/painting";
 import { useWorldContext } from "./WorldContext";
+import { hasSnowballs } from "../../party/protocol";
 import type { propActionKeys, RoomProp, Target } from "./interactions";
-import { propPresses } from "./useLookAround";
+import { propPresses } from "./features/presence/useLookAround";
 import styles from "./WorldTargets.module.css";
 
 // One shared, unlit decal. A narrow brass rim sits inside a soft falloff.
@@ -208,7 +209,8 @@ function PromptButton({ autoFade, deferFade, seatId, label, children, ...props }
   );
 }
 
-function PropMenu({ target, actions, quiet, interact }: {
+function PropMenu({ target, actions, quiet, interact, primaryShortcut }: {
+  primaryShortcut?: "E" | "Q";
   target: Extract<Target, { kind: "prop" }>;
   actions: PropActions;
   quiet: boolean;
@@ -234,20 +236,20 @@ function PropMenu({ target, actions, quiet, interact }: {
         onWheel={(event) => event.stopPropagation()}
         className="max-h-[45dvh] divide-y divide-[#e5bd79]/60 overflow-y-auto overscroll-contain bg-[#fff6e4] text-[#452d21]"
       >
-        {[{ ...first, shortcut: "E" }, ...rest].map(({ label, shortcut, onInteract }) => (
+        {[{ ...first, shortcut: primaryShortcut }, ...rest].map(({ label, shortcut, onInteract }, index) => (
           <button
-            key={shortcut}
+            key={index === 0 ? "primary" : shortcut}
             type="button"
             aria-keyshortcuts={shortcut}
             onClick={(event) => {
               event.stopPropagation();
-              interact(shortcut === "E" ? target : { ...target, secondary: true, onInteract });
+              interact(index === 0 ? target : { ...target, secondary: true, onInteract });
             }}
             className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 px-3 text-sm font-semibold hover:bg-[#ffedc3] focus-visible:bg-[#ffedc3] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#912f27] active:bg-[#f4dfb6] pointer-coarse:min-h-11"
           >
-            <kbd aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-md bg-[#395944] text-xs text-[#fff6e4] pointer-coarse:hidden">
+            {shortcut && <kbd aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-md bg-[#395944] text-xs text-[#fff6e4] pointer-coarse:hidden">
               {shortcut}
-            </kbd>
+            </kbd>}
             <span className="truncate">{label}</span>
             <svg aria-hidden="true" className="ml-auto shrink-0 text-[#966531]" width="14" height="14" viewBox="0 0 16 16">
               <path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -261,8 +263,9 @@ function PropMenu({ target, actions, quiet, interact }: {
 
 export function WorldTargets({ children, model }: { children: ReactNode; model: (target: Target) => ReactNode }) {
   const {
-    roomSlug, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
+    roomSlug, connected, targets, primary, hint: nearestHint, interact, activeInteractableSlug, activePortalPrompt, selfPlayer, autoWalk,
   } = useWorldContext();
+  const snowball = connected && hasSnowballs(roomSlug) && !selfPlayer.snowballsOff && !selfPlayer.away && selfPlayer.snowball;
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);
   const reducedMotion = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
@@ -327,10 +330,10 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     const { anchor, radii, height = 0.05, vertical = false } = cue;
     const promoted = hovering && hover.id === id;
     const hint = isHint(target);
-    const ownsKey = target === primary;
+    const ownsKey = target === primary && !snowball;
     const shortcut = ownsKey ? "E" : promoted && !hint ? "Q" : undefined;
     const lit = !paused && (target.nearby || promoted);
-    const bright = promoted || ownsKey || target === nearestHint;
+    const bright = promoted || target === primary || target === nearestHint;
     const quiet = !settled && !promoted;
     const highlight = (
       <Halo
@@ -384,9 +387,9 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
       >
         {content}
         {highlight}
-        {lit && ownsKey && actions && target.kind === "prop" ? (
+        {lit && target === primary && actions && target.kind === "prop" ? (
           <Html position={anchor} zIndexRange={[5, 4]} style={{ pointerEvents: "none", transform: "translate(-50%, calc(-100% - 8px))" }}>
-            <PropMenu target={target} actions={actions} quiet={quiet} interact={interact} />
+            <PropMenu target={target} actions={actions} quiet={quiet} interact={interact} primaryShortcut={shortcut} />
           </Html>
         ) : lit && bright && (
           <Html position={anchor} center zIndexRange={[5, 4]} style={{ pointerEvents: "none" }}>

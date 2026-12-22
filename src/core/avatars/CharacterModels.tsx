@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { Consumable, PlayerState } from "@/sdk/types";
 import type { ReactNode } from "react";
 import { ModuleErrorBoundary } from "../ModuleErrorBoundary";
-import { TASTE_MS } from "../useLocalPlayer";
+import { TASTE_MS } from "../features/presence/useLocalPlayer";
 import { resolveAvatar } from "./catalog";
 import { Headphones, Laptop } from "./StudyKit";
 import type { EmoteMotion } from "./emotes";
@@ -15,6 +15,7 @@ import type { ActivityPose } from "./activityPose";
 import type { CourtPose } from "./courtPose";
 import { ActivityProps } from "./ActivityProps";
 import {
+  ARM_LENGTH,
   ARM_SLEEVE_BASE_RADIUS,
   createArmIkScratch,
   createCurvedSleeveGeometry,
@@ -168,8 +169,9 @@ const elbowPoint = new THREE.Vector3();
 const segmentDir = new THREE.Vector3();
 const ikScratch = createArmIkScratch();
 
-function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, firstPersonCourt }: {
+function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, snowball, firstPersonCourt }: {
   firstPersonCourt?: boolean;
+  snowball?: PlayerState["snowball"];
   activity?: ActivityPose;
   lighter?: ReactNode;
   side: number;
@@ -229,6 +231,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, fi
       reach.y = THREE.MathUtils.lerp(reach.y, 0.756 + stroke * 0.035, typing);
       reach.z = THREE.MathUtils.lerp(reach.z, 0.47, typing);
     }
+    if (snowball) reach.set(side * 0.52, snowball === "aiming" ? 1.08 : 0.72, 0.38);
     const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
@@ -237,7 +240,8 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, fi
     // Keep the stride in phase while IK solves the visible gesture.
     const target = motion.court ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
-    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin, reachLimit);
+    solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin,
+      activity?.ideaPhone ? ARM_LENGTH : reachLimit);
     if (firstPersonCourt) {
       // Keep the contact pose, but extend the sleeve out of the bottom of the frame.
       shoulder.current.set(side * 0.55, 0, 0);
@@ -266,6 +270,12 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, fi
       <group ref={upperMarker} name={`${prefix}-upper-arm`} />
       <group ref={forearmMarker} name={`${prefix}-forearm`} />
       <group ref={paw} name={`${prefix}-paw`} position={[side * 0.446, 0.517, 0.083]}>
+        {snowball && (
+          <mesh name="held-snowball" position={[0, 0.19, 0.045]}>
+            <icosahedronGeometry args={[0.16, 1]} />
+            <meshLambertMaterial color="#f4fbff" emissive="#253549" flatShading />
+          </mesh>
+        )}
         {!model.flippers && <Plush geometry={model.paw} castShadow={!firstPersonCourt} />}
         {!model.flippers && side > 0 && activity?.activity === "phone" && (
           <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
@@ -306,7 +316,7 @@ function CourtArms({ motion, children }: { motion: Motion; children: ReactNode }
   );
 }
 
-type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait"> & {
+type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball"> & {
   firstPersonCourt?: boolean;
   motion: Motion;
   item?: Consumable;
@@ -318,7 +328,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter, firstPersonCourt,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, portionsLeft, item, preview, lighter, firstPersonCourt,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -444,8 +454,10 @@ export const CharacterModel = memo(function CharacterModel({
 
   const arms = (
     <>
-      <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-      <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion} />
+      <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion}
+        snowball={heldItem ? snowball : undefined} />
+      <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion}
+        snowball={heldItem ? undefined : snowball} />
     </>
   );
 

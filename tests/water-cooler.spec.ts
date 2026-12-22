@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
-import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
+import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, waitForParty, watchRender } from "./world";
 
 test.use({ viewport: { width: 1024, height: 640 } });

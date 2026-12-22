@@ -1,3 +1,4 @@
+import { snowballPiles } from "../../party/protocol/snowballs";
 import type { Footprint, InteractableDefinition, PortalDefinition, RoomDefinition, Seat, Vec3 } from "@/sdk/types";
 
 // The sweater and paws are wider than the bear's feet.
@@ -36,6 +37,7 @@ export function interactablesFor(all: InteractableDefinition[], room: RoomDefini
 
 export function buildFloor(room: RoomDefinition, items: InteractableDefinition[]) {
   const obstacles = (room.colliders ?? room.obstacles ?? []).map(collider);
+  for (const [x, , z] of snowballPiles(room.slug)) obstacles.push(collider({ x, z, radius: 0.46 }));
   const fallbacks = Object.entries(room.interactableFallbacks ?? {})
     .filter(([slug]) => !items.some(item => item.slug === slug));
   for (const [, fallback] of fallbacks) obstacles.push(collider(fallback.collider));

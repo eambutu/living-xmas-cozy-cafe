@@ -8,9 +8,9 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { CozySound, createSoundEffects } from "../../soundEffects";
-import { useBrowserNotifications } from "../../useBrowserNotifications";
-import { usePings } from "../../usePings";
+import type { CozySound, createSoundEffects } from "./soundEffects";
+import { useBrowserNotifications } from "./useBrowserNotifications";
+import { usePings } from "./usePings";
 
 export type SoundEffectsRef = React.RefObject<ReturnType<typeof createSoundEffects> | null>;
 
