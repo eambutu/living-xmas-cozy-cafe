@@ -37,18 +37,28 @@ export function SpatialChatBar() {
   const expanded = view === "expanded";
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
-  const followLatest = useRef(true);
+  const reading = useRef<{ row: Element; offset: number } | null>(null);
   const lastMessage = spatialChat.at(-1)?.id;
   function showLatest() {
     const log = chatLog.current;
     if (log) log.scrollTop = log.scrollHeight;
   }
   useLayoutEffect(() => {
-    followLatest.current = true;
+    reading.current = null;
     showLatest();
   }, [view]);
   useLayoutEffect(() => {
-    if (followLatest.current) showLatest();
+    const log = chatLog.current;
+    const anchor = reading.current;
+    if (!anchor) showLatest();
+    else if (log) {
+      // The oldest row may have been evicted. Account for native scroll anchoring too.
+      if (log.contains(anchor.row)) {
+        log.scrollTop += anchor.row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.offset;
+      } else {
+        log.scrollTop = 0;
+      }
+    }
   }, [lastMessage]);
 
   const idleTimer = useRef<number | undefined>(undefined);
@@ -92,7 +102,7 @@ export function SpatialChatBar() {
       if (text.trim() !== "/") {
         sendChat(text);
         if (expanded) {
-          followLatest.current = true;
+          reading.current = null;
           chatFieldRef.current?.focus();
           return;
         }
@@ -199,7 +209,11 @@ export function SpatialChatBar() {
             role="log"
             onScroll={(event) => {
               const log = event.currentTarget;
-              followLatest.current = !expanded || log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+              reading.current = null;
+              if (!expanded || log.scrollHeight - log.clientHeight - log.scrollTop < 2) return;
+              const top = log.getBoundingClientRect().top;
+              const row = Array.from(log.children).find(child => child.getBoundingClientRect().bottom > top);
+              if (row) reading.current = { row, offset: row.getBoundingClientRect().top - top };
             }}
             tabIndex={0}
             onKeyDown={(event) => {
