@@ -358,6 +358,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           <CharacterModel
             firstPersonCourt={hidden && !!court}
             firstPersonLaptop={hidden && activityPose?.activity === "laptop"}
+            firstPersonDrink={hidden && item?.kind === "drink"}
             motion={motion}
             snowball={player.snowball}
             gait={player.gait}

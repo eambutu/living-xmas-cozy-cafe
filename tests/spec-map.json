@@ -179,6 +179,7 @@
         "presence.spec.ts",
         "welcome.spec.ts",
         "avatars.spec.ts",
+        "first-person-sip.spec.ts",
         "outfits.spec.ts",
         "camera.spec.ts",
         "rate-limits.spec.ts"
