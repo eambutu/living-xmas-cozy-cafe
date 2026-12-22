@@ -12,6 +12,7 @@ import React, {
 import { useNotifications } from "../notifications/NotificationsProvider";
 import {
   BLOCKED_GUESTS_STORAGE_KEY,
+  MAX_BLOCKED_GUESTS,
   addBlockedGuest,
   isKeyBlocked,
   loadBlockedGuests,
@@ -66,6 +67,9 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
     [blockedIds],
   );
 
+  const blockedGuestsRef = useRef(blockedGuests);
+  blockedGuestsRef.current = blockedGuests;
+
   const isBlockedRef = useRef(isBlocked);
   isBlockedRef.current = isBlocked;
 
@@ -73,12 +77,22 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
     (visitorId: string, name?: string) => {
       const trimmed = visitorId.trim();
       if (!trimmed) return;
+      const current = blockedGuestsRef.current;
+      const evictedName =
+        current.length >= MAX_BLOCKED_GUESTS && !current.some((entry) => entry.id === trimmed)
+          ? current[current.length - 1]?.name
+          : undefined;
       setBlockedGuests((prev) => {
         const next = addBlockedGuest(prev, trimmed, name);
         saveBlockedGuests(next);
         return next;
       });
-      notice(name?.trim() ? `Blocked ${name.trim()}` : "Blocked guest");
+      const label = name?.trim() ? `Blocked ${name.trim()}` : "Blocked guest";
+      notice(
+        evictedName
+          ? `${label} (limit ${MAX_BLOCKED_GUESTS} reached; unblocked oldest entry ${evictedName})`
+          : label,
+      );
     },
     [notice],
   );
