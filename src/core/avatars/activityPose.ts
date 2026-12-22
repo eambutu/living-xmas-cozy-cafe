@@ -38,7 +38,7 @@ export class ActivityPose {
   pitch = 0;
   glow = 0;
 
-  constructor(activity: "phone");
+  constructor(activity: "phone" | "book");
   constructor(activity: Activity, seat: Seat, floorY: number, spot?: Vec3, slide?: CoasterSlide);
   constructor(readonly activity: Activity, seat?: Seat, floorY = 0, spot?: Vec3, slide?: CoasterSlide) {
     if (activity === "phone" || activity === "book") {
@@ -58,7 +58,7 @@ export class ActivityPose {
         return;
       }
     }
-    if (seat && slide) {
+    if (slide && seat) {
       this.slide = slide;
       // PlacedServing slides horizontally at the destination's height.
       this.origin = relativeTo(seat, floorY, slide.origin);

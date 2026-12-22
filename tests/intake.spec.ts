@@ -1432,6 +1432,24 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   expect(broadcasts).toEqual([]);
 });
 
+test("typing at the chat limit renews the badge without changing the draft", async ({ page }) => {
+  await page.clock.install();
+  const { chat, broadcasts } = await openChat(page);
+  const nametag = page.locator("[data-avatar-id]");
+  await expect(nametag).toBeAttached();
+  const full = "a".repeat(180);
+  await chat.fill(full);
+  await expect(nametag).toContainText("Typing in chat…");
+  await page.clock.fastForward(3000);
+  await chat.press("b");
+  await page.clock.fastForward(2500);
+  await expect(chat).toHaveValue(full);
+  await expect(nametag).toContainText("Typing in chat…");
+  await page.clock.fastForward(3000);
+  await expect(nametag).not.toContainText("Typing in chat…");
+  expect(broadcasts).toEqual([]);
+});
+
 test("chat keeps invalid and cancelled ideas local without changing ordinary messages", async ({ page }) => {
   const { chat, dialog, button, send, broadcasts, requests } = await openChat(page);
   const full = "a".repeat(176) + "tail";
@@ -1468,7 +1486,11 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(requests).toEqual([]);
-  await send("/ideaLater");
+  await chat.fill("/ideaLater");
+  const nametag = page.locator("[data-avatar-id]");
+  await expect(nametag).toContainText("Typing in chat…");
+  await chat.press("Enter");
+  await expect(nametag).not.toContainText("Typing in chat…");
   await expect.poll(() => broadcasts).toEqual([
     { type: "chat", text: "hello" }, { type: "chat", text: "/ideaLater" },
   ]);
@@ -1530,11 +1552,14 @@ test("/idea posts only the edited idea and offers a fresh request after creation
   await expect(dialog).not.toContainText(/Posting as|Guest-123/);
   await page.screenshot({ path: "smoke-screenshots/idea-sign-in.png" });
   await idea.fill(full + "b");
+  const typing = page.locator("[data-avatar-id]").getByText("Typing an idea", { exact: true });
+  await expect(typing).toHaveCount(1);
   await expect(idea).toHaveValue(full);
   await expect(idea).toHaveAccessibleDescription("1500/1500");
   expect(requests).toEqual([]);
   await Promise.all([page.waitForResponse("**/api/github/intake"), submit.click()]);
   await expect(dialog.getByRole("status")).toContainText("/factory mine");
+  await expect(typing).toHaveCount(0);
   const link = dialog.getByRole("link", { name: /View issue #123/ });
   await expect(link).toHaveAttribute("href", url);
   await expect(link).toHaveCSS("text-decoration-line", "underline");
@@ -1882,6 +1907,14 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
       submissions.push(route.request().postDataJSON());
       return route.fulfill({ json: { mode: "prefill", fallbackUrl: draft } });
     });
+    // Wake the projected prompt if it faded while the two scenes loaded.
+    const target = mobile.locator('[data-target="idea-intake"]');
+    await mobile.keyboard.down("a");
+    try {
+      await expect(target).toHaveAttribute("aria-hidden", "true");
+    } finally {
+      await mobile.keyboard.up("a");
+    }
     await mobile.getByRole("button", { name: "Prompt a Change" }).click();
     const dialog = mobile.getByRole("dialog", { name: "Prompt a Change" });
     const submit = dialog.getByRole("button", { name: "Send request to factory" });
