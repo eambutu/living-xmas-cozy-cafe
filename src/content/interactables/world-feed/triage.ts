@@ -15,13 +15,14 @@ function holdReason(issue: RoadmapItem) {
 // Only infer a hold from a leading status, never from mentions later in a build update.
 function publicHold(note: string) {
   const status = note.replace(/^(?:(?:we(?:'re|’re| are)|this is|it is) )?(?:(?:still|currently) )?/i, "");
-  const explicitHold = /^(?:on hold|holding|held)\b/i;
-  const decisionWait = /^(?:waiting (?:on|for)|awaiting|pending) (?:an? |the )?(?:approval|decision|owner|input|clarification)\b/i;
-  if (!explicitHold.test(status) && !decisionWait.test(status)) return false;
-  const [lead] = status.split(/[.,;!?]|\b(?:but|and|while)\b/i, 1);
-  if (/\b(?:no longer|not (?:needed|required|necessary))\b/i.test(lead)) return false;
-  const release = /\b(?:no longer on hold|(?:hold|block) (?:is |has been )?(?:lifted|cleared|released)|(?:lifted|cleared|released) (?:the |this )?hold)\b/i;
-  return !release.test(note);
+  const clauses = status.split(/[.,;!?]|\b(?:but|and|while)\b/i).map(clause => clause.trim());
+  const lead = clauses[0];
+  const explicitHold = /^(?:on hold\b|(?:holding|held)(?:$|:| (?:for|until|pending|on|back)\b))/i;
+  const decisionWait = /^(?:waiting (?:on|for)|awaiting|pending) (?:an? |the )?(?:(?:final|owner['’]?s?|product|design|manual) ){0,2}(?:approval|decision|input|clarification|sign-off|owner)(?:$|:| (?:on|for|from|to|before|about|regarding|by)\b)/i;
+  if (!explicitHold.test(lead) && !decisionWait.test(lead)) return false;
+  // A release must be asserted, not just mentioned as a future condition.
+  const release = /^(?:now |already )?(?:no longer on hold|(?:(?:the|this) )?(?:hold|block) (?:is |has been )?(?:now )?(?:lifted|cleared|released)|(?:(?:we|i) (?:have )?)?(?:lifted|cleared|released) (?:the |this )?hold)\b/i;
+  return !clauses.some(clause => release.test(clause));
 }
 
 function pendingTriage(issue: RoadmapItem) {
