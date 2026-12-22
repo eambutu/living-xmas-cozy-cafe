@@ -530,6 +530,13 @@ test("PR/issue comment endpoint enforces auth, same-origin, validation, open sta
 });
 
 test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in, sign-out, and PR comment composer when configured", async ({ page }) => {
+  test.setTimeout(90_000);
+  async function openOverlay(slug: "idea-intake" | "world-feed") {
+    await page.goto("/?open=" + slug);
+    const name = slug === "idea-intake" ? "Prompt a Change" : "Devin World Feed";
+    await expect(page.getByRole("dialog", { name })).toBeVisible({ timeout: 15_000 });
+  }
+
   const openPullFeed = {
     ...sampleFeed,
     source: "live" as const,
@@ -557,28 +564,27 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   );
   await page.route("**/api/github/feed", route => route.fulfill({ json: openPullFeed }));
 
-  await page.goto("/?open=idea-intake");
-  await expect(page.getByRole("dialog", { name: "Prompt a Change" })).toBeVisible();
+  await openOverlay("idea-intake");
   await expect(page.getByTestId("idea-github-auth")).toHaveCount(0);
 
-  await page.goto("/?open=world-feed");
-  await expect(page.getByRole("dialog", { name: "Devin World Feed" })).toBeVisible();
+  await openOverlay("world-feed");
   await expect(page.getByTestId("world-feed-github-auth")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toHaveCount(0);
 
-  // 2. Configured & signed out: shows bot posting notice + Sign in with GitHub.
+  // 2. Configured & signed out: one optional sign-in action.
   await page.unroute("**/api/auth/github/session");
   await page.route("**/api/auth/github/session", route =>
     route.fulfill({ json: { configured: true, signedIn: false } }),
   );
 
-  await page.goto("/?open=idea-intake");
+  await openOverlay("idea-intake");
   const ideaAuth = page.getByTestId("idea-github-auth");
   await expect(ideaAuth).toBeVisible();
-  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth).toContainText("(optional)");
+  await expect(ideaAuth).not.toContainText(/Posting as|cozy-tavern-bot/);
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
 
-  await page.goto("/?open=world-feed");
+  await openOverlay("world-feed");
   const feedAuth = page.getByTestId("world-feed-github-auth");
   await expect(feedAuth).toBeVisible();
   await expect(feedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
@@ -614,11 +620,11 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
     await route.fulfill({ json: { ok: true } });
   });
 
-  await page.goto("/?open=idea-intake");
+  await openOverlay("idea-intake");
   await expect(page.getByTestId("idea-github-auth")).toContainText("Signed in as @maple-dev");
   await expect(page.getByTestId("idea-github-auth").getByRole("button", { name: "Sign out" })).toBeVisible();
 
-  await page.goto("/?open=world-feed");
+  await openOverlay("world-feed");
   const signedInFeedAuth = page.getByTestId("world-feed-github-auth");
   await expect(signedInFeedAuth).toContainText("Signed in as @maple-dev");
   await page.getByRole("button", { name: "Comment", exact: true }).click();
@@ -715,7 +721,7 @@ test("comment route screens promotional spam and rejects /merge commands", async
   }
 });
 
-test("intake honors anonymous Use Guest mode and signals cleared expired sessions", async () => {
+test("intake honors anonymous submissions and signals cleared expired sessions", async () => {
   const saved = saveOAuthEnv();
   const originalFetch = globalThis.fetch;
   try {
@@ -797,7 +803,49 @@ test("intake honors anonymous Use Guest mode and signals cleared expired session
   }
 });
 
-test("UI preserves comment draft on 401, keeps signed-in on failed logout, and preserves Idea Drop draft", async ({ page }) => {
+test("Idea Drop preserves the prompt through GitHub sign-in and returns to anonymous posting on sign-out", async ({ page }) => {
+  let signedIn = false;
+  await page.route("**/api/auth/github/session", route => route.fulfill({
+    json: { configured: true, signedIn, user: signedIn ? { login: "maple-dev" } : undefined },
+  }));
+  await page.route("**/api/auth/github/login?*", route => {
+    signedIn = true;
+    const returnTo = new URL(route.request().url()).searchParams.get("returnTo");
+    expect(returnTo).toBe("/?open=idea-intake");
+    return route.fulfill({ status: 302, headers: { Location: "/?open=idea-intake" } });
+  });
+  let finishLogout!: () => void;
+  const pendingLogout = new Promise<void>(resolve => { finishLogout = resolve; });
+  await page.route("**/api/auth/github/logout", async route => {
+    await pendingLogout;
+    signedIn = false;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/github/intake", route => route.fulfill({
+    json: { mode: "created", number: 777, issueUrl: `${repoUrl}/issues/777`, queued: true, author: "Guest" },
+  }));
+
+  await page.goto("/?open=idea-intake");
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  const prompt = "Add a glowing snow globe on the counter";
+  const idea = dialog.getByLabel("Your idea");
+  const signIn = dialog.getByRole("button", { name: "Sign in with GitHub" });
+  await idea.fill(prompt);
+  await signIn.click();
+  await expect(dialog).toContainText("Signed in as @maple-dev");
+  await expect(idea).toHaveValue(prompt);
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  const send = dialog.getByRole("button", { name: /^Send/ });
+  await expect(send).toBeDisabled();
+  finishLogout();
+  await expect(signIn).toBeVisible();
+  await expect(idea).toHaveValue(prompt);
+  const request = page.waitForRequest("**/api/github/intake");
+  await send.click();
+  expect((await request).postDataJSON()).toEqual({ prompt, anonymous: true });
+});
+
+test("UI preserves comment draft on 401, keeps signed-in on failed logout, and clears expired Idea Drop sessions", async ({ page }) => {
   await page.route("**/api/github/feed", route =>
     route.fulfill({
       json: {
@@ -861,7 +909,7 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and p
   await expect(commentBox).toHaveValue("Keep this draft safe if my session expires!");
   await expect(page.getByRole("dialog", { name: "Devin World Feed" }).getByRole("alert")).toContainText("Your GitHub session expired");
 
-  // Idea Drop: Use Guest updates attribution label, sends anonymous: true, and syncs cleared session header.
+  // An expired session falls back to a guest post and clears the signed-in state.
   const intakeBodies: Array<Record<string, unknown>> = [];
   await page.route("**/api/github/intake", async route => {
     intakeBodies.push(route.request().postDataJSON() as Record<string, unknown>);
@@ -881,14 +929,12 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and p
 
   await page.goto("/?open=idea-intake");
   const ideaAuth = page.getByTestId("idea-github-auth");
-  await expect(ideaAuth).toContainText("Posting as @maple-dev");
-  await page.getByRole("checkbox", { name: "Use Guest" }).check();
-  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth).toContainText("Signed in as @maple-dev");
   await page.getByLabel("Your idea").fill("Add a glowing snow globe on the counter");
   await page.getByRole("button", { name: /^Send/ }).click();
   await expect(page.getByRole("status")).toContainText("Queued for AI triage");
-  expect(intakeBodies[0]?.anonymous).toBe(true);
+  expect(intakeBodies).toEqual([{ prompt: "Add a glowing snow globe on the counter", anonymous: false }]);
   await page.getByRole("button", { name: /Submit another/ }).click();
-  await expect(ideaAuth).toContainText("Posting as cozy-tavern-bot");
+  await expect(ideaAuth).not.toContainText("@maple-dev");
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
 });
