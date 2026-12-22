@@ -142,7 +142,7 @@ export function RoomTransportProvider({
     Map<string, InteractableDefinition>
   >(new Map());
   const [loading, setLoading] = useState(true);
-  const requested = useRef(new Map<string, Promise<unknown>>());
+  const requested = useRef(new Map<string, Promise<void>>());
   const serverDate = useRef<((utc: number) => void) | null>(null);
   const refreshKillSwitch = useRef<(() => void) | null>(null);
 
@@ -222,51 +222,34 @@ export function RoomTransportProvider({
   useEffect(() => {
     if (!disabledSlugs) return;
     let active = true;
-    function loadBatch<T extends { slug: string }>(
+    function load<T extends { slug: string }>(
       kind: string,
       loaders: Record<string, ContentLoader<T>>,
+      store: React.Dispatch<React.SetStateAction<Map<string, T>>>,
     ) {
-      const tasks = Object.entries(loaders).map(([slug, loader]) => {
+      return Object.entries(loaders).map(([slug, loader]) => {
         const key = `${kind}/${slug}`;
-        if (disabledSlugs!.has(slug)) return Promise.resolve(null);
-        let pending = requested.current.get(key) as Promise<T | null> | undefined;
+        if (disabledSlugs!.has(slug)) return;
+        let pending = requested.current.get(key);
         if (!pending) {
           pending = loader().then(
-            (module) => module.default,
+            (module) =>
+              store((previous) => new Map(previous).set(slug, module.default)),
             (error) => {
               requested.current.delete(key);
               console.error(`[content] Failed to load ${key}`, error);
-              return null;
             },
           );
           requested.current.set(key, pending);
         }
-        return pending.then((value) => (value ? ([slug, value] as [string, T]) : null));
+        return pending;
       });
-      return Promise.all(tasks).then((results) =>
-        results.filter((entry): entry is [string, T] => entry !== null),
-      );
     }
     void Promise.all([
-      loadBatch("rooms", ROOM_LOADERS),
-      loadBatch("interactables", INTERACTABLE_LOADERS),
-    ]).then(([newRooms, newInteractables]) => {
-      if (!active) return;
-      if (newRooms.length > 0) {
-        setLoadedRooms((previous) => {
-          const next = new Map(previous);
-          for (const [slug, room] of newRooms) next.set(slug, room);
-          return next;
-        });
-      }
-      if (newInteractables.length > 0) {
-        setLoadedInteractables((previous) => {
-          const next = new Map(previous);
-          for (const [slug, item] of newInteractables) next.set(slug, item);
-          return next;
-        });
-      }
-      setLoading(false);
+      ...load("rooms", ROOM_LOADERS, setLoadedRooms),
+      ...load("interactables", INTERACTABLE_LOADERS, setLoadedInteractables),
+    ]).then(() => {
+      if (active) setLoading(false);
     });
     return () => {
       active = false;
