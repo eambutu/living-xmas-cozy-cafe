@@ -357,6 +357,55 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("snowballs use room positions, broadcast once and independently limit throws and hits", async () => {
+  const { ctx, broadcasts } = createFakeRoomContext("town-square");
+  const { dispatch } = createRoomDispatcher();
+  const guests = ["alice", "bob", "jun"].map((id) => createFakeRoomConnection(id).conn);
+  for (const [i, conn] of guests.entries()) {
+    await dispatch(ctx, conn, { type: "join", name: conn.id, position: [i, 0, 1] });
+  }
+  const [alice, bob, jun] = guests;
+  const before = structuredClone(ctx.players);
+  broadcasts.length = 0;
+  await dispatch(ctx, alice, { type: "throw_snowball", targetId: bob.id, senderId: jun.id, from: [9, 9, 9] } as ClientMessage);
+  await dispatch(ctx, alice, { type: "throw_snowball", targetId: jun.id });
+  await dispatch(ctx, jun, { type: "throw_snowball", targetId: bob.id });
+  expect(broadcasts).toEqual([{ msg: {
+    type: "snowball", senderId: alice.id, targetId: bob.id, from: [0, 0, 1], at: expect.any(Number),
+  } }]);
+  await dispatch(ctx, bob, { type: "throw_snowball", targetId: alice.id });
+  expect(broadcasts).toHaveLength(2);
+  expect(ctx.players).toEqual(before);
+});
+
+test("snowballs respect snowy rooms, membership, distance and saved or live opt-outs", async () => {
+  const { dispatch } = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+  const toss = { type: "throw_snowball", targetId: bob.id } as const;
+  for (const room of ["tavern", "beach", "skating-rink"]) {
+    const { ctx, broadcasts } = createFakeRoomContext(room);
+    const throws = () => broadcasts.filter(({ msg }) => msg.type === "snowball");
+    await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
+    await dispatch(ctx, alice, toss);
+    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 2], snowballsOff: true });
+    await dispatch(ctx, bob, { ...toss, targetId: alice.id });
+    await dispatch(ctx, alice, toss);
+    await dispatch(ctx, alice, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, alice, { ...toss, targetId: alice.id });
+    await dispatch(ctx, alice, { ...toss, targetId: "missing" });
+    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true });
+    await dispatch(ctx, alice, toss);
+    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: false });
+    ctx.players.get(bob.id)!.position = [0, 0, -9];
+    await dispatch(ctx, alice, toss);
+    expect(throws()).toHaveLength(0);
+    ctx.players.get(bob.id)!.position = [0, 0, 1];
+    await dispatch(ctx, alice, toss);
+    expect(throws()).toHaveLength(room === "skating-rink" ? 1 : 0);
+  }
+});
+
 test("validateStickerBody accepts valid stickers and rejects mixed or unknown payloads", () => {
   expect(validateStickerBody({ stickerId: "cocoa" })).toEqual({ stickerId: "cocoa" });
   expect(validateStickerBody({ stickerId: "wave" })).toEqual({ stickerId: "wave" });

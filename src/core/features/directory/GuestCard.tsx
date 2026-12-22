@@ -5,6 +5,7 @@ import { MenuAction } from "@/sdk/Menu";
 import { Portrait } from "../../avatars/CharacterPicker";
 import { resolveAvatar } from "../../avatars/catalog";
 import { TapButton } from "../../TapButton";
+import { SnowballButton } from "../../SnowballButton";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "./DirectoryProvider";
 import { useFollow } from "../follow/FollowProvider";
@@ -144,7 +145,8 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
             Walk to
           </button>
         </div>
-        <div className="mt-2">
+        <div className="mt-2 grid gap-2">
+          <SnowballButton target={roomPlayer} close={() => setSelectedGuestId(null)} />
           <button
             type="button"
             className={`w-full ${voice.isPeerMuted(guest.playerId) ? "menu-action" : "menu-key"}`}

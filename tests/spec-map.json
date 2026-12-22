@@ -251,6 +251,17 @@
         "lighting.spec.ts",
         "rate-limits.spec.ts"
       ]
+    },
+    "snowballs": {
+      "paths": [
+        "party/handlers/snowballs.ts",
+        "party/protocol/snowballs.ts",
+        "src/core/SnowballButton.tsx",
+        "src/core/avatars/SnowballToss.tsx"
+      ],
+      "specs": [
+        "snowballs.spec.ts"
+      ]
     }
   }
 }
