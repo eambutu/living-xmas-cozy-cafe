@@ -436,6 +436,39 @@ test("namespace handler enforces shared rate limit before emote cooldown and del
   expect(broadcasts.length).toBe(beforeProtected);
 });
 
+test("chat reactions belong to joined guests and survive room history reloads", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext();
+  const dispatcher = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+  await dispatcher.dispatch(ctx, alice, { type: "join", name: "Alice" });
+  await dispatcher.dispatch(ctx, alice, { type: "chat", text: "Welcome!" });
+  const chat = broadcasts.at(-1)!.msg;
+  if (chat.type !== "chat") throw new Error("Expected a chat message");
+  const messageId = chat.message.id;
+  const reaction = { type: "chat_reaction", messageId, emoji: "☕" } as const;
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, reaction);
+  await dispatcher.dispatch(ctx, alice, { ...reaction, messageId: "unknown" });
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: "nope" } as never);
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
+  expect(broadcasts).toHaveLength(0);
+
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob" });
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, { ...reaction, playerId: "alice" } as never);
+  await dispatcher.dispatch(ctx, bob, reaction);
+  expect(broadcasts).toEqual([{ msg: { type: "chat_reaction", messageId, reactions: { bob: "☕" } } }]);
+  await dispatcher.dispatch(ctx, alice, reaction);
+  await dispatcher.dispatch(ctx, bob, { ...reaction, emoji: "❄️" });
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ reactions: { alice: "☕", bob: "❄️" } });
+  await dispatcher.dispatch(ctx, alice, { ...reaction, emoji: null });
+  expect(broadcasts.at(-1)?.msg).toEqual({ type: "chat_reaction", messageId, reactions: { bob: "❄️" } });
+  const [saved] = await loadChatHistory(storage);
+  expect(saved.reactions).toEqual({ bob: "❄️" });
+  expect(saved.timestamp).toBe(chat.message.timestamp);
+});
+
 test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts and handles core messages", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("tavern");
   const dispatcher = createRoomDispatcher();
@@ -449,6 +482,7 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
     "move",
     "set_gait",
     "chat",
+    "chat_reaction",
     "confirm_serving",
     "set_down",
     "take_order",

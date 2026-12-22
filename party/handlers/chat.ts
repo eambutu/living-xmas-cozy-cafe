@@ -1,6 +1,6 @@
 import type { RoomFeatureHandler } from "../dispatch";
 import { resolveMentions } from "../mentions";
-import type { SpatialChatMessage } from "../protocol/chat";
+import { isChatEmoji, setChatReaction, type SpatialChatMessage } from "../protocol/chat";
 import type { Vec3 } from "../protocol/common";
 import {
   MAX_CHAT_HISTORY,
@@ -18,7 +18,7 @@ export function createChatHandler(): RoomFeatureHandler {
 
   return {
     name: "chat",
-    types: ["chat"],
+    types: ["chat", "chat_reaction"],
     async onStart(ctx) {
       recentChat = await loadChatHistory(ctx.storage);
     },
@@ -29,9 +29,20 @@ export function createChatHandler(): RoomFeatureHandler {
       lastChatAt.delete(connId);
     },
     async handle(ctx, sender, msg) {
-      if (msg.type !== "chat") return;
       const existing = ctx.players.get(sender.id);
       if (!existing) return;
+      if (msg.type === "chat_reaction") {
+        if (msg.emoji !== null && !isChatEmoji(msg.emoji)) return;
+        const message = recentChat.find(({ id }) => id === msg.messageId);
+        if (!message || !ctx.checkEventRateLimit(sender.id)) return;
+        const reactions = setChatReaction(message.reactions, sender.id, msg.emoji);
+        if (!reactions || reactions === message.reactions) return;
+        message.reactions = reactions;
+        ctx.broadcast({ type: "chat_reaction", messageId: message.id, reactions });
+        await saveChatHistory(ctx.storage, recentChat);
+        return;
+      }
+      if (msg.type !== "chat") return;
       const now = Date.now();
       const prev = lastChatAt.get(sender.id) ?? 0;
       if (now - prev < CHAT_COOLDOWN_MS) {
