@@ -82,7 +82,7 @@ function MobilePushToTalk({ pttActive, setPttActive }: Pick<ProximityVoiceState,
 }
 
 export function VoiceControl() {
-  const { voice, soundMuted, connected, players, selfPlayer, tutorial, selectedGuestId } = useWorldContext();
+  const { voice, soundMuted, connected, players, selfPlayer, tutorial } = useWorldContext();
   const { talkSlot, overlayOpen } = useHudUi();
   const [open, setOpen] = useState(false);
   const [tipDismissed, setTipDismissed] = useState(false);
@@ -125,7 +125,7 @@ export function VoiceControl() {
   const volumePercent = Math.round(voice.volume * 100);
 
   const showTip = !tipDismissed && !open && !voice.enabled && !voice.joining && connected &&
-    !overlayOpen && !selectedGuestId && tutorial.step === "done" &&
+    !overlayOpen && tutorial.step === "done" &&
     Object.values(players).some((peer) =>
       peer.id !== selfPlayer.id && peer.voiceEnabled && computeVoiceGain(
         avatarDistance(selfPlayer.position, peer.position),
@@ -288,7 +288,7 @@ export function VoiceControl() {
       </button>
 
       {showTip && (
-        <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/top-bar:hidden group-has-[~[role=status]]/top-bar:hidden`}>
+        <div className={`${hudParchment} pointer-events-auto absolute top-full right-1/2 z-10 mt-2 flex w-max translate-x-18 items-center rounded-2xl py-1 pr-1 pl-3.5 shadow-lg group-has-aria-expanded/top-bar:hidden group-has-[~[role=status]]/top-bar:hidden group-has-[~div_[role=dialog]]/top-bar:hidden`}>
           <span aria-hidden="true" className="absolute -top-1.5 right-[65px] size-3 rotate-45 border-t border-l border-[#e5bd79] bg-[#fff6e4]" />
           <div role="tooltip" id="voice-tip" className="text-xs leading-snug">
             <strong className="block font-serif text-sm text-[#325545]">Voice chat nearby</strong>

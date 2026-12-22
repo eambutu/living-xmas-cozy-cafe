@@ -50,6 +50,12 @@ test("nearby voice tip follows audible guests until dismissed by touch", async (
   await expect(tag.getByRole("img", { name: "Speaking" })).toBeVisible();
   await expect(tip).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("voice-mobile.png") });
+  await page.locator('[data-guest-nametag="kai"]').tap();
+  await expect(page.getByTestId("guest-card")).toBeVisible();
+  await expect(tip).toBeHidden();
+  room.send(JSON.stringify({ type: "player_left", id: "kai" }));
+  await expect(page.getByTestId("guest-card")).toBeHidden();
+  await expect(tip).toBeVisible();
   const dismiss = page.getByRole("button", { name: "Dismiss voice tip" });
   await expect(dismiss).toBeInViewport({ ratio: 1 });
   await dismiss.tap();
