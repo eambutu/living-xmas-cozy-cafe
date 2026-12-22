@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useLayoutEffect, useState } from "react";
 import { useWorldContext } from "@/core/WorldContext";
+import { useMovement } from "@/core/features/movement/MovementProvider";
 import { BEACH_HOP_MS, beachHopHeight, onBeachCourt } from "./beachCourt";
 import type { CourtSound } from "@/core/soundEffects";
 import type {
@@ -30,6 +31,7 @@ export {
 } from "./vinyl/playlist";
 export { isConsoleCommand, type ConsoleCommand } from "../../party/protocol";
 export { atCooler, waterCooler } from "../../party/water-cooler";
+export { discoPopTime, discoRadius, readDiscoBall } from "../../party/disco-ball";
 export { snowman } from "../../party/snowman";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
@@ -145,6 +147,7 @@ export function useCourtTips() {
 
 /** Court actions use the same clock as the avatar pose, never the device wall clock. */
 export function useBeachCourt() {
+  const { firstPerson } = useMovement();
   const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
     selectedGuestId, serverNow, emitNamespaceEvent } = useWorldContext();
   const jumpedAt = useRef(-Infinity);
@@ -153,6 +156,7 @@ export function useBeachCourt() {
   const position = () => enabled && onBeachCourt(localPlayer.current) ? localPlayer.current.position : null;
   return {
     enabled,
+    firstPerson,
     position,
     serverNow,
     jump() {
