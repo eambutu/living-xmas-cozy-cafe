@@ -266,7 +266,7 @@ test("playback failures retry, skip broken tracks, and recover without blocking 
   let failMode: "first" | "all" | "none" = "first";
   let firstTrackRequests = 0;
 
-  await page.route("**/audio/ambient/*.mp3*", route => {
+  await page.route("**/audio/ambient/*.mp3*", async route => {
     const url = route.request().url();
     if (failMode === "all") {
       return route.fulfill({ status: 503, body: "unavailable" });
