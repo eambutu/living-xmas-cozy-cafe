@@ -41,7 +41,7 @@ function growthBadge(clicks: number) {
     c.font = "bold 62px sans-serif";
     c.textAlign = "center";
     c.fillStyle = "#fff5df";
-    c.fillText("+5%", 128, 67);
+    c.fillText(clicks === DISCO_MAX_CLICKS ? "POP!" : "+5%", 128, 67);
     const step = 208 / DISCO_MAX_CLICKS;
     for (let i = 0; i < DISCO_MAX_CLICKS; i++) {
       c.fillStyle = i < clicks ? "#96fff0" : "#59618a";
@@ -54,7 +54,9 @@ function MirrorGlobe({ snapshot, pulseStart }: { snapshot: unknown; pulseStart: 
   const { serverNow } = useWorld();
   const ball = readDiscoBall(snapshot);
   const tiles = usePainting(mirrors);
-  const badge = usePainting(useCallback(() => growthBadge(ball.clicks), [ball.clicks]));
+  // The cap snapshot already has zero clicks; the burst completes the previous meter.
+  const steps = ball.clicks || (ball.poppedAt ? DISCO_MAX_CLICKS : 0);
+  const badge = usePainting(useCallback(() => growthBadge(steps), [steps]));
   const feedback = useRef<THREE.Sprite>(null!);
   const ripple = useRef<THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>(null!);
   const globe = useRef<THREE.Group>(null!);
@@ -84,7 +86,7 @@ function MirrorGlobe({ snapshot, pulseStart }: { snapshot: unknown; pulseStart: 
       ripple.current.material.opacity = 1 - pulse;
     }
     const age = Math.max(0, now - ball.clickedAt);
-    feedback.current.visible = ball.clicks > 0 && age < 2200;
+    feedback.current.visible = steps > 0 && age < 2200;
     if (feedback.current.visible) {
       feedback.current.center.y = 1.1 + radius / feedback.current.scale.y;
       feedback.current.material.opacity = Math.min(1, (2200 - age) / 350);

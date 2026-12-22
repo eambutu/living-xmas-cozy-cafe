@@ -618,11 +618,12 @@ test.describe("basement disco ball on a phone", () => {
     await confirmed();
     await expect.poll(radius).toBeCloseTo(0.43 * 1.05, 5);
     await page.screenshot({ path: "smoke-screenshots/basement-disco-phone.png" });
-    const popped = await watchRender(page, "burst", scene => !!scene.getObjectByName("disco-sparkles")?.visible);
+    const popped = await watchRender(page, "burst", scene =>
+      !!scene.getObjectByName("disco-sparkles")?.visible && !!scene.getObjectByName("disco-growth")?.visible);
     for (let i = 1; i < 16; i++) await page.touchscreen.tap(point.x, point.y);
     await popped();
     await expect.poll(radius).toBe(0.43);
-    expect(await growthVisible()).toBe(false);
+    await expect.poll(growthVisible).toBe(false);
   });
 });
 
