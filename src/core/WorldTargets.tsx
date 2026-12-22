@@ -295,12 +295,12 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   const cameraMovingRef = useRef(false);
   const replaying = useRef(false);
   const replayHit = useRef(false);
-  const pointerPos = useRef<{ x: number; y: number } | null>(null);
+  const lastPointer = useRef<PointerEvent | null>(null);
   useEffect(() => {
     const track = (e: PointerEvent) => {
-      if (e.pointerType === "mouse") pointerPos.current = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === "mouse") lastPointer.current = e;
     };
-    const clear = () => { pointerPos.current = null; };
+    const clear = () => { lastPointer.current = null; };
     window.addEventListener("pointermove", track, { passive: true, capture: true });
     window.addEventListener("pointerenter", track, { passive: true, capture: true });
     document.documentElement.addEventListener("pointerleave", clear);
@@ -325,8 +325,8 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
     if (unchanged) return;
     lastView.copy(camera.matrixWorld);
     lastProjection.copy(camera.projectionMatrix);
-    const pos = pointerPos.current;
-    const underPointer = pos ? document.elementFromPoint(pos.x, pos.y) : null;
+    const pointer = lastPointer.current;
+    const underPointer = pointer ? document.elementFromPoint(pointer.clientX, pointer.clientY) : null;
     const overHoverButton = !!(
       hoverButton.current &&
       underPointer?.closest?.("[data-target]")?.getAttribute("data-target") === hoverButton.current
@@ -337,12 +337,13 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
       hoverButton.current = null;
       leave(id);
     }
-    const overCanvas = pos ? underPointer === canvas : canvas.matches(":hover");
+    const overCanvas = pointer ? underPointer === canvas : canvas.matches(":hover");
     if (overCanvas) {
       replaying.current = true;
       replayHit.current = false;
       try {
-        events.update?.();
+        if (pointer && movePointer) movePointer(pointer);
+        else events.update?.();
       } finally {
         replaying.current = false;
       }
