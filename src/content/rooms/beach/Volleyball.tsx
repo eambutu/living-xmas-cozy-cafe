@@ -88,6 +88,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const serveToss = useRef<{
     startedAt: number;
     origin: [number, number, number];
+    target: [number, number];
     high: boolean;
     jumped: boolean;
     strikeAt: number;
@@ -270,6 +271,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     serveToss.current = {
       startedAt: now,
       origin: [bx, by, bz],
+      target: aimTarget(standing === "west", selfPlayer, true, aimKeys.current),
       high: false,
       jumped: false,
       strikeAt: now + SERVE_TOSS_MS,
@@ -279,11 +281,12 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     emitEvent("serveToss", { at: now, x: bx, z: bz, high: false });
   }
 
-  function finishServe(jump: boolean) {
+  function finishServe(jump: boolean, initialTarget: [number, number]) {
     if (!match?.ball || match.winner || match.ball.rally || !canHit || selfPlayer.seatId) return;
     if (serverId(match) !== selfId || standing !== match.ball.lastSide) return;
     const now = serverNow();
-    const target = aimTarget(standing === "west", selfPlayer, true, aimKeys.current);
+    const activelyAiming = aimKeys.current.size > 0 || selfPlayer.walking;
+    const target = activelyAiming ? aimTarget(standing === "west", selfPlayer, true, aimKeys.current) : initialTarget;
     lastHit.current = now;
     emitEvent("court", { action: "serve", deadline: match.deadline, x: target[0], z: target[1], jump });
   }
@@ -345,8 +348,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         }
         if (now >= toss.strikeAt) {
           const jumped = toss.jumped;
+          const target = toss.target;
           serveToss.current = null;
-          finishServe(jumped);
+          finishServe(jumped, target);
         }
       }
     }
