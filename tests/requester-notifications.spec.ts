@@ -686,7 +686,13 @@ for (const choice of ["Approve", "Object"]) {
     await dialog.getByRole("button", { name: choice, exact: true }).click();
     const post = dialog.getByRole("button", { name: choice === "Approve" ? "Post approval" : "Post objection" });
     const note = dialog.getByRole("textbox");
-    if (choice === "Approve") await note.fill("Please fix the spike.");
+    if (choice === "Approve") {
+      for (const objection of ["Please fix the spike.", "Please don’t merge yet", "This is bro\u00adken"]) {
+        await note.fill(objection);
+        await expect(dialog.getByRole("alert")).toContainText("reads as an objection");
+        await expect(post).toBeDisabled();
+      }
+    }
     await expect(post).toBeDisabled();
     const message = choice === "Approve" ? "The spike works." : "Restore the spike.";
     await note.fill(message);

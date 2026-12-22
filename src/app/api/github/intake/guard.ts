@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { ideaCategories, publicRoom, publicHandle, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
+import { ideaCategories, invisibleFiller, normalizeCommentText, publicRoom, publicHandle, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
 import { foldConfusables, unsafeVisitorText } from "../feed/parse";
 
 // The hourly cap also bounds storage, even if every submission has a new IP.
@@ -33,7 +33,6 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" | "commen
 }
 
 const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
-const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
 const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
 const commentText = /^[\p{L}\p{M}\p{N} \n.,!?¿¡'"‘’“”«»():;&–—+%=\/#@*、。-]+$/u;
 const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
@@ -89,16 +88,7 @@ export function screenCommentText(value: unknown, min: number, max: number): Scr
   if (typeof value !== "string") return { ok: false, reason: "invalid-type" };
   if (value.length > max) return { ok: false, reason: "oversized" };
   if (bidiControl.test(value)) return { ok: false, reason: "bidi-override" };
-  const text = value
-    .normalize("NFKC")
-    .replace(/\r\n?|\u2028|\u2029/g, "\n")
-    .replace(/\p{Cf}/gu, "")
-    .replace(invisibleFiller, "")
-    .split("\n")
-    .map(line => line.replace(/[^\S\n]+/g, " ").trim())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const text = normalizeCommentText(value);
   if (text.length < min) return { ok: false, reason: "too-short" };
   if (text.length > max) return { ok: false, reason: "oversized" };
   if (!commentText.test(text) || !/\p{L}/u.test(text)) return { ok: false, reason: "disallowed-characters" };

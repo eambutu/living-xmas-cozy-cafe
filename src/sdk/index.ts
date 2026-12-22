@@ -32,7 +32,7 @@ export { atCooler, waterCooler } from "../../party/water-cooler";
 export { gapSpots as tavernGapSpots, tavernSurfaces } from "../../party/tavern-layout";
 export { useWorldFeed, confirmIntake } from "./useWorldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
-export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
+export { MAX_IDEA_LENGTH, normalizeCommentText, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
 export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
 export {
   consumeIdeaDraftForSignIn,

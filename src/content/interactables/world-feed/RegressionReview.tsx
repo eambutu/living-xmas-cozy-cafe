@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   consumeReviewDraftForSignIn, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuRule, MenuTabs,
-  postGitHubComment, regressionObjection, repoUrl, saveReviewDraftForSignIn,
+  normalizeCommentText, postGitHubComment, regressionObjection, repoUrl, saveReviewDraftForSignIn,
   type Change, type GitHubCommentReceipt, type RegressionAlert, type useGitHubAuth,
 } from "@sdk";
 
@@ -24,9 +24,10 @@ export function RegressionReview({ pull, alert, auth }: {
   const [receipt, setReceipt] = useState<GitHubCommentReceipt>();
   const url = repoUrl + "/pull/" + pull.number;
   const prefix = choice ? replies[choice] : "";
-  const body = [prefix, note.trim()].filter(Boolean).join("\n\n");
-  const conflicting = choice === "approve" && regressionObjection.test(note.normalize("NFKC"));
-  const valid = choice && !conflicting && body.length <= MAX_GITHUB_COMMENT_LENGTH && (choice === "approve" || !!note.trim());
+  const normalized = normalizeCommentText(note);
+  const body = [prefix, normalized].filter(Boolean).join("\n\n");
+  const conflicting = choice === "approve" && regressionObjection.test(normalized.replace(/[‘’]/g, "'"));
+  const valid = choice && !conflicting && body.length <= MAX_GITHUB_COMMENT_LENGTH && (choice === "approve" || !!normalized);
 
   async function post() {
     if (!valid || !auth.signedIn || sending) return;

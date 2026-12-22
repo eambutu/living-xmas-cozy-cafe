@@ -1,3 +1,18 @@
+export const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
+
+export function normalizeCommentText(value: string) {
+  return value
+    .normalize("NFKC")
+    .replace(/\r\n?|\u2028|\u2029/g, "\n")
+    .replace(/\p{Cf}/gu, "")
+    .replace(invisibleFiller, "")
+    .split("\n")
+    .map(line => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export const ideaCategories = ["room", "interactable", "cozy", "social"] as const;
 export const MAX_IDEA_LENGTH = 1500;
 export const ideaValidationMessage = `Use 12–${MAX_IDEA_LENGTH} characters of cozy, plain text. Leave out links, markup and agent instructions.`;
