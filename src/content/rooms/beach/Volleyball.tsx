@@ -336,6 +336,13 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     emitEvent("court", { action: "serve", deadline: match.deadline, x: target[0], z: target[1], jump });
   }
 
+  function pass(hit: "set" | "bump", sendOver = false) {
+    if (!canHit || (match?.ball && !match.ball.rally)) return;
+    // Scored passes can be rejected silently if the ball moves before receipt.
+    const launched = hitBall(hit, false, sendOver);
+    if (!launched || match?.ball) court.reach(hit, launched ? "pending" : "miss");
+  }
+
   function handleAction(action: string) {
     if (action === "jump") {
       const toss = serveToss.current;
@@ -353,11 +360,11 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         playWoodTap();
       }
     }
-    if (action === "set") hitBall("set");
+    if (action === "set") pass("set");
     if (action === "spike") startSpikeWindup();
     if (action === "serve") startServeToss();
-    if ((action === "bump" || action === "send") && !(match?.ball && !match.ball.rally)) {
-      hitBall("bump", false, action === "send" || aimKeys.current.has("shift"));
+    if (action === "bump" || action === "send") {
+      pass("bump", action === "send" || aimKeys.current.has("shift"));
     }
     if (action === "block") triggerBlock();
   }
@@ -510,7 +517,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
           position={[anchorX, 0, anchorZ]}
           interactionRadius={canHit && sameSideAnchor ? (match?.ball || freeActive ? BUMP_HIT_REACH : BUMP_REACH) : 0}
           cue={{ anchor: [0, 0.85, 0], radii: [0.68, 0.68] }}
-          onInteract={() => hitBall("bump")}
+          onInteract={() => pass("bump")}
         >
           {ballVisuals}
         </RoomPropTarget>

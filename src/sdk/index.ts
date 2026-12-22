@@ -161,7 +161,7 @@ export function useCourtTips() {
 
 /** Court actions use the same clock as the avatar pose, never the device wall clock. */
 export function useBeachCourt(allowServiceZone = false) {
-  const { firstPerson } = useMovement();
+  const { firstPerson, localCourt } = useMovement();
   const { roomSlug, localPlayer, selfPlayer, activeInteractableSlug, activePortalPrompt,
     selectedGuestId, serverNow, emitNamespaceEvent, moveLocalPlayer, autoWalk } = useWorldContext();
   const jumpedAt = useRef(-Infinity);
@@ -183,6 +183,9 @@ export function useBeachCourt(allowServiceZone = false) {
     position,
     serverNow,
     placeAtServe,
+    reach(hit: "set" | "bump", reason: "miss" | "pending") {
+      if (firstPerson && position()) localCourt?.reach(hit, serverNow(), reason);
+    },
     jump() {
       const now = serverNow();
       if (!position() || now - jumpedAt.current < BEACH_HOP_MS + 150) return false;

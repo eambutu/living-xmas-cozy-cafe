@@ -12,6 +12,7 @@ import React, {
 } from "react";
 import { ROOM_JOIN_TIMEOUT_MS, type Gait, type Vec3, type WorldGuest } from "../../../../party/protocol";
 import type { PortalDefinition, Seat } from "@/sdk/types";
+import { CourtPose } from "../../avatars/courtPose";
 import { floorRoute, type Floor } from "../../floor";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useRoomTransition, type Passage } from "../../useRoomTransition";
@@ -37,6 +38,7 @@ export interface OverlayBridge {
 
 export interface MovementContextValue {
   firstPerson: boolean;
+  localCourt: CourtPose | undefined;
   toggleFirstPerson: () => void;
   touchSprint: boolean;
   toggleTouchSprint: () => void;
@@ -99,6 +101,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
   } = usePresence();
   const { pending } = useServingsStore();
   const [firstPerson, toggleFirstPerson] = useReducer((on: boolean) => !on, false);
+  const localCourt = useMemo(() => activeRoom.slug === "beach" ? new CourtPose() : undefined, [activeRoom.slug]);
   const [touchSprint, setTouchSprint] = useState(false);
   const toggleTouchSprint = useCallback(() => setTouchSprint((on) => !on), []);
   const clearTouchSprint = useCallback(() => setTouchSprint(false), []);
@@ -260,6 +263,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<MovementContextValue>(
     () => ({
       firstPerson,
+      localCourt,
       toggleFirstPerson,
       touchSprint,
       toggleTouchSprint,
@@ -290,6 +294,7 @@ export function MovementProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       firstPerson,
+      localCourt,
       touchSprint,
       toggleTouchSprint,
       clearTouchSprint,
