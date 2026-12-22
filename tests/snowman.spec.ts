@@ -1,11 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ClientMessage, ServerMessage } from "../party/protocol";
+import { emoteIds, type ClientMessage, type ServerMessage } from "../party/protocol";
+import { propActionKeys } from "../src/core/interactions";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { observeWorld, pauseBeforeWalking, watchRender } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
 const smooch = { type: "ns_event", namespace: "town-square", event: "smooch", payload: null } as const;
+
+test("secondary prop shortcuts leave movement, world actions and emotes alone", () => {
+  const reserved = new Set([..."WASDEQRBF", ...emoteIds.map((_, i) => String(i + 1))]);
+  expect(propActionKeys.filter((key) => reserved.has(key))).toEqual([]);
+});
 
 async function enterSquare(page: Page) {
   const sent: ClientMessage[] = [];

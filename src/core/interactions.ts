@@ -5,8 +5,8 @@ import { candleTargets, type CandleTarget } from "./candleTargets";
 import type { CandleState } from "../../party/candles";
 import { toWorld, doorwayApproach, SEAT_REACH, type Floor } from "./floor";
 
-// Reserve movement, chat, HUD and the E/Q world shortcuts for their existing handlers.
-export const propActionKeys = ["K", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+// Reserve movement, chat, HUD, emotes (1–9) and the E/Q world shortcuts.
+export const propActionKeys = ["J", "K", "L", "U", "I", "O"] as const;
 
 export interface RoomProp {
   id: string;
