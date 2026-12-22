@@ -324,8 +324,13 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .factory-ticket .factory-links a {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 2px;
   width: 44px;
   height: 44px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
   color: var(--pine);
   border-radius: 6px;
 }

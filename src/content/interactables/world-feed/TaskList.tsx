@@ -33,6 +33,7 @@ function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; l
           </>
         )}
       </svg>
+      <span>{kind === "issue" ? "Issue" : "PR"}</span>
     </a>
   );
 }
