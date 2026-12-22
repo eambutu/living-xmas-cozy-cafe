@@ -17,9 +17,9 @@
     grid-column: 1;
   }
 
-  /* Open dialogs must receive taps before the walk stick. */
+  /* Dialogs sit above the composer (10), below Participants and Menu (20). */
   .centerOverlay {
-    z-index: 20;
+    z-index: 15;
 
     & > [role="dialog"] {
       max-height: 100%;

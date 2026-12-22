@@ -25,7 +25,7 @@ const conversation = [
 test.describe("short landscape", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 320 } });
 
-  test("the guest card receives DM taps above the walk stick", async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
     const jun = { id: "jun", name: "Jun", color: "#123456", hatColor: "#654321" };
     await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
       const player = { ...jun, position: [1, 0, -1], rotationY: 0, role: null, heldItem: null, joinedAt: 1 };
@@ -36,6 +36,17 @@ test.describe("short landscape", () => {
       const guests = [{ ...jun, roomSlug: "tavern", playerId: "jun" }];
       socket.send(JSON.stringify({ type: "directory", selfId: "me", guests }));
     });
+  });
+
+  test("Participants receives DM taps over Idea Drop", async ({ page }) => {
+    await page.goto("/?open=idea-intake", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('[data-overlay="idea-intake"]')).toBeVisible();
+    await page.getByRole("button", { name: /Participants.*in world/ }).tap();
+    await page.getByRole("region", { name: "Participants" }).getByRole("button", { name: "DM" }).tap();
+    await expect(page.getByRole("log", { name: "Direct messages" })).toBeVisible();
+  });
+
+  test("the guest card receives DM taps above the walk stick", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Participants.*in world/ })).toBeVisible();
     await page.getByRole("button", { name: "Jun", exact: true }).press("Enter");
