@@ -10,10 +10,12 @@ import { GET } from "../src/app/api/github/feed/route";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, stationRoute, toWorld, walk } from "../src/core/floor";
-import { sortMail, transfers } from "../src/content/interactables/factory-floor/mail";
+import { sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
+import { boxColor, rack } from "../src/content/interactables/factory-floor/workshop";
+import { Model } from "../src/sdk/model";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
-import { connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
+import { connectToParty, observeWorld, pauseBeforeWalking, project, waitForParty, watchRender } from "./world";
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
@@ -839,7 +841,7 @@ test("factory parcels follow the same issue and PR through linked work and merge
   expect(transfers(start, sortMail({ ...feed, sampleIssues: true, samplePulls: true }))).toEqual([]);
 });
 
-test("factory pigeonholes require an explicit ready label, not just the default queue", () => {
+test("factory queue requires an explicit ready label, not just the default queue", () => {
   const feed = factoryFeed();
   feed.issues[2].labels = ["roadmap"];
   const line = sortMail(feed);
@@ -861,20 +863,71 @@ test("factory floor is walkable from spawn, with a clear stop at each machine", 
   }
 });
 
-async function visitFactory(page: Page) {
-  const feed = factoryFeed();
+test("factory racks fit a box for every waiting ticket below the belt", () => {
+  const ticket = sortMail(factoryFeed()).ready[0];
+  for (const count of [1, 9, 60, 90]) {
+    const model = new Model("holiday");
+    rack(model, Array.from({ length: count }, (_, i) => ({ ...ticket, key: "idea-" + i })));
+    const boxes = model.parts.get("box")!.filter(({ color }) => "#" + color.getHexString() === boxColor(ticket));
+    const centers = new Set(boxes.map(({ matrix }) => matrix.elements.slice(12, 14).join(",")));
+    expect(centers.size).toBe(count);
+    expect(boxes.every(({ matrix: { elements: e } }) =>
+      Math.abs(e[12]) + e[0] / 2 <= 0.86 && e[13] + e[5] / 2 < 0.68)).toBe(true);
+  }
+});
+
+async function visitFactory(page: Page, feed = factoryFeed()) {
   const declined = { ...feed.issues[0], number: 66, title: "Summer picnic", state: "closed", status: "Declined", url: repoUrl + "/issues/66" };
   await page.route("**/api/github/feed", route => route.fulfill({ json: { ...feed, issues: [...feed.issues, declined] } }));
   await page.routeWebSocket("**:1999/parties/**", () => {});
-  await visit(page, "basement", [15.48, 0, 0.8]);
+  await visit(page, "basement", [15.48, 0, 2.74]);
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("parcel:idea-66"));
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
 }
 
+test("factory robots receive a moving idea on a real stage change and idle at empty docks", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  const feed = factoryFeed();
+  await visitFactory(page, feed);
+  await pauseBeforeWalking(page);
+  feed.issues[2].status = "In Progress";
+  feed.issues[2].labels = ["roadmap", "status:in-progress"];
+  await page.clock.fastForward(60_000);
+
+  const advance = async (ms: number) => {
+    await page.clock.fastForward(ms);
+    return page.evaluate(() => {
+      const dock = window.cafeScene.getObjectByName("dock:building")!;
+      return {
+        x: dock.getObjectByName("parcel:idea-63")?.parent?.position.x,
+        arm: dock.getObjectByName("arm:building")!.rotation.x,
+      };
+    });
+  };
+  await expect.poll(async () => (await advance(100)).x, { timeout: 15_000 }).toBeLessThan(-2);
+  const crossing = await advance(1300);
+  expect(crossing.x).toBeGreaterThan(-2);
+  expect(crossing.x).toBeLessThan(0);
+  expect(crossing.arm).toBe(0);
+  const arrived = await advance(2100);
+  expect(arrived.x).toBeCloseTo(0);
+  expect(arrived.arm).toBeGreaterThan(0.1);
+  expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:ready")!.rotation.x)).toBe(0);
+});
+
 test("factory floor opens a station's live manifest from its parcel", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1760, height: 900 });
-  await visitFactory(page);
+  const feed = factoryFeed();
+  for (let i = 0; i < 6; i++) {
+    feed.issues.push({ ...feed.issues[1], number: 70 + i, title: "Winter proposal " + i });
+  }
+  await visitFactory(page, feed);
+  expect(await page.evaluate(ids => ids.every(id => {
+    const robot = window.cafeScene.getObjectByName("robot:" + id);
+    return robot?.children.length && window.cafeScene.getObjectByName("arm:" + id)?.children.length;
+  }), stops.map(stop => stop.id))).toBe(true);
   await page.screenshot({ path: "smoke-screenshots/factory-floor.png" });
   const point = await project(page, [17.64, 1.49, -1.49]);
   await page.mouse.click(point.x, point.y);
@@ -887,9 +940,12 @@ test("factory floor opens a station's live manifest from its parcel", async ({ p
 
 test.describe("factory floor on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  test("tap a machine, inspect the issue and switch stations", async ({ page }) => {
+  test("tap a robot with reduced motion, inspect the issue and switch stations", async ({ page }) => {
     test.setTimeout(90_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await visitFactory(page);
+    await page.screenshot({ path: "smoke-screenshots/factory-docks-phone.png" });
+    expect(await page.evaluate(() => window.cafeScene.getObjectByName("arm:building")!.rotation.x)).toBe(0);
     const point = await project(page, [15.48, 2.5, -2.85]);
     await page.touchscreen.tap(point.x, point.y);
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
