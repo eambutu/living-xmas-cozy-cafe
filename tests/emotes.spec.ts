@@ -121,7 +121,7 @@ test("the picker animates the free paw, walking cancels early and room events ta
     connection = socket;
     socket.onMessage((raw) => {
       const msg: ClientMessage = JSON.parse(String(raw));
-      if (msg.type === "ns_event") sent.push(msg);
+      if (msg.type === "ns_event" || msg.type === "freshen_up") sent.push(msg);
     });
   });
   const send = (message: ServerMessage) => connection.send(JSON.stringify(message));
@@ -193,7 +193,9 @@ test("the picker animates the free paw, walking cancels early and room events ta
   const trigger = page.getByRole("button", { name: "Emotes", exact: true });
   await trigger.click();
   const bar = page.getByRole("group", { name: "Choose an emote" });
-  await expect(bar.getByRole("button")).toHaveCount(emoteIds.length);
+  await expect(bar.getByRole("button")).toHaveCount(emoteIds.length + 1);
+  const soap = bar.getByRole("button", { name: "Freshen up" });
+  await expect(soap).toBeDisabled();
   for (const [index, id] of emoteIds.entries()) {
     await expect(bar.getByRole("button", { name: emotes[id].label, exact: true }))
       .toHaveAttribute("aria-keyshortcuts", String(index + 1));
@@ -262,6 +264,14 @@ test("the picker animates the free paw, walking cancels early and room events ta
 
   await page.keyboard.press("3");
   await expect.poll(() => sent.at(-1)).toEqual({ ...event, payload: "dance" });
+
+  send({ type: "player_joined", player: { ...jun, id: "me", name: "Pip", wispsAt: Date.now() - 60_000 } });
+  await trigger.click();
+  await expect(soap).toBeEnabled();
+  await soap.press("Enter");
+  await expect(bar).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect.poll(() => sent.slice(2)).toEqual([{ type: "freshen_up" }]);
 });
 
 test("all nine gestures reach a second guest and their sounds respect distance and mute", async ({ page }) => {

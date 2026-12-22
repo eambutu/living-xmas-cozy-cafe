@@ -1,3 +1,14 @@
+/* Three gesture rows, the soap action and a little space above the tray. */
+.chat {
+  --emote-clearance: 13.25rem;
+}
+
+@media (height <= 360px) {
+  .chat {
+    --emote-clearance: 10.25rem;
+  }
+}
+
 /* The court dock needs one shared row for walking and chat, including the log. */
 @media (width < 40rem) {
   :global(body:has([data-court-dock])) .controls {
