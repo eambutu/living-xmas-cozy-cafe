@@ -19,6 +19,7 @@ function relativeTo(seat: Seat, floorY: number, [x, y, z]: Vec3) {
 // One timeline keeps both paws, the moving detail and the eyes in step.
 export class ActivityPose {
   readonly center: Vector3;
+  readonly ideaPhone: boolean;
   readonly scootZ: number = 0;
   private readonly table?: { spot: Vec3; rotation: Quaternion; z: number };
   readonly onLap: boolean = false;
@@ -41,8 +42,10 @@ export class ActivityPose {
   constructor(activity: "phone" | "book");
   constructor(activity: Activity, seat: Seat, floorY: number, spot?: Vec3, slide?: CoasterSlide);
   constructor(readonly activity: Activity, seat?: Seat, floorY = 0, spot?: Vec3, slide?: CoasterSlide) {
+    // Temporary idea poses don't take a seat, even when the guest is sitting.
+    this.ideaPhone = activity === "phone" && !seat;
     if (activity === "phone" || activity === "book") {
-      this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, 0.49);
+      this.center = activity === "book" ? new Vector3(0, 0.88, 0.53) : new Vector3(0, 0.865, this.ideaPhone ? 0.55 : 0.49);
     } else {
       const table = seat && spot && relativeTo(seat, floorY, spot);
       if (seat && spot && table && Math.abs(table.x) <= 0.2 && table.z >= 0.5 && table.z <= 1.21 &&

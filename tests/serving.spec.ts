@@ -16,10 +16,10 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   const menu = page.getByRole("dialog", { name: "Winter menu" });
   await menu.getByRole("button", { name: "Work the counter" }).click();
   const openMenu = page.getByRole("button", { name: "0 orders", exact: true });
-  await openMenu.press("Enter");
+  await openMenu.press("Space");
   await menu.getByRole("button", { name: "Pastries" }).click();
   await menu.getByRole("button", { name: "Strawberry Shortcake" }).click();
-  await page.getByRole("button", { name: /Pick up Strawberry Shortcake/ }).press("Enter");
+  await page.getByRole("button", { name: /Pick up Strawberry Shortcake/ }).press("Space");
 
   const eat = page.getByRole("button", { name: /^Eat Strawberry Shortcake/ });
   await expect(eat).toHaveAccessibleName(/3 bites left/);
@@ -35,7 +35,7 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await eat.click();
   await expect(eat).toHaveCount(0);
 
-  await openMenu.press("Enter");
+  await openMenu.press("Space");
   await menu.getByRole("button", { name: "Hot Cocoa" }).click();
   await expect(page.getByRole("button", { name: /Brewing · Hot Cocoa/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Pick up Hot Cocoa/ })).toBeVisible({ timeout: 10_000 });

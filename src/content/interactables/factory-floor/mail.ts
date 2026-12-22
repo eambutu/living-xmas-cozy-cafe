@@ -2,13 +2,13 @@ import type { Change, RoadmapItem, Vec3 } from "@sdk";
 import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory";
 
 export const stops = [
-  { id: "intake", name: "Intake", prop: "Postbox", note: "Fresh ideas arrive here before sorting." },
-  { id: "triage", name: "Triage", prop: "Scales", note: "Weighing proposals and checking prerequisites." },
-  { id: "ready", name: "Ready", prop: "Pigeonholes", note: "Ideas marked ready for a builder." },
-  { id: "building", name: "Building", prop: "Stamp press", note: "Work in progress, including draft PRs." },
-  { id: "review", name: "PR / Review", prop: "Inspection lens", note: "Open PRs, checks and fixes before shipping." },
-  { id: "merged", name: "Merged", prop: "Gift sleigh", note: "Merged PRs and completed ideas." },
-  { id: "declined", name: "Declined", prop: "Return basket", note: "Ideas set aside or marked as duplicates." },
+  { id: "intake", name: "Intake", prop: "Mail dock", note: "The mailbot packs each new idea into a numbered box." },
+  { id: "triage", name: "Triage", prop: "Sorting dock", note: "The sorter weighs proposals and checks prerequisites." },
+  { id: "ready", name: "Ready", prop: "Queue dock", note: "The dispatcher tags ideas ready for a builder." },
+  { id: "building", name: "Building", prop: "Assembly dock", note: "The builder presses work in progress, including draft PRs." },
+  { id: "review", name: "PR / Review", prop: "Inspection dock", note: "The inspector checks open PRs for fixes before shipping." },
+  { id: "merged", name: "Merged", prop: "Shipping dock", note: "The packer ties bows on merged PRs and completed ideas." },
+  { id: "declined", name: "Declined", prop: "Return dock", note: "The return bot marks ideas set aside or flagged as duplicates." },
 ] as const;
 
 export type Stop = typeof stops[number]["id"];
@@ -61,12 +61,27 @@ export function sortMail(feed: Feed): Line {
 
 type Transfer = { ticket: Ticket; from: number; to: number };
 
+// Only the first transfer is travelling; the rest still wait at their origins.
+export function dockStock(line: Line, index: number, queue: Transfer[]) {
+  const pending = queue.slice(1);
+  const waiting = new Set(pending.map(move => move.ticket.key));
+  const mail = line[stops[index].id].filter(ticket => !waiting.has(ticket.key));
+  const outbound = pending.filter(move => move.from === index).map(({ ticket, to }) => ({
+    ...ticket, detail: "Leaving for " + stops[to].name + " · " + ticket.detail,
+  }));
+  const arrival = queue[0]?.to === index ? queue[0] : undefined;
+  return { mail, outbound, arrival };
+}
+
 export function transfers(before: Line, after: Line, pending: Transfer[] = []): Transfer[] {
   const origins = new Map<string, number>();
   stops.forEach(({ id }, i) => before[id].forEach(ticket => origins.set(ticket.key, i)));
-  const remaining = pending.flatMap(move => {
+  const remaining = pending.flatMap((move, index) => {
     const ticket = after[stops[move.to].id].find(item => item.key === move.ticket.key);
-    return ticket ? [{ ...move, ticket }] : [];
+    if (ticket) return [{ ...move, ticket }];
+    // A rerouted box still on the rack never reached its old destination.
+    if (index > 0) origins.set(move.ticket.key, move.from);
+    return [];
   });
   return remaining.concat(stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
     const from = origins.get(ticket.key);

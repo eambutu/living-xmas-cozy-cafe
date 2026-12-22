@@ -292,7 +292,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
       <dt>Comma / period</dt><dd>Turn your head left or right in first person</dd>
       <dt>C</dt><dd>Pick up, sip or eat</dd>
       <dt>R</dt><dd>Start or put away your seated activity</dd>
-      <dt>Space</dt><dd>Stand up</dd>
+      <dt>Space</dt><dd>Stand up or activate focused control</dd>
       <dt>/</dt><dd>Show chat commands</dd>
       <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
       <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>

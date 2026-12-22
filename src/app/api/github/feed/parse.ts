@@ -23,7 +23,7 @@ const confusables: Record<string, string> = {
 const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
 const fileExtensions = new Set(["css", "html", "js", "json", "jsx", "lock", "md", "mjs", "png", "sh", "sql", "svg", "toml", "ts", "tsx", "txt", "yaml", "yml"]);
 
-const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\s*code|(?:buy|claim|free)\s*(?:bitcoin|btc|crypto|ethereum)|online\s*casino|limited\s*time\s*offer)\b/;
+const promotion = /https?:\/\/|www\.|discord\.gg\/|t\.me\/|\b(?:buy\s*now|promo\s*code|(?:buy|claim|free)\s*(?:(?:your|free|more|now)\s+)?(?:bitcoin|btc|crypto|ethereum)|online\s*casino|limited\s*time\s*offer)\b/;
 const domain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,24})\b/g;
 const adult = /nsfw|xxx|porn|only[^a-z\s]*fans|nude|hentai|adult content/;
 
@@ -104,13 +104,19 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
-function* trustedComments(comments: unknown, order: "created" | "updated" = "updated") {
+// Extra screening for replies shown verbatim, not an intake rule for guest ideas.
+function promotionalReply(text: string) {
+  const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");
+  return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
+}
+
+function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" = "latest") {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
     if (!record(entry) || !isTrustedActor(entry)) continue;
-    const preferred = order === "created" ? entry.created_at : entry.updated_at;
-    const fallback = order === "created" ? entry.updated_at : entry.created_at;
+    const preferred = mode === "closing" ? entry.created_at : entry.updated_at;
+    const fallback = mode === "closing" ? entry.updated_at : entry.created_at;
     const rawTime = typeof preferred === "string" ? preferred : typeof fallback === "string" ? fallback : "";
     const time = Date.parse(rawTime);
     if (!Number.isFinite(time)) continue;
@@ -122,14 +128,19 @@ function* trustedComments(comments: unknown, order: "created" | "updated" = "upd
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
     const full = clean(stripQuestionMarkdown(row.body), 2000);
-    if (!full || unsafePublicText(full)) continue;
+    if (!full) continue;
+    if (unsafePublicText(full) || promotionalReply(full)) {
+      // Don't revive a stale question when the dashboard requires the latest reply.
+      if (mode === "latest") return;
+      continue;
+    }
     yield { row, time, author, full };
   }
 }
 
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
   // Match GitHub's page order. Editing an earlier reply doesn't make it the closing comment.
-  for (const { author, full } of trustedComments(comments, "created")) {
+  for (const { author, full } of trustedComments(comments, "closing")) {
     // A question mentioning a duplicate isn't itself a decision.
     if (full.includes("?")) {
       const statements = full.split(/(?<=[.!?])\s+/).filter(sentence => !sentence.includes("?"));
@@ -149,7 +160,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
 
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {
   let fallback: AttentionQuestion | undefined;
-  for (const { row, time, author, full } of trustedComments(comments)) {
+  for (const { row, time, author, full } of trustedComments(comments, requireQuestionMark ? "latest" : "question")) {
     const hasQuestion = full.includes("?");
     if (requireQuestionMark && !hasQuestion) return undefined;
     const rawUrl = typeof row.html_url === "string" ? row.html_url : "";
@@ -447,6 +458,15 @@ function unshippedReason(reason: unknown, labels: string[]) {
   if (reason === "not_planned" || labels.includes("wontfix") || labels.includes("status:declined")) return "declined";
 }
 
+function prompterGithubFallback(row: Record<string, unknown>): string | undefined {
+  if (!record(row.user) || row.user.type === "Bot") return undefined;
+  const login = clean(row.user.login, 64).normalize();
+  const lower = login.toLowerCase();
+  if (!login || lower.endsWith("[bot]") || lower === "ghost" || lower === "guest") return undefined;
+  if (!publicHandle.test(login) || !/\p{L}/u.test(login) || unsafePublicText(login)) return undefined;
+  return login;
+}
+
 // Count outcomes on the leaderboard without publishing
 // their titles, contact handles, receipt codes or raw visitor text.
 export function parsePrompters(rows: unknown[]): Prompter[] {
@@ -458,8 +478,12 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
     if (!item || seen.has(item.number)) continue;
     const labels = item.labels.map(label => label.toLowerCase());
     if (!labels.includes("intake") || labels.includes("invalid")) continue;
-    const name = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
-    if (!name || !/\p{L}/u.test(name) || name.toLowerCase() === "guest") continue;
+    const requesterName = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
+    const validRequester = requesterName && /\p{L}/u.test(requesterName) && requesterName.toLowerCase() !== "guest"
+      ? requesterName
+      : undefined;
+    const name = validRequester ?? prompterGithubFallback(row);
+    if (!name) continue;
     seen.add(item.number);
     const key = name.toLowerCase();
     const person = people.get(key) ?? { name, ideas: 0, declined: 0, shipped: [] };
@@ -476,7 +500,9 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
       person.shipped.push({ number: item.number, title: title && !unsafePublicText(title) ? title : "Shipped idea" });
     }
   }
-  return [...people.values()];
+  return [...people.values()].sort(
+    (a, b) => b.shipped.length - a.shipped.length || b.ideas - a.ideas || a.name.localeCompare(b.name, "en"),
+  );
 }
 
 export function isTriage(item: Pick<Change, "labels">) {

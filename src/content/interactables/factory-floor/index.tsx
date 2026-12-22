@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
@@ -8,8 +8,8 @@ import {
   type InteractableOverlayProps, type Model, type Station,
 } from "@sdk";
 import { feedSource } from "../world-feed/factory";
-import { origin, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
-import { bench } from "./workshop";
+import { dockStock, origin, sortMail, span, stationX, stops, transfers, type Ticket } from "./mail";
+import { bench, boxColor, rack, robotArm, robotHead } from "./workshop";
 
 function Plaque({ label, count }: { label: string; count: number }) {
   const face = usePainting(useCallback(() => paint(512, 144, c => {
@@ -55,110 +55,180 @@ function Parcel({ ticket }: { ticket: Ticket }) {
   return (
     <group name={"parcel:" + ticket.key}>
       <mesh>
-        <boxGeometry args={[1.63, 0.68, 0.57]} />
-        <meshLambertMaterial color={kind === "PR" ? "#39968a" : "#b94334"} />
+        <boxGeometry args={[1.62, 0.68, 0.62]} />
+        <meshLambertMaterial color={boxColor(ticket)} />
       </mesh>
-      <mesh position-y={0.345}>
-        <boxGeometry args={[0.14, 0.024, 0.58]} />
-        <meshLambertMaterial color="#ffcf78" />
+      <mesh position-y={0.318}>
+        <boxGeometry args={[1.67, 0.07, 0.65]} />
+        <meshLambertMaterial color="#f4ae52" />
       </mesh>
-      <mesh position-z={0.29}>
-        <planeGeometry args={[1.5, 0.61]} />
+      <mesh position-y={0.357}>
+        <boxGeometry args={[0.16, 0.018, 0.65]} />
+        <meshLambertMaterial color="#fff0bc" />
+      </mesh>
+      <mesh position={[0, -0.025, 0.315]}>
+        <planeGeometry args={[1.46, 0.54]} />
         <meshBasicMaterial map={face} />
       </mesh>
     </group>
   );
 }
 
-function Press() {
-  const ram = useRef<Group>(null!);
-  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+function Dock({ index, ticket, offset, reduced }: {
+  index: number; ticket?: Ticket; offset: number; reduced: boolean;
+}) {
+  const { id } = stops[index];
+  const head = useRef<Group>(null!);
+  const arm = useRef<Group>(null!);
+  const carrier = useRef<Group>(null!);
+  const start = useRef<number | null>(null);
+  const buildHead = useCallback((m: Model) => robotHead(m, id), [id]);
+  const buildArm = useCallback((m: Model) => robotArm(m, id), [id]);
+  useLayoutEffect(() => { start.current = null; }, [ticket?.key, offset]);
+
   useFrame(({ clock }) => {
-    ram.current.position.y = motion.matches ? 2 : 1.76 + 0.42 * (0.5 + 0.5 * Math.cos(clock.elapsedTime * 2.4));
+    const now = clock.elapsedTime;
+    start.current ??= now;
+    const elapsed = now - start.current;
+    // Depart on the front rollers: the origin may already have a replacement.
+    const travel = offset && !reduced ? 2.8 : 0;
+    const t = travel ? Math.min(1, elapsed / travel) : 1;
+    const slide = Math.min(1, t / 0.82);
+    const out = Math.min(1, (1 - t) / 0.18);
+    carrier.current.position.set(offset * (1 - slide), 1.49, 0.78 + out * 0.69);
+
+    // Keep the gripper clear until the numbered box is in its bay.
+    const working = ticket && !reduced && t === 1;
+    const phase = working ? (elapsed - travel) * 2.2 + (travel ? 0 : index * 1.3) : 0;
+    const stroke = (1 - Math.cos(phase)) * 0.5;
+    const sweep = Math.sin(phase);
+    const idle = reduced ? 0 : Math.sin(now * 1.3 + index);
+    head.current.rotation.set(0.12 + stroke * 0.15, 0.1 + idle * 0.09, idle * 0.055);
+    arm.current.rotation.set(stroke * 0.3, 0, 0);
+    switch (id) {
+      case "triage": arm.current.rotation.z = sweep * 0.18; break;
+      case "ready": arm.current.rotation.y = -stroke * 0.32; break;
+      case "building": arm.current.rotation.x = 0.3 * sweep ** 4; break;
+      case "review": arm.current.rotation.y = -stroke * 0.88; break;
+      case "merged": arm.current.rotation.y = -stroke * 0.5; break;
+      case "declined": arm.current.rotation.y = -stroke * 0.68; break;
+    }
   });
+
   return (
-    <group ref={ram} position-z={-0.4}>
-      <mesh position-y={0.39}>
-        <cylinderGeometry args={[0.13, 0.13, 0.74, 12]} />
-        <meshLambertMaterial color="#e5ad5f" />
-      </mesh>
-      <mesh>
-        <boxGeometry args={[0.88, 0.2, 0.75]} />
-        <meshLambertMaterial color="#365062" />
-      </mesh>
+    <group name={"dock:" + id}>
+      <group ref={head} name={"robot:" + id} position={[-0.18, 2.48, -0.08]}>
+        <Scenery build={buildHead} shadows={false} />
+      </group>
+      <group ref={arm} name={"arm:" + id} position={[0.27, 1.91, -0.08]}>
+        <Scenery build={buildArm} shadows={false} />
+      </group>
+      <group ref={carrier}>
+        {ticket && <Parcel ticket={ticket} />}
+      </group>
     </group>
   );
 }
 
-function Delivery({ ticket, offset }: { ticket: Ticket; offset: number }) {
-  const carrier = useRef<Group>(null!);
-  const elapsed = useRef(0);
-  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
-  useFrame(({ clock }, delta) => {
-    elapsed.current += Math.min(delta, 0.25);
-    const t = motion.matches || !offset ? 1 : Math.min(1, elapsed.current / 2.8);
-    const lift = Math.sin(t * Math.PI);
-    const drift = motion.matches ? 0 : 0.14 * Math.sin(clock.elapsedTime * 0.86 + ticket.item.number);
-    carrier.current.position.set(offset * (1 - t) + drift * t, 1.49 + lift * 0.28, 1.06 + lift * 0.76);
-  });
-  return <group ref={carrier}><Parcel ticket={ticket} /></group>;
+// One conveyor clock for the seven Fiber stations and the DOM manifest.
+let queue: ReturnType<typeof transfers> = [];
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+function setQueue(next: typeof queue) {
+  queue = next;
+  listeners.forEach(update => update());
+}
+function useQueue() {
+  return useSyncExternalStore(subscribe, () => queue);
+}
+
+function useReducedMotion() {
+  const [media] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const [reduced, setReduced] = useState(media.matches);
+  useEffect(() => {
+    const change = () => setReduced(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, [media]);
+
+  return reduced;
 }
 
 function Counter({ index }: { index: number }) {
   const { id, name } = stops[index];
   const feed = useWorldFeed();
   const line = useMemo(() => sortMail(feed), [feed]);
-  const mail = line[id];
   const build = useCallback((m: Model) => bench(m, id), [id]);
-  const previous = useRef(line);
-  const [arrivals, setArrivals] = useState<ReturnType<typeof transfers>>([]);
+  const reduced = useReducedMotion();
+  const arrivals = useQueue();
   const [page, setPage] = useState(0);
 
-  // Give arrivals the belt first, then cycle through the whole rack.
-  // Only travel between machines on a real change of stage.
+  const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
+  const rotate = !reduced && !arrival && mail.length > 1;
   useEffect(() => {
-    const before = previous.current;
-    previous.current = line;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    setArrivals(pending => transfers(before, line, pending).filter(move => move.to === index));
-  }, [index, line]);
-
-  const arrival = arrivals[0];
-  const activeKey = arrival?.ticket.key;
-  const rotate = mail.length > 1;
-  useEffect(() => {
-    if ((!activeKey && !rotate) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = window.setInterval(() => {
-      if (activeKey) setArrivals(queue => queue.slice(1));
-      else setPage(value => value + 1);
-    }, 4700 + index * 180);
+    if (!rotate) return;
+    const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);
     return () => window.clearInterval(timer);
-  }, [activeKey, index, rotate]);
+  }, [index, rotate]);
 
   const ticket = arrival?.ticket ?? (mail.length ? mail[page % mail.length] : undefined);
+  const storage = useCallback((m: Model) => {
+    rack(m, mail.filter(item => item.key !== ticket?.key).concat(outbound));
+  }, [mail, ticket, outbound]);
   return (
     <>
       <Scenery build={build} shadows={false} />
-      {id === "building" && <Press />}
-      <group position={[0, 3.16, -0.931]}>
-        <Plaque label={name} count={mail.length} />
+      {(mail.length > 1 || outbound.length > 0) && <Scenery build={storage} shadows={false} />}
+      <group position={[0, 3.56, -0.275]}>
+        <Plaque label={name} count={mail.length + outbound.length} />
       </group>
-      {ticket && <Delivery key={ticket.key} ticket={ticket} offset={arrival ? stationX(arrival.from) - stationX(index) : 0} />}
+      <Dock index={index} ticket={ticket} reduced={reduced}
+        offset={arrival ? stationX(arrival.from) - stationX(index) : 0} />
     </>
   );
+}
+
+function Dispatch() {
+  const feed = useWorldFeed();
+  const line = useMemo(() => sortMail(feed), [feed]);
+  const previous = useRef(line);
+  const reduced = useReducedMotion();
+  const active = useQueue()[0];
+  const activeKey = active && active.ticket.key + ":" + active.from + ":" + active.to;
+
+  useLayoutEffect(() => {
+    setQueue(reduced ? [] : transfers(previous.current, line, queue));
+    previous.current = line;
+  }, [line, reduced]);
+  useLayoutEffect(() => () => setQueue([]), []);
+  useEffect(() => {
+    if (!activeKey) return;
+    const timer = window.setTimeout(() => setQueue(queue.slice(1)), 4700);
+    return () => window.clearTimeout(timer);
+  }, [activeKey]);
+
+  return null;
 }
 
 function Manifest({ section, onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const line = useMemo(() => sortMail(feed), [feed]);
   const [selected, setSelected] = useState(() => stops.find(stop => stop.id === section) ?? stops[0]);
-  const mail = line[selected.id];
+  const arrivals = useQueue();
+  const stock = stops.map((_, index) => {
+    const { mail, outbound } = dockStock(line, index, arrivals);
+    return mail.concat(outbound);
+  });
+  const mail = stock[stops.indexOf(selected)];
   return (
     <MenuSheet title="Tavern Factory" eyebrow={feedSource(feed)} onClose={onClose}>
-      <label className="menu-caption" htmlFor="mail-stop">Factory station</label>
+      <label className="menu-caption" htmlFor="mail-stop">Loading dock</label>
       <select id="mail-stop" className="mt-1 mb-2 min-h-11 w-full rounded border border-[#a17b53] bg-[#fff8e7] px-2 font-bold"
         value={selected.id} onChange={event => setSelected(stops.find(stop => stop.id === event.target.value)!)}>
-        {stops.map(stop => <option key={stop.id} value={stop.id}>{stop.name} · {line[stop.id].length}</option>)}
+        {stops.map((stop, index) => <option key={stop.id} value={stop.id}>{stop.name} · {stock[index].length}</option>)}
       </select>
       <p className="menu-note">{selected.note}</p>
       <MenuRule>{selected.prop} · {mail.length}</MenuRule>
@@ -184,7 +254,7 @@ const stations: Station[] = stops.map(({ id, name }, index) => ({
   position: [stationX(index), 0, 0],
   approach: [stationX(index), 0, 2.4],
   interactionRadius: 2.85,
-  cue: { anchor: [0, 3.82, -0.9], radii: [1.04, 1.4] },
+  cue: { anchor: [0, 4.16, -0.5], radii: [1.04, 1.4] },
   Component: () => <Counter index={index} />,
 }));
 
@@ -193,12 +263,12 @@ export default defineInteractable({
   roomSlug: "basement",
   title: "Tavern Factory",
   promptLabel: "Browse factory",
-  hint: "Tap a machine to follow its issues and PRs.",
+  hint: "Tap a robot or box to inspect its loading dock.",
   position: origin,
   // Keep the parent prompt inside the bench so only stations offer interactions.
   interactionRadius: 1,
   colliders: [{ x: 0, z: -0.7, width: span, depth: 4.44 }],
-  Component: () => null,
+  Component: Dispatch,
   stations,
   Overlay: Manifest,
 });

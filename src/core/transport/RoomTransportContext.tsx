@@ -39,6 +39,7 @@ const KILL_SWITCH_TIMEOUT_MS = 10_000;
 
 function immediateAvatarCue(namespace: string, event: string) {
   return (namespace === EMOTE_NAMESPACE && event === EMOTE_EVENT) ||
+    (namespace === "skating-rink" && event === "trick") ||
     (namespace === "idea-intake" && event === "wisp");
 }
 
@@ -658,6 +659,7 @@ function RoomTransportSession({
 
   const setNamespaceState = useCallback(
     (namespace: string, key: string, value: unknown) => {
+      if (namespace === "skating-rink" && key === "hockey") return;
       if (
         activeRoom.slug === "tavern" &&
         namespace === "tavern" &&
@@ -717,7 +719,8 @@ function RoomTransportSession({
         const avatarCue = immediateAvatarCue(namespace, event);
         // A walk uses undefined until its final, unthrottled move sends
         // null. Flush any pending step first so observers see it in order.
-        if (avatarCue || (namespace === "town-square" && event === "smooch")) {
+        if (avatarCue || (namespace === "town-square" && event === "smooch") ||
+          (namespace === "skating-rink" && event === "hockey")) {
           hooksRef.current.flushWalkingPosition?.();
         }
         send({ type: "ns_event", namespace, event, payload });

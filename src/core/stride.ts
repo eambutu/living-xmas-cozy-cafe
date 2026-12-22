@@ -1,6 +1,10 @@
 import { MathUtils, type Vector2 } from "three";
-import type { Gait, Vec3 } from "@/sdk/types";
+import type { Gait, PlayerState, Vec3 } from "@/sdk/types";
 import { MAX_STEP, MOVE_SPEED, walk, type Floor } from "./floor";
+
+export function canSkateTrick(player: PlayerState, floor: Floor) {
+  return floor.room.slug === "skating-rink" && !player.seatId && isSkating(player.gait, player.position, floor);
+}
 
 export function isSkating(gait: Gait | undefined, position: Vec3 | { x: number; z: number }, floor: Floor) {
   if (gait !== "skate") return false;

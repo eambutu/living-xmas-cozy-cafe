@@ -92,7 +92,7 @@ test.describe("mobile", () => {
       await expect.poll(() => updates.length).toBe(1);
       maple.send(JSON.stringify({ type: "chat_reaction", messageId, emoji: "☕" }));
       await expect(log).toContainText("☕ 2");
-      await trigger.press("Enter");
+      await trigger.press("Space");
       await expect(coffee).toHaveAttribute("aria-pressed", "true");
       await page.screenshot({ path: "smoke-screenshots/chat-reactions.png" });
       await page.keyboard.press("Escape");

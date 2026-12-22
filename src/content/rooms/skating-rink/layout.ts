@@ -1,4 +1,4 @@
-import type { Footprint, RoomSurface, Seat } from "@sdk";
+import { GOAL_HALF_WIDTH, RINK, type Footprint, type RoomSurface, type Seat } from "@sdk";
 
 // Y-up, 1 unit = 1 m. Guests arrive from the Snowy Town Square through a low
 // garden gate on the south edge (+Z). The follow camera looks north across the
@@ -10,7 +10,7 @@ export const DOOR: [number, number, number] = [0, 0, 8.2];
 export const DOOR_YAW = Math.PI;
 
 /** The rink. Width runs along X, depth along Z. */
-export const RINK = { x: 0, z: -1.6, w: 14, d: 8 } as const;
+export { RINK };
 export const RINK_MIN_X = RINK.x - RINK.w / 2;
 export const RINK_MAX_X = RINK.x + RINK.w / 2;
 export const RINK_MIN_Z = RINK.z - RINK.d / 2;
@@ -19,7 +19,7 @@ export const BOARD_THICKNESS = 0.1;
 export const BOARD_HEIGHT = 0.52;
 /** Openings in the boards: a wide one straight ahead of the arrival gate, and one on each side. */
 export const SOUTH_GATE = { x: 0, width: 2.4 } as const;
-export const SIDE_GATE = { z: RINK.z, width: 2 } as const;
+export const SIDE_GATE = { z: RINK.z, width: GOAL_HALF_WIDTH * 2 } as const;
 
 /** The engine glides guests wearing skates while their centre is on this sheet. */
 export const surfaces: RoomSurface[] = [
