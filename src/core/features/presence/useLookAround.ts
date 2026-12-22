@@ -43,7 +43,7 @@ export function useLookAround(
   const pan = useMemo(() => new Vector2(), []);
   const zoom = useRef(1);
   const start = useRef<Vector2 | null>(null);
-  const heldArrows = useMemo(() => new Map<string, boolean>(), []);
+  const heldArrows = useMemo(() => new Map<string, number>(), []);
   const pendingArrowTap = useMemo(() => new Vector2(), []);
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
@@ -74,18 +74,19 @@ export function useLookAround(
       if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) return;
       event.preventDefault();
       if (event.repeat) return;
-      heldArrows.set(key, false);
+      heldArrows.set(key, 0);
     }
     function keyup(event: KeyboardEvent) {
       const key = event.key.toLowerCase();
       const stepped = heldArrows.get(key);
       if (stepped === undefined) return;
       heldArrows.delete(key);
-      if (stepped) return;
-      if (key === "arrowleft") pendingArrowTap.x -= ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
-      else if (key === "arrowright") pendingArrowTap.x += ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
-      else if (key === "arrowup") pendingArrowTap.y -= ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
-      else if (key === "arrowdown") pendingArrowTap.y += ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
+      const remaining = ARROW_TAP_SECONDS - stepped;
+      if (remaining <= 0) return;
+      if (key === "arrowleft") pendingArrowTap.x -= ARROW_YAW_SPEED * remaining;
+      else if (key === "arrowright") pendingArrowTap.x += ARROW_YAW_SPEED * remaining;
+      else if (key === "arrowup") pendingArrowTap.y -= ARROW_PITCH_SPEED * remaining;
+      else if (key === "arrowdown") pendingArrowTap.y += ARROW_PITCH_SPEED * remaining;
     }
     function onFocusIn(event: FocusEvent) {
       if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) {
@@ -346,7 +347,7 @@ export function useLookAround(
       const vert = (heldArrows.has("arrowdown") ? 1 : 0) - (heldArrows.has("arrowup") ? 1 : 0);
       dx += horiz * ARROW_YAW_SPEED * dt;
       dy += vert * ARROW_PITCH_SPEED * dt;
-      for (const key of heldArrows.keys()) heldArrows.set(key, true);
+      for (const [key, stepped] of heldArrows) heldArrows.set(key, stepped + dt);
     }
     steerLook(dx, dy);
   }
