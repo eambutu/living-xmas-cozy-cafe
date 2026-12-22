@@ -219,11 +219,11 @@ function regressionCheck(comments, headRefOid) {
     const authorized = TRUSTED_ASSOCIATIONS.has(assoc) || Boolean(login && affectedContributors.has(login));
     if (!authorized) continue;
     if (!latestResponse || time >= latestResponse.time) {
-      latestResponse = { time, objection: isRegressionObjection(comment.body) };
+      latestResponse = { time, id: comment.id, objection: isRegressionObjection(comment.body) };
     }
   }
 
-  return { ...latestAlert, alertedAt, resolved: latestResponse?.objection === false, objection: latestResponse?.objection };
+  return { ...latestAlert, alertedAt, responseId: latestResponse?.id, resolved: latestResponse?.objection === false, objection: latestResponse?.objection };
 }
 
 function regressionBlocker(comments, headRefOid) {

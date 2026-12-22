@@ -59,8 +59,9 @@ test("both trusted reviews must positively confirm completion on this PR", () =>
 const AsyncFunction = (async () => {}).constructor;
 for (const workflow of ["merge-train"]) {
   const yaml = readFileSync(new URL(`../.github/workflows/${workflow}.yml`, import.meta.url), "utf8");
-  const script = yaml.split("script: |\n")[1].split(/\n(?= {0,11}\S)/)[0];
-  const run = new AsyncFunction("github", "context", "core", "require", script);
+  const requireFromRoot = createRequire(new URL("../package.json", import.meta.url));
+  const [checkReply, run] = yaml.split("script: |\n").slice(1).map(script =>
+    new AsyncFunction("github", "context", "core", "require", script.split(/\n(?= {0,11}\S)/)[0]));
   test(`${workflow} merges only the exact reviewed, eligible head`, async () => {
     const pr = {
       number: 7, state: "OPEN", baseRefName: "main", baseRefOid: "base", headRefOid: "head",
@@ -86,6 +87,7 @@ for (const workflow of ["merge-train"]) {
       const github = {
         graphql: async (query) => {
           assert.doesNotMatch(query, /mutation/);
+          if (context.payload.issue && !context.payload.comment) assert.doesNotMatch(query, /pullRequests\(/);
           return { repository: {
             pullRequests: { nodes: [{ ...pr, ...changes }], pageInfo: {} },
             pullRequest: { ...pr, ...changes },
@@ -116,7 +118,7 @@ for (const workflow of ["merge-train"]) {
           actions: { createWorkflowDispatch() {} },
         },
       };
-      await run(github, context, { info() {}, setOutput() {} }, createRequire(new URL("../package.json", import.meta.url)));
+      await run(github, context, { info() {}, setOutput() {} }, requireFromRoot);
       return merged;
     }
     assert.deepEqual(await merges([skipped]), []);
@@ -218,6 +220,15 @@ for (const workflow of ["merge-train"]) {
       const objection = { ...reply, body: "Do not merge.", createdAt: "2026-12-21T10:11:00Z" };
       const followUp = { ...reply, createdAt: "2026-12-21T10:12:00Z" };
       const reopened = [alertComment, reply, objection];
+      const relevant = (nodes) => checkReply({
+        rest: { pulls: { get: async () => ({ data }) }, issues: { listComments: "comments" } },
+        paginate: async () => nodes,
+      }, { ...context, payload: { ...context.payload, comment: { id: 42 } } }, {}, requireFromRoot);
+      assert.equal(await relevant([{ ...reply, id: 42 }]), false);
+      assert.equal(await relevant([alertComment, { ...reply, id: 42, author: { login: "random" } }]), false);
+      assert.equal(await relevant([alertComment, { ...reply, id: 42 }, objection]), false);
+      assert.equal(await relevant([alertComment, reply, { ...objection, id: 42 }]), true);
+      assert.equal(await relevant([...reopened, { ...followUp, id: 42 }]), true);
       assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: [reply] } }), []);
       assert.deepEqual(await merges([main, cozy], undefined, { comments: { nodes: reopened } }), []);
       assert.deepEqual(addedLabels, ["needs-regression-check"]);
