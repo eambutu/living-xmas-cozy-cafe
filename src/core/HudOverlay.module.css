@@ -12,12 +12,18 @@
     display: none;
   }
 
-  /* The center overlay and controls share one column, never an implicit second one. */
-  :has(> .controls) > * {
+  /* The controls span the center row, but open dialogs must receive taps first. */
+  .centerOverlay {
     grid-column: 1;
+    z-index: 20;
+
+    & > [role="dialog"] {
+      max-height: 100%;
+    }
   }
 
   :global(body:not(:has([data-court-dock]))) .controls {
+    grid-column: 1;
     grid-row: 2 / -1;
     min-height: 0;
     grid-template-rows: minmax(0, 1fr) auto auto;
