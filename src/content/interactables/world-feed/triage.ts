@@ -99,6 +99,7 @@ export function attentionItems(feed: Feed) {
       reasons.push("Review public question");
     }
     for (const pr of pulls) {
+      if (represented.has(pr.number)) continue;
       represented.add(pr.number);
       reasons.push(...pullReasons(pr));
     }
