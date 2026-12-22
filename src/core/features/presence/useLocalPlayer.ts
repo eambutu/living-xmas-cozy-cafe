@@ -119,11 +119,10 @@ export function useLocalPlayer(
     if (!seatId) lastStanding.current = position;
     const epoch = current.current.walkEpoch ?? 0;
     const nextSprinting = walking && sprinting ? true : undefined;
-    const sprintChanged = nextSprinting !== current.current.sprinting;
     patchLocal({ position, rotationY, seatId, activity: null, walking, coasting, sprinting: nextSprinting, walkEpoch: walking ? epoch : epoch + 1 });
     const now = performance.now();
-    // Never throttle a seat claim, release, sprint state transition, or the final step of a walk.
-    if (seatId !== undefined || sprintChanged || now - lastMoveSent.current >= 50) {
+    // Never throttle a seat claim, release or the final step of a walk.
+    if (seatId !== undefined || now - lastMoveSent.current >= 50) {
       send({ type: "move", position, rotationY, seatId, walking, coasting, sprinting: nextSprinting });
       lastMoveSent.current = now;
     }
