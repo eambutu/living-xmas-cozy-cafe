@@ -26,8 +26,9 @@ test("weather stays private, changes the window only on room confirmation and co
         calls++;
         if (calls === 1) {
           Object.assign(window, { locationTimeout: options.timeout });
-          window.setTimeout(() => denied({ code: 1 } as GeolocationPositionError), 25_000);
+          return;
         }
+        if (calls === 2) denied({ code: 1 } as GeolocationPositionError);
         else success({ coords: { latitude: 41.91732, longitude: -87.67238 } } as GeolocationPosition);
       },
     } });
@@ -74,6 +75,10 @@ test("weather stays private, changes the window only on room confirmation and co
   await expect(status.filter({ hasText: "Waiting for location" })).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { locationTimeout: number }).locationTimeout)).toBeGreaterThan(25_000);
   await page.clock.fastForward(25_000);
+  await expect(status.filter({ hasText: "Waiting for location" })).toBeVisible();
+  await page.clock.fastForward(35_000);
+  await expect(status.filter({ hasText: "request timed out" })).toBeVisible();
+  await run();
   await expect(status.filter({ hasText: "Location unavailable" })).toBeVisible();
   expect(queries).toEqual([]);
   await run();
@@ -88,7 +93,7 @@ test("weather stays private, changes the window only on room confirmation and co
   await chat.fill("/");
   await page.getByRole("option", { name: /\/weather/ }).tap();
   await expect(status.filter({ hasText: "Try /weather again" })).toBeVisible();
-  expect(await calls()).toBe(3);
+  expect(await calls()).toBe(4);
   await update("clear");
   await expect(status.filter({ hasText: "Room weather" })).toHaveText("Room weather: clear");
   await expect.poll(precipitation).toEqual([]);

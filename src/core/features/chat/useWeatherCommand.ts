@@ -49,8 +49,10 @@ export function useWeatherCommand() {
     pending.current = controller;
     window.clearTimeout(timer.current);
     setNotice("Waiting for location permission for Open-Meteo…");
+    // The browser's location timeout may exclude time spent in the permission prompt.
+    timer.current = window.setTimeout(() => finish("Location request timed out. Try /weather again."), 60_000);
     const value = await localWeather(controller.signal, () => {
-      // Give the forecast and room confirmation their own deadline after permission.
+      window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => finish(unavailable), 10_000);
       setNotice("Checking local weather with Open-Meteo…");
     }).catch(() => undefined);
