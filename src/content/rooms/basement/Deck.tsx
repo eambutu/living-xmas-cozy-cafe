@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { AdditiveBlending, InstancedMesh, Matrix4, Path, Vector2 } from "three";
 import { falloff, paint, usePainting } from "@sdk";
+import { ideaDrop } from "./Pods";
 
 function plates() {
   return paint(1536, 1536, c => {
@@ -44,25 +45,22 @@ function channel(side: number, color: string, points: [number, number][]) {
   return { path, color, packets: Math.ceil(path.getLength() / 2.4) };
 }
 
-// The idea drop taps into the left conduit just before the hologram.
-const branch: [number, number][] = [[2.94, 4.51], [2.94, 2.46], [2.35, 1.87]];
-const toFeed: [number, number][] = [
+// The pulse follows the left conduit from Idea Drop to the World Feed.
+export const intakeTrace: [number, number][] = [
+  [-ideaDrop.x, ideaDrop.z], [3.2, -0.66], [2.55, -0.01], [2.55, 1.25],
   [1.93, 1.87], [1.15, 1.87], [0.32, 1.04],
   [0.32, -0.52], [2.69, -2.89], [2.69, -5.12],
 ];
-export const intakeTrace = [...branch, ...toFeed];
 
 const channels = [-1, 1].flatMap(side => {
   const color = side < 0 ? "#53ffdd" : "#ad91ff";
   return [
     channel(side, color, [[6.44, -2.52], [5.73, -2.52], [5.26, -2.05]]),
     channel(side, color, [
-      [5.26, -4.33], [5.26, -2.05], [4.43, -1.22], [4.43, -0.66],
-      [3.2, -0.66], [2.55, -0.01], [2.55, 1.25], ...toFeed,
+      [5.26, -4.33], [5.26, -2.05], [4.43, -1.22], ...intakeTrace,
     ]),
   ];
 });
-channels.push(channel(-1, "#ffc769", [...branch, toFeed[0]]));
 
 function inlay(c: CanvasRenderingContext2D) {
   c.translate(768, 576);

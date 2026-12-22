@@ -1,5 +1,5 @@
 import type { Hearth } from "./hearth";
-import type { MessageBody, SpatialChatMessage } from "./protocol/chat";
+import { isChatEmoji, MAX_CHAT_REACTIONS, type ChatReactions, type MessageBody, type SpatialChatMessage } from "./protocol/chat";
 import { guestName, type Vec3 } from "./protocol/common";
 import { validateStickerBody } from "./handlers/stickers";
 import { isRoomWeather, WEATHER_KEY } from "./weather";
@@ -79,6 +79,14 @@ export function sanitizeMessageBody(raw: { text?: unknown; stickerId?: unknown }
   return text ? { text } : null;
 }
 
+function sanitizeReactions(raw: unknown): ChatReactions | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const entries = Object.entries(raw).filter(
+    (entry): entry is [string, ChatReactions[string]] => KEY_RE.test(entry[0]) && isChatEmoji(entry[1]),
+  );
+  return Object.fromEntries(entries.slice(0, MAX_CHAT_REACTIONS));
+}
+
 export function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
   if (!entry || typeof entry !== "object") return null;
   const raw = entry as Record<string, unknown>;
@@ -105,6 +113,7 @@ export function sanitizeChatEntry(entry: unknown): SpatialChatMessage | null {
     position: sanitizeVec3(raw.position),
     timestamp: raw.timestamp,
     mentions: body.text && Array.isArray(raw.mentions) ? raw.mentions : undefined,
+    reactions: sanitizeReactions(raw.reactions),
   };
 }
 

@@ -75,23 +75,6 @@ test("Factory lists open triage issues as intake without treating proposals as r
   expect(factory({ ...feed, issues: guest, pulls: [{ ...pull, checks: "failed" }] }).lanes["Needs Fix"]).toEqual(guest);
 });
 
-test("launchpad leads with café commands and copies scoped issue prompts", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.goto("/?open=agent-launchpad");
-  const sheet = page.getByRole("dialog", { name: "Idea Launchpad" });
-  await expect(sheet).toContainText(/Close this menu.+\/idea .+Idea Drop.+screens ideas.+\/factory.+GitHub Issue/);
-  const starter = sheet.getByRole("combobox", { name: "Starter prompt" });
-  for (const [index, idea] of ["snow globe", "reading loft", "sleeping cat"].entries()) {
-    await starter.selectOption({ index });
-    await sheet.getByRole("button", { name: "Copy prompt" }).click();
-    const prompt = await page.evaluate(() => navigator.clipboard.readText());
-    expect(prompt).toContain(repoUrl);
-    expect(prompt).toContain(idea);
-    expect(prompt).toMatch(/DESIGN\.md.+file one scoped GitHub Issue.+acceptance criteria/);
-    expect(prompt).not.toMatch(/fork|open a PR|pull request/i);
-  }
-});
-
 test("pull parser keeps same-repo maintainer PRs, filters untrusted fork PRs, and extracts linked roadmap issues", () => {
   const base = {
     number: 88, state: "open", title: "Keep factory view current", updated_at: "2026-12-20T18:00:00Z",
@@ -543,6 +526,19 @@ test("GitHub endpoint serves a cached feed with safe GitHub links", async ({ req
     expect(item).toHaveProperty("dependsOn");
   }
   expect(await (await request.get("/api/github/feed")).json()).toEqual(data);
+});
+
+test("Idea Drop replaces the launchpad and leaves the old postbox site walkable", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "basement")!;
+  const items = ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug);
+  expect(items.some(item => item.slug === "agent-launchpad")).toBe(false);
+  expect(items.filter(item => item.slug === "idea-intake")).toMatchObject([
+    { position: [-4.43, 0, -0.66] },
+  ]);
+  const floor = buildFloor(room, items);
+  expect(canStand([-4.43, 0, -0.66], floor)).toBe(false);
+  expect(canStand([-5.65, 0, -0.66], floor)).toBe(true);
+  expect(canStand([-2.94, 0, 4.51], floor)).toBe(true);
 });
 
 test("the stairwell, spawn and both pod approaches are clear of solid equipment", () => {

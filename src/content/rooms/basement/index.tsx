@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { defineRoom, paint, Precipitation, Scenery, usePainting, useRoomLighting, useRoomWeather, type Model } from "@sdk";
 import { VaultGlow } from "./VaultGlow";
 import { Deck } from "./Deck";
-import { desks, pods } from "./Pods";
+import { consoleDesk, pods } from "./Pods";
 import { racks, Servers } from "./Servers";
 import { Upstairs } from "./Stairwell";
 
@@ -133,15 +133,15 @@ function Basement() {
 export default defineRoom({
   slug: "basement",
   title: "Devin Cloud Basement",
-  hint: "Take a seat in a cloud pod at either desk.",
-  description: "Explore the Idea Launchpad, inspect the tavern hologram and read the World Feed.",
+  hint: "Take a seat in either cloud pod.",
+  description: "Share a suggestion at the Idea Drop, inspect the tavern hologram and read the World Feed.",
   customLighting: true,
   skyColor: "#10182f",
   spawnPosition: [-1.85, 0, 3.15],
   bounds: { minX: -6.54, maxX: 6.54, minZ: -4.84, maxZ: 5.28 },
   colliders: [
     { x: -6.88, z: 0.06, width: 1.13, depth: 0.68, rotationY: 1.02 },
-    ...racks, ...desks,
+    ...racks, consoleDesk,
     ...pods.map(({ x, z }) => ({ x, z, radius: 0.69 })),
     ...[-5.29, 5.29].map(x => ({ x, z: 2.69, radius: 0.65 })),
   ],

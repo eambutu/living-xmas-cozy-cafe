@@ -3,6 +3,8 @@ import { weatherCondition } from "../src/core/features/chat/localWeather";
 import { weatherCooldown } from "../party/weather";
 import { observeWorld } from "./world";
 
+test.use({ hasTouch: true, viewport: { width: 375, height: 720 } });
+
 test("weather groups WMO readings without mistaking invalid responses for clear skies", () => {
   expect([0, 1, 2, 3, 45, 48].map(weatherCondition)).toEqual(["clear", "clear", "cloudy", "cloudy", "cloudy", "cloudy"]);
   for (const code of [51, 56, 61, 67, 82, 95, 97, 99]) expect(weatherCondition(code)).toBe("rain");
@@ -76,7 +78,8 @@ test("weather stays private, changes the window only on room confirmation and co
   expect(await precipitation()).toEqual(["weather-snow"]);
   update("rain");
   await expect.poll(precipitation).toEqual(["weather-rain"]);
-  await run();
+  await chat.fill("/");
+  await page.getByRole("option", { name: /\/weather/ }).tap();
   await expect(status.filter({ hasText: "Try /weather again" })).toBeVisible();
   expect(await calls()).toBe(3);
   update("clear");
