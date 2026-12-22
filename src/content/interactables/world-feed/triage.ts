@@ -16,9 +16,9 @@ const statusPrefix = /^(?:(?:we(?:['’]re| are)|this is|it is) )?(?:(?:still|cu
 
 function decisionWait(lead: string) {
   const wait = lead.match(/^(?:waiting (?:on|for)|awaiting|pending) (?:an? |the )?(.+)$/i);
-  if (!wait) return false;
+  if (!wait || /\b(?:no longer|not) (?:needed|required|necessary)\b/i.test(lead)) return false;
   // Match an automated actor, not a prefix of a person's title (e.g. build lead).
-  const actor = lead.match(/\b(?:from|by) (?:the )?(.+?)(?: (?:on|for|to|before|about|regarding)\b|$)/i)?.[1];
+  const actor = lead.match(/\b(?:from|by) (?:the )?(.+?)(?: (?:of|on|for|to|before|about|regarding)\b|$)/i)?.[1];
   if (actor && /\b(?:ci|automation|github actions|bot|checks?|pipeline|suite|workflow|system)$/i.test(actor)) return false;
   const [object] = wait[1].split(/:| (?:of|on|for|from|to|before|about|regarding|by)\b/i, 1);
   return /^(?:(?:final|owner['’]?s?|product|design|manual) ){0,2}(?:approval|decision|input|clarification|sign-off|owner)$/i.test(object);
