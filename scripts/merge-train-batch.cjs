@@ -1,6 +1,15 @@
 "use strict";
 
 const MAX_BATCH_SIZE = 6;
+const RELEASE_TRAIN_WORKFLOW_ID = "release-train.yml";
+const RELEASE_TRAIN_MIN_INTERVAL_MS = 15 * 60 * 1000;
+const ACTIVE_WORKFLOW_RUN_STATUSES = new Set([
+  "queued",
+  "in_progress",
+  "requested",
+  "waiting",
+  "pending",
+]);
 const ANSI_RE = /\u001b\[[0-9;]*[a-zA-Z]/g;
 
 function failureMarkerForSha(headSha) {
@@ -250,8 +259,118 @@ async function squashMergePr(
   throw timeoutErr;
 }
 
+function evaluateReleaseTrainDispatch(
+  workflowRuns,
+  { nowMs = Date.now(), minIntervalMs = RELEASE_TRAIN_MIN_INTERVAL_MS } = {},
+) {
+  const runs = Array.isArray(workflowRuns) ? workflowRuns : [];
+  const activeRun = runs.find((run) =>
+    ACTIVE_WORKFLOW_RUN_STATUSES.has(String(run?.status || "").toLowerCase()),
+  );
+  if (activeRun) {
+    return {
+      shouldDispatch: false,
+      reason: "active_run",
+      activeRunId: activeRun.id ?? null,
+      activeStatus: activeRun.status ?? null,
+      latestRunId: activeRun.id ?? null,
+      elapsedMs: null,
+      remainingMs: null,
+    };
+  }
+
+  let latestMs = -Infinity;
+  let latestRunId = null;
+  for (const run of runs) {
+    let runMs = -Infinity;
+    for (const ts of [run?.run_started_at, run?.created_at]) {
+      if (!ts) continue;
+      const parsed = Date.parse(ts);
+      if (Number.isFinite(parsed) && parsed > runMs) {
+        runMs = parsed;
+      }
+    }
+    if (runMs > latestMs) {
+      latestMs = runMs;
+      latestRunId = run?.id ?? null;
+    }
+  }
+
+  if (!Number.isFinite(latestMs)) {
+    return {
+      shouldDispatch: true,
+      reason: "no_recent_runs",
+      activeRunId: null,
+      activeStatus: null,
+      latestRunId: null,
+      elapsedMs: null,
+      remainingMs: 0,
+    };
+  }
+
+  const elapsedMs = nowMs - latestMs;
+  if (elapsedMs < minIntervalMs) {
+    return {
+      shouldDispatch: false,
+      reason: "throttled",
+      activeRunId: null,
+      activeStatus: null,
+      latestRunId,
+      elapsedMs,
+      remainingMs: minIntervalMs - elapsedMs,
+    };
+  }
+
+  return {
+    shouldDispatch: true,
+    reason: "interval_elapsed",
+    activeRunId: null,
+    activeStatus: null,
+    latestRunId,
+    elapsedMs,
+    remainingMs: 0,
+  };
+}
+
+async function maybeDispatchReleaseTrain(
+  github,
+  {
+    owner,
+    repo,
+    workflowId = RELEASE_TRAIN_WORKFLOW_ID,
+    ref = "main",
+    nowMs = Date.now(),
+    minIntervalMs = RELEASE_TRAIN_MIN_INTERVAL_MS,
+  } = {},
+) {
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    owner,
+    repo,
+    workflow_id: workflowId,
+    per_page: 20,
+  });
+  const decision = evaluateReleaseTrainDispatch(data?.workflow_runs || [], {
+    nowMs,
+    minIntervalMs,
+  });
+  if (!decision.shouldDispatch) {
+    return { dispatched: false, ...decision };
+  }
+
+  await github.rest.actions.createWorkflowDispatch({
+    owner,
+    repo,
+    workflow_id: workflowId,
+    ref,
+  });
+  return { dispatched: true, ...decision };
+}
+
 module.exports = {
   MAX_BATCH_SIZE,
+  RELEASE_TRAIN_WORKFLOW_ID,
+  RELEASE_TRAIN_MIN_INTERVAL_MS,
+  ACTIVE_WORKFLOW_RUN_STATUSES,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
@@ -261,4 +380,6 @@ module.exports = {
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,
+  evaluateReleaseTrainDispatch,
+  maybeDispatchReleaseTrain,
 };

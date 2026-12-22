@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const {
   MAX_BATCH_SIZE,
+  RELEASE_TRAIN_WORKFLOW_ID,
+  RELEASE_TRAIN_MIN_INTERVAL_MS,
   failureMarkerForSha,
   parseBatchPrInput,
   selectBatch,
@@ -16,6 +18,8 @@ const {
   formatEjectionComment,
   isStackedAsyncMergeError,
   squashMergePr,
+  evaluateReleaseTrainDispatch,
+  maybeDispatchReleaseTrain,
 } = require("./merge-train-batch.cjs");
 
 test("parseBatchPrInput parses, trims, deduplicates, and ignores invalid tokens", () => {
@@ -201,8 +205,167 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /formatEjectionComment/);
   assert.match(workflow, /extractPlaywrightFailures/);
   assert.match(workflow, /squashMergePr/);
+  assert.match(workflow, /maybeDispatchReleaseTrain/);
   assert.match(workflow, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
   assert.match(workflow, /--subset=full --shard=\$\{\{\s*matrix\.shard\s*\}\}\/8/);
+});
+
+test("evaluateReleaseTrainDispatch dispatches when no runs exist or >=15 minutes elapsed", () => {
+  const nowMs = Date.parse("2026-12-22T06:30:00Z");
+
+  assert.equal(RELEASE_TRAIN_WORKFLOW_ID, "release-train.yml");
+  assert.equal(RELEASE_TRAIN_MIN_INTERVAL_MS, 15 * 60 * 1000);
+
+  const empty = evaluateReleaseTrainDispatch([], { nowMs });
+  assert.equal(empty.shouldDispatch, true);
+  assert.equal(empty.reason, "no_recent_runs");
+
+  const exactBoundary = evaluateReleaseTrainDispatch(
+    [
+      {
+        id: 101,
+        status: "completed",
+        created_at: "2026-12-22T06:15:00Z",
+        run_started_at: "2026-12-22T06:15:00Z",
+      },
+    ],
+    { nowMs },
+  );
+  assert.equal(exactBoundary.shouldDispatch, true);
+  assert.equal(exactBoundary.reason, "interval_elapsed");
+  assert.equal(exactBoundary.elapsedMs, RELEASE_TRAIN_MIN_INTERVAL_MS);
+  assert.equal(exactBoundary.remainingMs, 0);
+});
+
+test("evaluateReleaseTrainDispatch skips when a release-train run is active or within 15-minute throttle", () => {
+  const nowMs = Date.parse("2026-12-22T06:30:00Z");
+
+  for (const status of ["queued", "in_progress", "requested", "waiting", "pending"]) {
+    const res = evaluateReleaseTrainDispatch(
+      [
+        {
+          id: 200,
+          status: "completed",
+          created_at: "2026-12-22T05:00:00Z",
+        },
+        {
+          id: 201,
+          status,
+          created_at: "2026-12-22T05:30:00Z",
+        },
+      ],
+      { nowMs },
+    );
+    assert.equal(res.shouldDispatch, false);
+    assert.equal(res.reason, "active_run");
+    assert.equal(res.activeRunId, 201);
+    assert.equal(res.activeStatus, status);
+  }
+
+  const throttled = evaluateReleaseTrainDispatch(
+    [
+      {
+        id: 301,
+        status: "completed",
+        created_at: "2026-12-22T05:00:00Z",
+      },
+      {
+        id: 302,
+        status: "completed",
+        created_at: "2026-12-22T06:15:01Z",
+      },
+    ],
+    { nowMs },
+  );
+  assert.equal(throttled.shouldDispatch, false);
+  assert.equal(throttled.reason, "throttled");
+  assert.equal(throttled.latestRunId, 302);
+  assert.equal(throttled.remainingMs, 1000);
+
+  const rerunThrottled = evaluateReleaseTrainDispatch(
+    [
+      {
+        id: 303,
+        status: "completed",
+        created_at: "2026-12-22T05:00:00Z",
+        run_started_at: "2026-12-22T06:25:00Z",
+      },
+    ],
+    { nowMs },
+  );
+  assert.equal(rerunThrottled.shouldDispatch, false);
+  assert.equal(rerunThrottled.reason, "throttled");
+  assert.equal(rerunThrottled.remainingMs, 10 * 60 * 1000);
+});
+
+test("maybeDispatchReleaseTrain lists runs and dispatches release-train.yml on main only when due", async () => {
+  const nowMs = Date.parse("2026-12-22T06:30:00Z");
+  const listCalls = [];
+  const dispatchCalls = [];
+
+  const makeGithub = (workflowRuns) => ({
+    rest: {
+      actions: {
+        listWorkflowRuns: async (params) => {
+          listCalls.push(params);
+          return { data: { workflow_runs: workflowRuns } };
+        },
+        createWorkflowDispatch: async (params) => {
+          dispatchCalls.push(params);
+        },
+      },
+    },
+  });
+
+  const due = await maybeDispatchReleaseTrain(
+    makeGithub([
+      {
+        id: 401,
+        status: "completed",
+        created_at: "2026-12-22T06:10:00Z",
+      },
+    ]),
+    { owner: "eambutu", repo: "living-xmas-cozy-cafe", nowMs },
+  );
+  assert.equal(due.dispatched, true);
+  assert.equal(due.reason, "interval_elapsed");
+  assert.equal(listCalls.length, 1);
+  assert.equal(listCalls[0].workflow_id, "release-train.yml");
+  assert.equal(dispatchCalls.length, 1);
+  assert.deepEqual(dispatchCalls[0], {
+    owner: "eambutu",
+    repo: "living-xmas-cozy-cafe",
+    workflow_id: "release-train.yml",
+    ref: "main",
+  });
+
+  const active = await maybeDispatchReleaseTrain(
+    makeGithub([
+      {
+        id: 402,
+        status: "in_progress",
+        created_at: "2026-12-22T06:00:00Z",
+      },
+    ]),
+    { owner: "eambutu", repo: "living-xmas-cozy-cafe", nowMs },
+  );
+  assert.equal(active.dispatched, false);
+  assert.equal(active.reason, "active_run");
+  assert.equal(dispatchCalls.length, 1);
+
+  const recent = await maybeDispatchReleaseTrain(
+    makeGithub([
+      {
+        id: 403,
+        status: "completed",
+        created_at: "2026-12-22T06:20:00Z",
+      },
+    ]),
+    { owner: "eambutu", repo: "living-xmas-cozy-cafe", nowMs },
+  );
+  assert.equal(recent.dispatched, false);
+  assert.equal(recent.reason, "throttled");
+  assert.equal(dispatchCalls.length, 1);
 });
 
 test("isStackedAsyncMergeError matches only 403 stacked/async merge rejections", () => {

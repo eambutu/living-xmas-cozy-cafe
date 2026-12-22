@@ -741,6 +741,7 @@ jobs:
               extractPlaywrightFailures,
               formatEjectionComment,
               squashMergePr,
+              maybeDispatchReleaseTrain,
             } = require("./scripts/merge-train-batch.cjs");
 
             const { owner, repo } = context.repo;
@@ -1009,6 +1010,31 @@ jobs:
                 core.info("Dispatched build-ci-image.yml on main after GITHUB_TOKEN merge.");
               } catch (err) {
                 core.warning(`Could not dispatch build-ci-image.yml: ${err.message}`);
+              }
+            }
+
+            if (mergedCount > 0) {
+              try {
+                const releaseRes = await maybeDispatchReleaseTrain(github, {
+                  owner,
+                  repo,
+                });
+                if (releaseRes.dispatched) {
+                  core.info(
+                    `Dispatched release-train.yml on main after ${mergedCount} merge(s) (${releaseRes.reason}).`,
+                  );
+                } else if (releaseRes.reason === "active_run") {
+                  core.info(
+                    `Skipping release-train.yml dispatch — run ${releaseRes.activeRunId || "unknown"} is already ${releaseRes.activeStatus || "active"}.`,
+                  );
+                } else {
+                  const waitSec = Math.ceil((releaseRes.remainingMs || 0) / 1000);
+                  core.info(
+                    `Skipping release-train.yml dispatch — throttled (${waitSec}s remaining in 15-minute window after run ${releaseRes.latestRunId || "unknown"}).`,
+                  );
+                }
+              } catch (err) {
+                core.warning(`Could not dispatch release-train.yml: ${err.message}`);
               }
             }
 
