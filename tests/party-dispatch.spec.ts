@@ -710,15 +710,24 @@ test("carried snowballs can be aimed and thrown in non-snowy rooms and melt on a
   expect(danState.snowballMeltsAt).toBeUndefined();
   expect(broadcasts.some(({ msg }) => msg.type === "player_updated" && msg.player.id === dan.id)).toBe(true);
 
-  // Hibernation restore re-registers the melt alarm.
+  // Hibernation restore re-registers the melt alarm and broadcasts expiry even without prior relay state.
   const eve = createFakeRoomConnection("eve").conn;
   const restoredAt = Date.now() + 12_000;
-  snowballs.onRestore?.(ctx, eve, {
-    seen: Date.now(),
-    player: { ...carolState, id: eve.id, snowball: "held", snowballMeltsAt: restoredAt },
+  const restoredPlayers = new Map<string, PlayerState>([
+    [eve.id, { ...carolState, id: eve.id, snowball: "held", snowballMeltsAt: restoredAt }],
+  ]);
+  const restoredBroadcasts: { msg: ServerMessage; exclude?: string[] }[] = [];
+  const traffic = createRoomTraffic(restoredPlayers, (msg, exclude) => {
+    restoredBroadcasts.push({ msg, exclude });
   });
+  const restoredCtx: RoomContext = { ...ctx, players: restoredPlayers, flushPlayer: traffic.flushPlayer };
+  snowballs.onRestore?.(restoredCtx, eve, { seen: Date.now(), player: restoredPlayers.get(eve.id)! });
   expect(snowballs.nextAlarmAt?.()).toBe(restoredAt);
-  snowballs.onClose?.(ctx, eve.id, 1000);
+  await snowballs.onAlarm?.(restoredCtx, restoredAt);
+  expect(restoredPlayers.get(eve.id)?.snowball).toBeUndefined();
+  expect(restoredBroadcasts).toEqual([
+    { msg: { type: "player_updated", player: restoredPlayers.get(eve.id)! }, exclude: undefined },
+  ]);
   expect(snowballs.nextAlarmAt?.()).toBeUndefined();
 });
 

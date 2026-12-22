@@ -93,9 +93,9 @@ export function createRoomTraffic(
   }
 
   function flushPlayer(connId: string, echo = false) {
-    const entry = eventWindow.get(connId);
     const player = players.get(connId);
-    if (!entry || !player) return;
+    if (!player) return;
+    const entry = windowFor(connId);
     if (entry.pendingRelay) {
       clearTimeout(entry.pendingRelay.timer);
       echo ||= entry.pendingRelay.echo;
