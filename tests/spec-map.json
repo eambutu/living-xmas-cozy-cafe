@@ -271,6 +271,15 @@
         "mobile-voice.spec.ts"
       ]
     },
+    "tennis": {
+      "paths": [
+        "party/handlers/tennis.ts",
+        "party/tennis.ts",
+        "src/sdk/exports/tennis.ts",
+        "src/content/rooms/tennis/**"
+      ],
+      "specs": ["tennis.spec.ts"]
+    },
     "namespace": {
       "paths": [
         "party/handlers/namespace.ts",

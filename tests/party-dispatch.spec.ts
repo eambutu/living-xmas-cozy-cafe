@@ -404,6 +404,31 @@ test("only the rink referee can publish hockey, including late joins and disconn
   expect(storage.data.has(STORAGE_STATE_PREFIX + ctx.roomName + ":hockey")).toBe(false);
 });
 
+test("tennis survives room hibernation, rejects guest scores and prunes missing players", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext("tennis");
+  const { dispatch } = createRoomDispatcher();
+  const { conn } = createFakeRoomConnection("pip");
+  await dispatch(ctx, conn, { type: "join", name: "Pip", position: [-4, 0, 0] });
+  broadcasts.length = 0;
+  await dispatch(ctx, conn, { type: "ns_state_set", namespace: "tennis", key: "match", value: { score: 99 } });
+  expect(broadcasts).toHaveLength(0);
+  await dispatch(ctx, conn, {
+    type: "ns_event", namespace: "tennis", event: "play", payload: { action: "join", size: 2 },
+  });
+  const restored = createRoomDispatcher();
+  const welcome: WelcomeDraft = {
+    type: "welcome", selfId: "jun", players: {}, recentChat: [], roomState: {}, serverTime: Date.now(),
+  };
+  for (const handler of restored.handlers) await handler.onStart?.(ctx);
+  for (const handler of restored.handlers) await handler.onAlarm?.(ctx, Date.now());
+  for (const handler of restored.handlers) handler.onWelcome?.(ctx, createFakeRoomConnection("jun").conn, welcome);
+  expect(welcome.roomState.tennis.match).toMatchObject({ phase: "waiting", teams: { west: ["pip"], east: [] } });
+  ctx.players.clear();
+  for (const handler of restored.handlers) await handler.onAlarm?.(ctx, Date.now());
+  expect(broadcasts.at(-1)?.msg).toMatchObject({ type: "ns_state_updated", namespace: "tennis", key: "match", value: null });
+  expect(storage.data.has("tennis-match")).toBe(false);
+});
+
 test("rapid snowball pose changes share the normal player relay", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("town-square");
   const { dispatch } = createRoomDispatcher();
