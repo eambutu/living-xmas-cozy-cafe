@@ -1396,7 +1396,11 @@ test("chat keeps invalid and cancelled ideas local without changing ordinary mes
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(requests).toEqual([]);
-  await send("/ideaLater");
+  await chat.fill("/ideaLater");
+  const nametag = page.locator("[data-avatar-id]");
+  await expect(nametag).toContainText("Typing in chat…");
+  await chat.press("Enter");
+  await expect(nametag).not.toContainText("Typing in chat…");
   await expect.poll(() => broadcasts).toEqual([
     { type: "chat", text: "hello" }, { type: "chat", text: "/ideaLater" },
   ]);
