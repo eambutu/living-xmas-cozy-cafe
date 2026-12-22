@@ -23,8 +23,10 @@ export interface Change {
   createdAt?: string;
   mergedAt?: string;
   closedAt?: string;
-  checksStartedAt?: string;
-  checksCompletedAt?: string;
+  stageChanges?: {
+    stage: "Intake" | "Queued" | "Building" | "Open PR" | "Checks pending" | "Needs Fix" | "Ready / In Review" | "Checks passed";
+    at: string;
+  }[];
   author: string;
   updatedAt: string;
   url: string;
@@ -44,7 +46,6 @@ export interface AttentionQuestion {
 }
 
 export interface RoadmapItem extends Change {
-  stageChanges?: { stage: "Intake" | "Queued" | "Building"; at: string }[];
   requester?: string;
   attentionQuestion?: AttentionQuestion;
   triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };

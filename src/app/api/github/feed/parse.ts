@@ -389,26 +389,62 @@ export function parsePull(row: unknown): Change[] {
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
 }
 
-// Only project lifecycle labels onto already-screened issues. Never publish
+// Only project lifecycle events onto already-screened items. Never publish
 // the event's nested issue, actor, or arbitrary label text.
-export function addStageChanges(items: Map<number, RoadmapItem>, events: unknown) {
+export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: unknown) {
   if (!Array.isArray(events)) return;
+  const items = new Map([...issues, ...pulls].map(item => [item.number, item]));
   for (const event of events) {
-    if (!record(event) || event.event !== "labeled" || !record(event.issue) ||
-        typeof event.issue.number !== "number" || !record(event.label) || typeof event.label.name !== "string" ||
+    if (!record(event) || !record(event.issue) || typeof event.issue.number !== "number" ||
         typeof event.created_at !== "string" || !Number.isFinite(Date.parse(event.created_at))) continue;
     const item = items.get(event.issue.number);
     if (!item) continue;
+    const at = new Date(event.created_at).toISOString();
+    if ((item.createdAt && at < item.createdAt) || (item.mergedAt && at > item.mergedAt)) continue;
+    if (!("area" in item)) {
+      const stage = event.event === "ready_for_review" ? "Open PR" : event.event === "convert_to_draft" ? "Building" : null;
+      if (stage) (item.stageChanges ??= []).push({ stage, at });
+      continue;
+    }
+    if (event.event !== "labeled" || !record(event.label) || typeof event.label.name !== "string") continue;
     const label = event.label.name.toLowerCase();
     const stage = label === "intake" || label === "status:triage" ? "Intake"
-      : label === "status:ready" ? "Queued" : label === "status:in-progress" ? "Building" : null;
-    if (stage) (item.stageChanges ??= []).push({ stage, at: new Date(event.created_at).toISOString() });
+      : label === "status:ready" || label === "status:queued" ? "Queued" : label === "status:in-progress" ? "Building" : null;
+    if (stage) (item.stageChanges ??= []).push({ stage, at });
+  }
+}
+
+// Keep previous heads and merged PRs in the same bounded workflow window.
+// Only an explicit PR association proves ownership across head changes.
+export function addCheckHistory(item: Change, row: unknown, runs: unknown) {
+  if (!record(row) || !record(row.head) || !record(runs) || !Array.isArray(runs.workflow_runs)) return;
+  const opened = item.createdAt ? Date.parse(item.createdAt) : -Infinity;
+  const until = Math.min(Date.now(), item.mergedAt ? Date.parse(item.mergedAt) : Infinity);
+  let nextStart = Infinity;
+  for (const run of runs.workflow_runs) {
+    if (!record(run) || typeof run.created_at !== "string" || !Array.isArray(run.pull_requests) ||
+        !run.pull_requests.some((pr: unknown) => record(pr) && pr.number === item.number)) continue;
+    const start = Date.parse(run.created_at);
+    if (!Number.isFinite(start) || start < opened || start > until) continue;
+    const changes = item.stageChanges ??= [];
+    changes.push({ stage: "Checks pending", at: new Date(start).toISOString() });
+    const end = typeof run.updated_at === "string" ? Date.parse(run.updated_at) : NaN;
+    // A superseded run finishing late doesn't change the newer run's stage.
+    if (run.status === "completed" && end >= start && end <= until && end < nextStart) {
+      const at = new Date(end).toISOString();
+      if (run.conclusion === "failure" || run.conclusion === "timed_out") changes.push({ stage: "Needs Fix", at });
+      if (run.conclusion === "success") {
+        const ready = nextStart === Infinity && run.head_sha === row.head.sha && item.checks === "passed";
+        changes.push({ stage: ready ? "Ready / In Review" : "Checks passed", at });
+      }
+    }
+    nextStart = start;
   }
 }
 
 // Only CI Guardrails for this PR and this exact head can indicate readiness.
 // GitHub returns newest runs first; never fall through a cancellation to older green CI.
-export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts" | "checksStartedAt" | "checksCompletedAt"> {
+export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: unknown[] = []): Pick<Change, "checks" | "conflicts"> {
   if (!record(row) || !record(row.head) || typeof row.head.sha !== "string" || !row.head.sha) {
     return { checks: "unknown" };
   }
@@ -434,20 +470,17 @@ export function pullChecks(row: unknown, runs: unknown, detail: unknown, rows: u
   const age = typeof run.updated_at === "string" ? Date.now() - Date.parse(run.updated_at) : NaN;
   if (!Number.isFinite(age) || age < 0) return { conflicts, checks: "unknown" };
   if (age >= 24 * 60 * 60_000) return { conflicts, checks: "stale" };
-  const checksStartedAt = typeof run.created_at === "string" && Number.isFinite(Date.parse(run.created_at))
-    ? new Date(run.created_at).toISOString() : undefined;
   if (run.status === "completed") {
-    const times = { checksStartedAt, checksCompletedAt: String(run.updated_at) };
     // A closed sibling may be outside the pull window. Never infer green.
     if (run.conclusion === "success" && Array.isArray(run.pull_requests) && run.pull_requests.length) {
-      return { ...times, conflicts, checks: current && detail.mergeable === true ? "passed" : "merge-unconfirmed" };
+      return { conflicts, checks: current && detail.mergeable === true ? "passed" : "merge-unconfirmed" };
     }
-    if (run.conclusion === "failure" || run.conclusion === "timed_out") return { ...times, conflicts, checks: "failed" };
+    if (run.conclusion === "failure" || run.conclusion === "timed_out") return { conflicts, checks: "failed" };
     if (run.conclusion === "cancelled") return { conflicts, checks: "cancelled" };
   } else if (run.status === "in_progress") {
-    return { checksStartedAt, conflicts, checks: "running" };
+    return { conflicts, checks: "running" };
   } else if (["queued", "waiting", "pending", "requested"].includes(String(run.status))) {
-    return { checksStartedAt, conflicts, checks: "pending" };
+    return { conflicts, checks: "pending" };
   }
   return { conflicts, checks: "unknown" };
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addStageChanges, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
 import { factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
@@ -109,7 +109,9 @@ function activityFeed(): WorldFeed {
   issues[3].stageChanges = [{ stage: "Queued", at: at(52) }, { stage: "Queued", at: at(55) }];
   const [pull] = parsePull({ ...row, number: 47, title: "Add seats", body: "Closes #43", created_at: at(40) });
   return { sampleIssues: false, samplePulls: false, issues, pulls: [
-    { ...pull, checks: "passed", checksStartedAt: at(42), checksCompletedAt: at(50) },
+    { ...pull, checks: "passed", stageChanges: [
+      { stage: "Checks pending", at: at(42) }, { stage: "Ready / In Review", at: at(50) },
+    ] },
   ] };
 }
 
@@ -119,13 +121,63 @@ test("TV keeps four actual stage changes, not edits, duplicate labels or linked 
   expect(events()).toEqual([[45, "Queued"], [43, "Ready / In Review"], [42, "Shipped"], [44, "Building"]]);
   feed.issues[4].updatedAt = "2026-12-21T00:00:00Z";
   feed.issues = [feed.issues[1], feed.issues[4]];
-  expect(events()).toEqual([[43, "Ready / In Review"], [43, "Checks pending"], [43, "Open PR"]]);
+  expect(events()).toEqual([[43, "Ready / In Review"], [43, "Checks pending"], [43, "PR opened"]]);
   feed.issues[0] = { ...feed.issues[0], state: "closed", status: "Shipped", closedAt: "2026-12-20T18:38:00Z" };
   expect(events()).toEqual([[43, "Shipped"]]);
   feed.issues.shift();
   feed.pulls = [];
   expect(events()).toEqual([]);
   expect(wallActivity(sampleFeed).rows).toHaveLength(4);
+});
+
+test("TV dates intake and queue entries to labels, not creation or today's blockers", () => {
+  const created_at = "2026-12-20T09:00:00Z";
+  const row = { state: "open", title: "Window seats", updated_at: created_at, created_at };
+  const issues = [
+    ...parseIssue({ ...row, number: 1, labels: ["status:triage"] }),
+    ...parseIssue({ ...row, number: 2, labels: ["roadmap", "status:queued"], body: "Depends on #1" }),
+  ];
+  const feed = { issues, pulls: [], sampleIssues: false, samplePulls: false };
+  expect(wallActivity(feed).rows).toEqual([]);
+  const intake = "2026-12-20T10:00:00Z";
+  const queued = "2026-12-20T11:00:00Z";
+  addStageChanges(issues, [], [
+    { issue: { number: 1 }, event: "labeled", label: { name: "status:triage" }, created_at: intake },
+    { issue: { number: 2 }, event: "labeled", label: { name: "status:queued" }, created_at: queued },
+  ]);
+  const { rows, lanes } = wallActivity(feed);
+  expect(lanes.Blocked).toEqual([issues[1]]);
+  expect(rows.map(({ stage, at }) => [stage, at])).toEqual([["Queued", Date.parse(queued)], ["Intake", Date.parse(intake)]]);
+});
+
+test("TV retains draft and workflow transitions through a new head and merge", () => {
+  const at = (hour: number) => "2026-12-20T" + hour + ":00:00Z";
+  const row = { number: 51, state: "open", title: "Window seats", labels: ["area:rooms"],
+    created_at: at(10), updated_at: at(17), head: { sha: "new" } };
+  const pulls = parsePull(row);
+  const feed = { issues: [], pulls, sampleIssues: false, samplePulls: false };
+  const events = () => wallActivity(feed).rows.map(({ stage, at }) => [stage, at]);
+  addStageChanges([], pulls, [
+    { issue: { number: 51 }, event: "ready_for_review", created_at: at(12) },
+    { issue: { number: 51 }, event: "convert_to_draft", created_at: at(11) },
+  ]);
+  expect(events()).toEqual([["Open PR", Date.parse(at(12))], ["Building", Date.parse(at(11))], ["PR opened", Date.parse(at(10))]]);
+  const run = { status: "completed", conclusion: "failure", pull_requests: [{ number: 51 }], head_sha: "old",
+    created_at: at(13), updated_at: at(14) };
+  const runs = { workflow_runs: [
+    { ...run, head_sha: "new", created_at: at(15), updated_at: at(16), conclusion: "success" },
+    { ...run, pull_requests: [{ number: 52 }] },
+    run,
+    { ...run, created_at: at(12), updated_at: at(16) },
+  ] };
+  pulls[0].checks = "passed";
+  addCheckHistory(pulls[0], row, runs);
+  expect(events()).toEqual([["Ready / In Review", Date.parse(at(16))], ["Checks pending", Date.parse(at(15))],
+    ["Needs Fix", Date.parse(at(14))], ["Checks pending", Date.parse(at(12))]]);
+  pulls[0] = parsePull({ ...row, state: "closed", merged_at: at(17) })[0];
+  addCheckHistory(pulls[0], row, runs);
+  expect(events()).toEqual([["Shipped", Date.parse(at(17))], ["Checks passed", Date.parse(at(16))],
+    ["Checks pending", Date.parse(at(15))], ["Needs Fix", Date.parse(at(14))]]);
 });
 
 test("the curved TV paints four stage changes and all counts instead of mode tabs", async ({ page }) => {

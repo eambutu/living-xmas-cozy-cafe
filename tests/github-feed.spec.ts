@@ -295,7 +295,7 @@ test("feed authenticates with GitHub App read token and fetches health fallback 
     expect(feed.health).toEqual({ queueMinutes: 0.25, mergesPerHour: 6.5, redMinutes: 0, generatedAt: nowIso });
     expect(feed.recentCi).toEqual({ passed: 1, completed: 2 });
     expect(feed.pulls[0].checks).toBe("running");
-    expect(feed.pulls[0].checksStartedAt).toBe(nowIso);
+    expect(feed.pulls[0].stageChanges).toEqual([{ stage: "Checks pending", at: nowIso }]);
     expect(feed.issues.flatMap(item => item.stageChanges ?? [])).toEqual([{ stage: "Queued", at: nowIso }]);
     expect(feed.issues[0].triageNote?.snippet).toBe("Waiting on an owner decision.");
     expect(feed.issues[0].attentionQuestion).toBeUndefined();

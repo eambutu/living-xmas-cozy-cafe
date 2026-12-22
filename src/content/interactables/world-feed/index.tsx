@@ -12,7 +12,7 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { DeclineReasonLine } from "./DeclineReason";
-import { wallActivity } from "./activity";
+import { wallActivity, type ActivityStage } from "./activity";
 import { clipTitle } from "./SideMonitor";
 import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
@@ -459,7 +459,8 @@ const radius = 9;
 const arc = 0.96;
 const width = 1728;
 const height = 600;
-const stageColors: Record<Stage, string> = {
+const stageColors: Record<ActivityStage, string> = {
+  "PR opened": "#c6b2ff", "Checks passed": "#d4baff",
   Intake: "#85e7f8", Blocked: "#ffb398", Queued: "#ffda83", Building: "#88caff", "Open PR": "#c6b2ff",
   "Checks pending": "#a6dfff", "Needs Fix": "#ff9e98", "Ready / In Review": "#d4baff", Shipped: "#74f4ca", Declined: "#e5cbd6",
 };
