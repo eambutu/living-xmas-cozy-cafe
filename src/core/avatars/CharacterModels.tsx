@@ -167,7 +167,8 @@ const elbowPoint = new THREE.Vector3();
 const segmentDir = new THREE.Vector3();
 const ikScratch = createArmIkScratch();
 
-function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: {
+function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, snowball }: {
+  snowball?: PlayerState["snowball"];
   activity?: ActivityPose;
   lighter?: ReactNode;
   side: number;
@@ -227,6 +228,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       reach.y = THREE.MathUtils.lerp(reach.y, 0.756 + stroke * 0.035, typing);
       reach.z = THREE.MathUtils.lerp(reach.z, 0.47, typing);
     }
+    if (snowball) reach.set(side * 0.52, snowball === "aiming" ? 1.08 : 0.72, 0.38);
     const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
@@ -259,6 +261,12 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
       <group ref={upperMarker} name={`${prefix}-upper-arm`} />
       <group ref={forearmMarker} name={`${prefix}-forearm`} />
       <group ref={paw} name={`${prefix}-paw`} position={[side * 0.446, 0.517, 0.083]}>
+        {snowball && (
+          <mesh name="held-snowball" position={[0, 0.19, 0.045]}>
+            <icosahedronGeometry args={[0.16, 1]} />
+            <meshLambertMaterial color="#f4fbff" emissive="#253549" flatShading />
+          </mesh>
+        )}
         {!model.flippers && <Plush geometry={model.paw} />}
         {!model.flippers && side > 0 && activity?.activity === "phone" && (
           <group position={[-0.102, 0.035, -0.018]} scale={[0.63, 0.39, 0.41]}>
@@ -275,7 +283,7 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter }: 
   );
 }
 
-type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait"> & {
+type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "outfit" | "heldItem" | "portionsLeft" | "gait" | "snowball"> & {
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
@@ -286,7 +294,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
-  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, portionsLeft, item, preview, lighter,
+  motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, portionsLeft, item, preview, lighter,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -422,8 +430,10 @@ export const CharacterModel = memo(function CharacterModel({
       {!activity && (studying || kitVisible) && <Laptop motion={motion} />}
       <group ref={body} name="torso">
         <Plush geometry={model.body} meshRef={bodyMesh} />
-        <Arm activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion} />
-        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion} />
+        <Arm activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion}
+          snowball={heldItem ? snowball : undefined} />
+        <Arm activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion}
+          snowball={heldItem ? undefined : snowball} />
         <group ref={head} name="head" position={[0, 1.389, 0]}>
           <group ref={expression} rotation={[-0.285, 0, 0]}>
             {!activity && (studying || kitVisible) && <Headphones motion={motion} />}

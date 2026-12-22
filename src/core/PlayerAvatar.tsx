@@ -308,14 +308,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           {burst && <EmoteBurst key={burst} id={burst} motion={motion.emote} />}
           {!hideWisps && player.wispsAt !== undefined && <StinkyWisps startAt={player.wispsAt} />}
           {isSelf && <SceneLabels pose={figure} />}
-          {player.snowball && (
-            <mesh name="held-snowball" position={[0.46, player.snowball === "aiming" ? 1.28 : 0.89, 0.32]}>
-              <icosahedronGeometry args={[0.16, 1]} />
-              <meshLambertMaterial color="#f4fbff" emissive="#253549" flatShading />
-            </mesh>
-          )}
           <CharacterModel
             motion={motion}
+            snowball={player.snowball}
             gait={player.gait}
             activity={activityPose}
             studying={player.away && !!seat && !activityPose}

@@ -45,8 +45,15 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and keep the 
   const toss = page.getByRole("button", { name: "Throw at Jun" });
   const play = page.getByRole("switch", { name: /^Snowball play/ });
   await pile.tap();
+  const pawHeight = () => page.evaluate(() =>
+    window.cafeScene.getObjectByName("local-player")?.getObjectByName("right-paw")
+      ?.getObjectByName("held-snowball")?.parent?.position.y ?? 0,
+  );
+  await expect.poll(pawHeight).toBeGreaterThan(0.65);
+  expect(await pawHeight()).toBeLessThan(0.85);
   await expect(toss).toHaveCount(0);
   await page.getByRole("button", { name: "Aim snowball" }).tap();
+  await expect.poll(pawHeight).toBeGreaterThan(0.95);
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("jun")?.getObjectByName("snowball-target"));
   await expect(toss).toBeEnabled();
   await page.getByRole("button", { name: "Next snowball target" }).tap();
