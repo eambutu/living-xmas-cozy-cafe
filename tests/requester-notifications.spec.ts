@@ -298,6 +298,8 @@ test("decline updates are private to bookmarks, distinct from Shipped, and surfa
   const reclosed = parseIssue({ ...closed, closed_at: issue.updatedAt, updated_at: issue.updatedAt });
   const next = detectFactoryNotifications({ ...feed, issues: reclosed }, [101]);
   expect(pendingToastNotifications(next, viewed, viewed)).toHaveLength(1);
+  const undated = detectFactoryNotifications({ ...feed, issues: [{ ...issue, declinedAt: undefined }] }, [101]);
+  expect(pendingToastNotifications(next, { "101:declined": undated[0].version }, {})).toHaveLength(1);
 });
 
 test("decline toast and menu explain older ideas, persist dismissal and open My Tasks", async ({ page }) => {
