@@ -62,6 +62,55 @@ export function useLookAround(
   }
 
   useEffect(() => {
+    if (disabled || !firstPerson) {
+      clearKeyboardLook();
+      return;
+    }
+    const modalOrMenuOpen = () => document.querySelector(MODAL_OR_MENU_SELECTOR) !== null;
+    function keydown(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      if (!LOOK_ARROW_KEYS.has(key)) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || modalOrMenuOpen()) return;
+      if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      heldArrows.set(key, false);
+    }
+    function keyup(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      const stepped = heldArrows.get(key);
+      if (stepped === undefined) return;
+      heldArrows.delete(key);
+      if (stepped) return;
+      if (key === "arrowleft") pendingArrowTap.x -= ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
+      else if (key === "arrowright") pendingArrowTap.x += ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
+      else if (key === "arrowup") pendingArrowTap.y -= ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
+      else if (key === "arrowdown") pendingArrowTap.y += ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
+    }
+    function onFocusIn(event: FocusEvent) {
+      if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) {
+        clearKeyboardLook();
+      }
+    }
+    function onVisibilityChange() {
+      if (document.hidden) clearKeyboardLook();
+    }
+    window.addEventListener("keydown", keydown);
+    window.addEventListener("keyup", keyup);
+    window.addEventListener("focusin", onFocusIn);
+    window.addEventListener("blur", clearKeyboardLook);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      clearKeyboardLook();
+      window.removeEventListener("keydown", keydown);
+      window.removeEventListener("keyup", keyup);
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("blur", clearKeyboardLook);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [disabled, firstPerson, heldArrows, pendingArrowTap, clearKeyboardLook]);
+
+  useEffect(() => {
     if (!canZoom) zoom.current = 1;
     if (disabled || !(surface instanceof HTMLElement)) return;
     let press: { origin: PointerEvent; current: PointerEvent } | undefined;
@@ -76,7 +125,6 @@ export function useLookAround(
       }
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
-    const modalOrMenuOpen = () => document.querySelector(MODAL_OR_MENU_SELECTOR) !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
       (target instanceof Element && !!target.closest("[data-target]"));
     function setZoom(value: number) {
@@ -103,15 +151,6 @@ export function useLookAround(
     }
     function keydown(event: KeyboardEvent) {
       clearTapTimer();
-      const key = event.key.toLowerCase();
-      if (firstPerson && LOOK_ARROW_KEYS.has(key)) {
-        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || modalOrMenuOpen()) return;
-        if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) return;
-        event.preventDefault();
-        if (event.repeat) return;
-        heldArrows.set(key, false);
-        return;
-      }
       if (!canZoom) return;
       if (event.key !== "=" && event.key !== "+" && event.key !== "-") return;
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || menuOpen()) return;
@@ -120,29 +159,8 @@ export function useLookAround(
       const factor = event.key === "-" ? 1 / ZOOM_STEP : ZOOM_STEP;
       setZoom(zoom.current * factor);
     }
-    function keyup(event: KeyboardEvent) {
-      if (!firstPerson) return;
-      const key = event.key.toLowerCase();
-      const stepped = heldArrows.get(key);
-      if (stepped === undefined) return;
-      heldArrows.delete(key);
-      if (stepped) return;
-      if (key === "arrowleft") pendingArrowTap.x -= ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
-      else if (key === "arrowright") pendingArrowTap.x += ARROW_YAW_SPEED * ARROW_TAP_SECONDS;
-      else if (key === "arrowup") pendingArrowTap.y -= ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
-      else if (key === "arrowdown") pendingArrowTap.y += ARROW_PITCH_SPEED * ARROW_TAP_SECONDS;
-    }
-    function onFocusIn(event: FocusEvent) {
-      if (event.target instanceof Element && event.target.closest(TEXT_CONTROL_SELECTOR)) {
-        clearKeyboardLook();
-      }
-    }
-    function onVisibilityChange() {
-      if (document.hidden) clearKeyboardLook();
-    }
     function cancel() {
       clearTapTimer();
-      clearKeyboardLook();
       emptyTap = undefined;
       if (press && canvas.hasPointerCapture(press.origin.pointerId)) canvas.releasePointerCapture(press.origin.pointerId);
       press = undefined;
@@ -262,9 +280,6 @@ export function useLookAround(
     canvas.addEventListener("lostpointercapture", lost);
     const touchAction = surface.style.touchAction;
     window.addEventListener("keydown", keydown);
-    window.addEventListener("keyup", keyup);
-    window.addEventListener("focusin", onFocusIn);
-    document.addEventListener("visibilitychange", onVisibilityChange);
     if (canZoom) {
       surface.style.touchAction = "none";
       // Drei portals the scene's prop buttons beside the WebGL canvas.
@@ -285,9 +300,6 @@ export function useLookAround(
       window.removeEventListener("pointercancel", lost, true);
       canvas.removeEventListener("lostpointercapture", lost);
       window.removeEventListener("keydown", keydown);
-      window.removeEventListener("keyup", keyup);
-      window.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (canZoom) surface.style.touchAction = touchAction;
       surface.removeEventListener("wheel", wheel);
       surface.removeEventListener("gesturestart", gesture);
@@ -297,7 +309,7 @@ export function useLookAround(
       canvas.removeEventListener("contextmenu", context);
       window.removeEventListener("blur", cancel);
     };
-  }, [canvas, surface, disabled, pan, heldArrows, pendingArrowTap, clearKeyboardLook, canZoom, firstPerson, handlers.seatId]);
+  }, [canvas, surface, disabled, pan, canZoom, firstPerson, handlers.seatId]);
 
   function steerLook(dx: number, dy: number) {
     if (!dx && !dy) return;
