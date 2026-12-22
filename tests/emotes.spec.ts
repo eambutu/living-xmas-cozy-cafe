@@ -268,7 +268,8 @@ test("the picker animates the free paw, walking cancels early and room events ta
   send({ type: "player_joined", player: { ...jun, id: "me", name: "Pip", wispsAt: Date.now() - 60_000 } });
   await trigger.click();
   await expect(soap).toBeEnabled();
-  await soap.press("Enter");
+  // Enter is the room's chat shortcut; Space activates focused HUD controls.
+  await soap.press("Space");
   await expect(bar).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect.poll(() => sent.slice(2)).toEqual([{ type: "freshen_up" }]);
