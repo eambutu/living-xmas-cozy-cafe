@@ -138,6 +138,8 @@ test("Factory triage distinguishes product waits from activity updates and condi
     "Waiting for final approval from the build pipeline.",
     "Waiting for final approval from the CI check suite.",
     "Waiting for approval by the integration test workflow.",
+    "On hold until CI passes.",
+    "Holding for the build pipeline.",
   ];
   const issues = notes.map((snippet, number) => ({
     ...sampleFeed.issues[0], number: number + 1, labels: ["roadmap"], state: "open" as const,

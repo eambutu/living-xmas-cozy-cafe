@@ -35,12 +35,22 @@ function assertsRelease(sentence: string) {
   });
 }
 
+function automatedHold(lead: string) {
+  const reason = lead.match(/^(?:on hold|holding|held)\s+(?:for|until|pending|on)\s+(?:the\s+)?(.+)$/i)?.[1];
+  if (!reason) return false;
+  if (/\b(?:owner|human|maintainer|product|design|approval|decision|review|sign-off|input|clarification)\b/i.test(reason)) {
+    return false;
+  }
+  return /^(?:ci|automation|github actions|bot|checks?|pipeline|suite|workflow|system|build|tests?)\b/i.test(reason);
+}
+
 // Labels take precedence; infer only a limited set of leading public statuses.
 function publicHold(note: string) {
   const sentences = note.split(/[.;!?]/);
   const [lead] = sentences[0].replace(statusPrefix, "").split(/,|\b(?:but|and|while)\b/i, 1);
+  const trimmed = lead.trim();
   const explicitHold = /^(?:on hold\b|(?:holding|held)(?:$|:| (?:for|until|pending|on|back)\b))/i;
-  return (explicitHold.test(lead.trim()) || decisionWait(lead.trim())) && !sentences.some(assertsRelease);
+  return ((explicitHold.test(trimmed) && !automatedHold(trimmed)) || decisionWait(trimmed)) && !sentences.some(assertsRelease);
 }
 
 function pendingTriage(issue: RoadmapItem) {
