@@ -651,34 +651,37 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     // real-time hop, wind-up, and flight timers stay in sync under software WebGL.
     await step(1600);
     await page.keyboard.press("j");
+    await Promise.all(guests.map(tab => tab.evaluate(time => {
+      performance.now = () => time - performance.timeOrigin;
+    }, start + 2700)));
     await page.keyboard.press("Space");
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-    }, start + 1650);
+    }, start + 2750);
     await page.keyboard.press("k");
-    await page.waitForTimeout(240);
+    await page.waitForTimeout(280);
     await peer.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
-    }, start + 2150);
+    }, start + 3000);
     await page.evaluate(time => {
       performance.now = () => time - performance.timeOrigin;
       return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    }, start + 2150);
+    }, start + 3000);
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3");
-    await step(2280);
+    await step(3130);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).lead).toBeGreaterThan(0.24);
       expect((await paws(tab)).length).toBeLessThanOrEqual(0.360001);
       expect((await read(tab)).hop).toBeGreaterThan(0.5);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-spike.png" });
-    await step(2450);
+    await step(3300);
     for (const tab of guests) {
       await expect.poll(async () => (await read(tab)).x).toBeGreaterThan(1);
       expect((await read(tab)).y).toBeGreaterThan(BALL_RADIUS);
       expect((await paws(tab)).lead).toBeLessThan(0.15);
     }
-    await step(5000);
+    await step(5200);
     for (const tab of guests) {
       await expect.poll(() => read(tab)).toMatchObject({ y: BALL_RADIUS, hop: 0 });
     }
@@ -687,17 +690,17 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
     await page.setViewportSize({ width: 1280, height: 800 });
     await peer.getByRole("button", { name: "Bump / dive · H" }).tap();
     await expect(page.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 4");
-    await step(5240);
+    await step(5440);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab, junX)).width).toBeLessThan(0.4);
       expect((await paws(tab, junX)).reach).toBeGreaterThan(0.29);
       expect((await paws(tab, junX)).length).toBeLessThanOrEqual(0.360001);
     }
     await page.screenshot({ path: "smoke-screenshots/peer-bump.png" });
-    await step(7000);
+    await step(7200);
     await page.getByRole("button", { name: "Bump / dive · H" }).tap();
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 5");
-    await step(7120);
+    await step(7320);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeGreaterThan(0.32);
       expect((await paws(tab)).width).toBeGreaterThan(0.8);
@@ -705,12 +708,12 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       expect((await paws(tab)).floor).toBe(0);
     }
     await peer.screenshot({ path: "smoke-screenshots/peer-dive.png" });
-    await step(7600);
+    await step(7800);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).reach).toBeLessThan(0.2);
     }
     await page.keyboard.press("l");
-    await step(7850);
+    await step(8050);
     for (const tab of guests) {
       await expect.poll(async () => (await paws(tab)).width).toBeGreaterThan(1.06);
       expect((await paws(tab)).height).toBeGreaterThan(0.98);
@@ -741,6 +744,12 @@ test("off-court guests keep normal keyboard input and have no volleyball pad", a
   await page.keyboard.down("g");
   await expect(page.getByRole("button", { name: "Send over · G" })).toHaveAttribute("data-pressed", "true");
   await page.keyboard.up("g");
+  await page.keyboard.down("j");
+  await expect(page.getByRole("button", { name: "Set" })).toHaveAttribute("data-pressed", "true");
+  await page.keyboard.up("j");
+  await page.keyboard.down("k");
+  await expect(page.getByRole("button", { name: "Spike" })).toHaveAttribute("data-pressed", "true");
+  await page.keyboard.up("k");
   const chat = page.getByRole("textbox", { name: "Spatial chat" });
   await chat.pressSequentially("gh");
   await expect(chat).toHaveValue("gh");

@@ -4,7 +4,7 @@ import { unstable_dev } from "wrangler";
 import {
   bumpFlight, contact, courtAction, finishPlay, flightDurationFor, isLineCall, isNetTapeGraze,
   leaveCourt, MAX_SIDE_TOUCHES, netImpact, nextServerId, plushieShot, plushieTurn, returnAnchor, serverId,
-  type BeachMatch, type Side,
+  SPIKE_WINDUP_MS, type BeachMatch, type Side,
 } from "../party/volleyball";
 import { beachRecords, EMPTY_RECORDS } from "../src/content/rooms/beach/records";
 import { INITIAL_BALL, launchBall } from "../src/content/rooms/beach/ball";
@@ -262,6 +262,93 @@ test("scored matches support set, spike (with touch count & net/out calls), and 
   expect(stuffed.ball?.hit).toBe("block");
   expect(stuffed.ball?.lastSide).toBe("east");
   expect(stuffed.ball?.sideTouches).toBe(0);
+
+  // Mistimed spikes: too high (peak of set ~0.85s) sails out; too low (~1.65s) drives into the net.
+  const highSpike = courtAction(setUp, { id: "E1", position: [2.2, 0, 0] }, { action: "spike", deadline: setUp.deadline }, 5250)!;
+  expect(highSpike.ball?.hit).toBe("spike");
+  expect(contact(highSpike.ball!).reason).toBe("out");
+  const lowSpike = courtAction(setUp, { id: "E1", position: [2.2, 0, 0] }, { action: "spike", deadline: setUp.deadline }, 6050)!;
+  expect(lowSpike.ball?.hit).toBe("spike");
+  expect(contact(lowSpike.ball!).reason).toBe("net");
+
+  // A 4th touch via set or spike loses the rally immediately.
+  const thirdSet = courtAction(setUp, { id: "E1", position: [2.2, 0, 0] }, { action: "set", deadline: setUp.deadline }, 5400)!;
+  expect(thirdSet.ball?.sideTouches).toBe(MAX_SIDE_TOUCHES);
+  const setFault = courtAction(thirdSet, { id: "E2", position: [2.2, 0, 0] }, { action: "set", deadline: thirdSet.deadline }, 6400)!;
+  expect(setFault.point).toEqual({ side: "west", reason: "4 touches", rally: 4 });
+  const spikeFault = courtAction(thirdSet, { id: "E2", position: [2.2, 0, 0] }, { action: "spike", deadline: thirdSet.deadline }, 6800)!;
+  expect(spikeFault.point).toEqual({ side: "west", reason: "4 touches", rally: 4 });
+});
+
+test("PartyServer accepts match sets and timed spikes while rejecting unwound match spikes", async () => {
+  const worker = await unstable_dev("party/room.ts", {
+    port: 0, persist: false, logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+  });
+  const west = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  const east = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/beach`);
+  let latest: BeachMatch | null = null;
+  const waitOpen = (ws: WebSocket) => new Promise<void>(resolve => ws.addEventListener("open", () => resolve(), { once: true }));
+  east.addEventListener("message", event => {
+    const frame = JSON.parse(String(event.data));
+    if (frame.type === "ns_state_updated" && frame.namespace === "beach" && frame.key === "match") {
+      latest = frame.value as BeachMatch | null;
+    }
+  });
+  const send = (ws: WebSocket, msg: unknown) => ws.send(JSON.stringify(msg));
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  try {
+    await Promise.all([waitOpen(west), waitOpen(east)]);
+    send(west, { type: "join", name: "Pip", position: [-2.4, 0, 0] });
+    send(east, { type: "join", name: "Jun", position: [2.6, 0, 0] });
+    await pause(80);
+    send(west, { type: "ns_event", namespace: "beach", event: "court", payload: { action: "join", side: "west", size: 1 } });
+    await expect.poll(() => latest?.teams.west.length).toBe(1);
+    send(east, { type: "ns_event", namespace: "beach", event: "court", payload: { action: "join", side: "east", size: 1 } });
+    await expect.poll(() => latest?.ball !== null).toBe(true);
+
+    // West serves to East at x = 4 (clears the net and passes near East at x = 2.6).
+    send(west, {
+      type: "ns_event", namespace: "beach", event: "court",
+      payload: { action: "bump", deadline: latest!.deadline, x: 4, z: 0 },
+    });
+    await expect.poll(() => latest?.ball?.rally).toBe(1);
+    await pause(1300);
+
+    // East sets the incoming serve.
+    send(east, {
+      type: "ns_event", namespace: "beach", event: "court",
+      payload: { action: "set", deadline: latest!.deadline },
+    });
+    await expect.poll(() => latest?.ball?.hit).toBe("set");
+    expect(latest!.ball?.sideTouches).toBe(1);
+
+    // Attempting a match spike without jump + wind-up is rejected.
+    send(east, {
+      type: "ns_event", namespace: "beach", event: "court",
+      payload: { action: "spike", deadline: latest!.deadline },
+    });
+    await pause(80);
+    expect(latest!.ball?.hit).toBe("set");
+
+    // Jump -> wind-up -> wait SPIKE_WINDUP_MS -> spike succeeds.
+    await pause(650);
+    send(east, { type: "ns_event", namespace: "beach", event: "jump", payload: Date.now() });
+    await pause(40);
+    send(east, { type: "ns_event", namespace: "beach", event: "spikeWindup", payload: { at: Date.now() } });
+    await pause(SPIKE_WINDUP_MS + 40);
+    send(east, {
+      type: "ns_event", namespace: "beach", event: "court",
+      payload: { action: "spike", deadline: latest!.deadline },
+    });
+    await expect.poll(() => latest?.ball?.hit).toBe("spike");
+    expect(latest!.ball?.lastSide).toBe("west");
+    expect(latest!.ball?.sideTouches).toBe(0);
+  } finally {
+    west.close();
+    east.close();
+    await worker.stop();
+  }
 });
 
 test("free play is unaffected by the three-touch cap", () => {

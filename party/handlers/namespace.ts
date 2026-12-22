@@ -169,13 +169,15 @@ export function createNamespaceHandler(): NamespaceHandler {
         if (isCourtSpike) {
           const jumpedAt = beachJumps.get(sender.id);
           const windupAt = beachSpikeWindups.get(sender.id);
+          const lastSpikeAt = beachLastSpikeAt.get(sender.id);
           if (
             jumpedAt === undefined ||
             windupAt === undefined ||
             windupAt < jumpedAt - 20 ||
             now - jumpedAt > 950 ||
             now - windupAt < SPIKE_WINDUP_MS - SERVER_SPIKE_TIMING_TOLERANCE_MS ||
-            now - windupAt > SPIKE_WINDUP_MAX_MS
+            now - windupAt > SPIKE_WINDUP_MAX_MS ||
+            (lastSpikeAt !== undefined && now - lastSpikeAt < 500 - SERVER_SPIKE_TIMING_TOLERANCE_MS)
           ) {
             return "handled";
           }
@@ -220,6 +222,10 @@ export function createNamespaceHandler(): NamespaceHandler {
         if (!player || !canStartSpikeWindup(
           player, beachJumps.get(sender.id), beachSpikeWindups.get(sender.id), now,
         )) return "drop";
+        if (match?.ball) {
+          const side = courtSide(player.position);
+          if (!side || !match.teams[side].includes(sender.id)) return "drop";
+        }
         beachSpikeWindups.set(sender.id, now);
       }
       if (msg.event === "bump" && msg.payload && typeof msg.payload === "object" &&

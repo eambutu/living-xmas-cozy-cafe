@@ -182,7 +182,7 @@ export function CourtPill({ match, rally, canHit, canBlock, onAction }: {
             <p className="font-normal">
               {!connected ? "Connect to the room to play a match." :
                 active && !team ? "Match in progress. Watch the score here until the court is free." :
-                active ? "Bump from your side to serve or return." :
+                active ? "Bump to serve; bump, set, spike, or block from your side." :
                 !standing ? "Step inside the court lines to play a match." :
                 <>{team ? "Wait" : "Pick a side, then wait"} for players or use <strong>Fill with AI</strong>.</>}
             </p>
