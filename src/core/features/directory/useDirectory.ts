@@ -74,7 +74,6 @@ export function useDirectory(
       toastedFollowers.clear();
       setSelfId(undefined);
       setGuests([]);
-      onCommunityMutes?.([], undefined);
     }
     world.addEventListener("open", () => {
       if (socket.current === world && latest.current) send(world, latest.current);

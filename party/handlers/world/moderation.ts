@@ -12,6 +12,8 @@ export const STORAGE_MODERATION_SALT_KEY = "moderation:ip_salt";
 export const MAX_TRACKED_TARGETS = 500;
 export const MAX_VOTES_PER_TARGET = 50;
 const MAX_VOTES_PER_IP_PER_TARGET = 3;
+const RATE_LIMIT_WINDOW_MS = 10_000;
+const MAX_EVENTS_PER_WINDOW = 8;
 
 export interface BlockVote {
   blockerVisitorId: string;
@@ -149,7 +151,34 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
   const decayMs = options.decayMs ?? COMMUNITY_MUTE_DECAY_MS;
 
   const votesByTarget = new Map<string, BlockVote[]>();
+  const eventTimestampsByKey = new Map<string, number[]>();
   let mutedTargets = new Set<string>();
+
+  function isRateLimited(key: string, currentTime: number): boolean {
+    const cutoff = currentTime - RATE_LIMIT_WINDOW_MS;
+    const prev = eventTimestampsByKey.get(key) ?? [];
+    const recent = prev.filter((ts) => ts > cutoff);
+    if (recent.length >= MAX_EVENTS_PER_WINDOW) {
+      eventTimestampsByKey.set(key, recent);
+      return true;
+    }
+    recent.push(currentTime);
+    eventTimestampsByKey.set(key, recent);
+    if (eventTimestampsByKey.size > 1000) {
+      for (const [k, stamps] of eventTimestampsByKey) {
+        if (stamps.every((ts) => ts <= cutoff)) eventTimestampsByKey.delete(k);
+      }
+    }
+    return false;
+  }
+
+  function isKnownTarget(ctx: WorldContext, targetVisitorId: string): boolean {
+    if (votesByTarget.has(targetVisitorId)) return true;
+    for (const guest of ctx.guests.values()) {
+      if (guest.visitorId === targetVisitorId) return true;
+    }
+    return false;
+  }
 
   function pruneExpired(currentTime: number): boolean {
     let changed = false;
@@ -245,16 +274,23 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
 
   function evictOldestTargetIfNeeded(incomingTargetId: string) {
     if (votesByTarget.size < MAX_TRACKED_TARGETS || votesByTarget.has(incomingTargetId)) return;
-    let oldestTarget: string | null = null;
-    let oldestTimestamp = Infinity;
+    let oldestUnmuted: string | null = null;
+    let oldestUnmutedTs = Infinity;
+    let oldestAny: string | null = null;
+    let oldestAnyTs = Infinity;
     for (const [targetId, votes] of votesByTarget) {
       const latestForTarget = votes.reduce((max, v) => Math.max(max, v.createdAt), 0);
-      if (latestForTarget < oldestTimestamp) {
-        oldestTimestamp = latestForTarget;
-        oldestTarget = targetId;
+      if (latestForTarget < oldestAnyTs) {
+        oldestAnyTs = latestForTarget;
+        oldestAny = targetId;
+      }
+      if (!mutedTargets.has(targetId) && latestForTarget < oldestUnmutedTs) {
+        oldestUnmutedTs = latestForTarget;
+        oldestUnmuted = targetId;
       }
     }
-    if (oldestTarget) votesByTarget.delete(oldestTarget);
+    const toEvict = oldestUnmuted ?? oldestAny;
+    if (toEvict) votesByTarget.delete(toEvict);
   }
 
   return {
@@ -273,7 +309,16 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
       }
       const pruned = pruneExpired(now());
       mutedTargets = computeMutedTargets(ctx);
-      if (pruned) await persistVotes(ctx);
+      if (pruned) {
+        await persistVotes(ctx);
+        for (const socket of ctx.sockets.values()) {
+          const recipientVisitorId = socket.state?.guest?.visitorId;
+          ctx.send(socket, {
+            type: "community_mutes",
+            visitorIds: getCommunityMutedFor(recipientVisitorId),
+          });
+        }
+      }
     },
     onGuestJoined(ctx, id, socket) {
       const pruned = pruneExpired(now());
@@ -284,9 +329,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
       const notified = recomputeAndBroadcast(ctx);
       if (!notified.has(id)) {
         const visible = getCommunityMutedFor(socket.state?.guest?.visitorId);
-        if (visible.length > 0) {
-          ctx.send(socket, { type: "community_mutes", visitorIds: visible });
-        }
+        ctx.send(socket, { type: "community_mutes", visitorIds: visible });
       }
     },
     onGuestUpdated(ctx) {
@@ -319,11 +362,19 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
       if (!blockerVisitorId || !targetVisitorId || blockerVisitorId === targetVisitorId) return;
 
       const currentTime = now();
+      const senderIpHash = typeof state?.ipHash === "string" ? state.ipHash.slice(0, 64) : "";
+      const rateKey = senderIpHash || state?.id || blockerVisitorId;
+      if (isRateLimited(rateKey, currentTime)) return;
       const pruned = pruneExpired(currentTime);
 
       if (msg.type === "block_guest") {
         const connectedAt = state?.connectedAt;
-        if (typeof connectedAt !== "number" || !Number.isFinite(connectedAt) || currentTime - connectedAt < minPresenceMs) {
+        if (
+          typeof connectedAt !== "number" ||
+          !Number.isFinite(connectedAt) ||
+          currentTime - connectedAt < minPresenceMs ||
+          !isKnownTarget(ctx, targetVisitorId)
+        ) {
           if (pruned) {
             await persistVotes(ctx);
             ctx.syncAlarms();
@@ -331,7 +382,7 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
           }
           return;
         }
-        const ipHash = typeof state?.ipHash === "string" ? state.ipHash.slice(0, 64) : "";
+        const ipHash = senderIpHash;
         evictOldestTargetIfNeeded(targetVisitorId);
         const existing = votesByTarget.get(targetVisitorId) ?? [];
         const nextVotes = existing.filter((vote) => vote.blockerVisitorId !== blockerVisitorId);
@@ -366,7 +417,11 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         }
         return;
       }
-      const nextVotes = existing.filter((vote) => vote.blockerVisitorId !== blockerVisitorId);
+      const nextVotes = existing.filter((vote) => {
+        if (vote.blockerVisitorId !== blockerVisitorId) return true;
+        if (vote.ipHash && vote.ipHash !== senderIpHash) return true;
+        return false;
+      });
       if (nextVotes.length === existing.length && !pruned) return;
       if (nextVotes.length === 0) votesByTarget.delete(targetVisitorId);
       else votesByTarget.set(targetVisitorId, nextVotes);

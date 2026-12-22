@@ -247,11 +247,11 @@ test.describe("community mute server moderation", () => {
     expect(bystander.sent.at(-1)).toEqual({ type: "community_mutes", visitorIds: [] });
     expect(troll.sent).toHaveLength(0);
 
-    // Newly joining guest after mute is cleared gets nothing
+    // Newly joining guest after mute is cleared gets reconciled empty list
     clock += 1000;
     const dave = addGuestToWorld(ctx, "w-dave", "vis-dave", "Dave", { connectedAt: clock, ipHash: "ip-dave" });
     handler.onGuestJoined?.(ctx, "w-dave", dave.socket);
-    expect(dave.sent).toHaveLength(0);
+    expect(dave.sent).toEqual([{ type: "community_mutes", visitorIds: [] }]);
   });
 
   test("requires 3 unique IPs when active room population > 6 and re-evaluates when population drops to 6", async () => {
@@ -353,6 +353,54 @@ test.describe("community mute server moderation", () => {
     await handler2.onAlarm?.(ctx, clock);
     expect(storage.data.has(STORAGE_MODERATION_VOTES_KEY)).toBe(false);
     expect(handler2.nextAlarmAt?.()).toBeUndefined();
+  });
+
+  test("rejects spoofed-IP vote withdrawal, fabricated targets, and rapid spam, and notifies on hibernation expiry", async () => {
+    let clock = 200_000;
+    const storage = createMemoryStorage();
+    const { ctx } = createFakeWorldContext(storage);
+
+    addGuestToWorld(ctx, "w-troll", "vis-troll", "Troll", { connectedAt: 0, ipHash: "ip-troll" });
+    const alice = addGuestToWorld(ctx, "w-alice", "vis-alice", "Alice", { connectedAt: 0, ipHash: "ip-alice" });
+    const bob = addGuestToWorld(ctx, "w-bob", "vis-bob", "Bob", { connectedAt: 0, ipHash: "ip-bob" });
+    // Attacker spoofs Alice's visitorId from a different IP
+    const spoofedAlice = addGuestToWorld(ctx, "w-spoof", "vis-alice", "Spoof", {
+      connectedAt: 0,
+      ipHash: "ip-attacker",
+    });
+
+    const handler = createModerationHandler({ now: () => clock });
+    await handler.handle(ctx, alice.socket, { type: "block_guest", visitorId: "vis-troll" });
+    await handler.handle(ctx, bob.socket, { type: "block_guest", visitorId: "vis-troll" });
+    expect(handler.getCommunityMutedFor("vis-alice")).toEqual(["vis-troll"]);
+
+    // Spoofed visitorId from a different IP cannot withdraw Alice's vote
+    await handler.handle(ctx, spoofedAlice.socket, { type: "unblock_guest", visitorId: "vis-troll" });
+    expect(handler.getCommunityMutedFor("vis-alice")).toEqual(["vis-troll"]);
+
+    // Fabricated target visitorId not present in directory is ignored
+    await handler.handle(ctx, alice.socket, { type: "block_guest", visitorId: "vis-nonexistent" });
+    expect(handler.getActiveVotes("vis-nonexistent")).toHaveLength(0);
+
+    // Rapid spam from one blocker is rate-limited
+    for (let i = 0; i < 12; i += 1) {
+      await handler.handle(ctx, bob.socket, {
+        type: i % 2 === 0 ? "unblock_guest" : "block_guest",
+        visitorId: "vis-troll",
+      });
+    }
+    const eventsAfterSpam = alice.sent.length;
+    await handler.handle(ctx, bob.socket, { type: "unblock_guest", visitorId: "vis-troll" });
+    expect(alice.sent.length).toBe(eventsAfterSpam);
+
+    // Wake after 2-hour decay: onStart prunes expired votes AND notifies restored sockets
+    clock += COMMUNITY_MUTE_DECAY_MS + 1000;
+    const restored = createModerationHandler({ now: () => clock });
+    const prevSent = alice.sent.length;
+    await restored.onStart?.(ctx);
+    expect(restored.getCommunityMutedFor("vis-alice")).toEqual([]);
+    expect(alice.sent.length).toBeGreaterThan(prevSent);
+    expect(alice.sent.at(-1)).toEqual({ type: "community_mutes", visitorIds: [] });
   });
 });
 

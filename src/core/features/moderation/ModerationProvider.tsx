@@ -14,6 +14,7 @@ import { useNotifications } from "../notifications/NotificationsProvider";
 import {
   BLOCKED_GUESTS_STORAGE_KEY,
   MAX_BLOCKED_GUESTS,
+  MAX_COMMUNITY_MUTED_IDS,
   OPTED_IN_GUESTS_STORAGE_KEY,
   addBlockedGuest,
   addOptedInId,
@@ -140,7 +141,7 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
 
   const syncCommunityMuted = useCallback(
     (visitorIds: readonly string[], selfVisitorId?: string) => {
-      const cleaned = sanitizeIdList(visitorIds)
+      const cleaned = sanitizeIdList(visitorIds, MAX_COMMUNITY_MUTED_IDS)
         .filter((id) => !selfVisitorId || id !== selfVisitorId)
         .sort();
       setCommunityMutedList((prev) => {

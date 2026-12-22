@@ -21,7 +21,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
   const { roomSlug, rooms } = useRoomTransport();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
   const { locateGuest } = useMovement();
-  const { blockGuest, isCommunityMuted, isOptedIn, optInGuest, optOutGuest } = useModeration();
+  const { blockGuest, isCommunityMuted, isOptedIn, optOutGuest } = useModeration();
   const voice = useVoice();
   const card = useRef<HTMLElement>(null);
 
@@ -180,24 +180,20 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
               Block
             </button>
           </div>
-          {mutedByRoom && (
+          {mutedByRoom && optedIn && (
             <button
               type="button"
               data-testid="guest-card-community-mute-toggle"
-              aria-pressed={optedIn}
+              aria-pressed={true}
               className="menu-key w-full"
               onClick={() => {
                 const key = resolveBlockKey(guest);
                 if (!key) return;
-                if (optedIn) {
-                  optOutGuest(key, guest.name);
-                  setSelectedGuestId(null);
-                } else {
-                  optInGuest(key, guest.name);
-                }
+                optOutGuest(key, guest.name);
+                setSelectedGuestId(null);
               }}
             >
-              {optedIn ? "Muted by room · Hide again" : "Muted by room · Opt in to show"}
+              Muted by room · Hide again
             </button>
           )}
         </div>

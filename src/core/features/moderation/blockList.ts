@@ -1,6 +1,7 @@
 export const BLOCKED_GUESTS_STORAGE_KEY = "cozy-cafe:blocked-guests:v1";
 export const OPTED_IN_GUESTS_STORAGE_KEY = "cozy-cafe:moderation-opt-in:v1";
 export const MAX_BLOCKED_GUESTS = 200;
+export const MAX_COMMUNITY_MUTED_IDS = 500;
 
 export interface BlockedGuestEntry {
   id: string;
@@ -150,7 +151,7 @@ export function isKeyBlocked(
   return false;
 }
 
-export function sanitizeIdList(raw: unknown): string[] {
+export function sanitizeIdList(raw: unknown, maxItems = MAX_BLOCKED_GUESTS): string[] {
   if (!Array.isArray(raw)) return [];
   const ids: string[] = [];
   const seen = new Set<string>();
@@ -159,7 +160,7 @@ export function sanitizeIdList(raw: unknown): string[] {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     ids.push(id);
-    if (ids.length >= MAX_BLOCKED_GUESTS) break;
+    if (ids.length >= maxItems) break;
   }
   return ids;
 }
