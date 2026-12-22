@@ -1,4 +1,4 @@
-import type { Footprint, Seat } from "@sdk";
+import { snowman as SNOWMAN, type Footprint, type Seat } from "@sdk";
 
 // Y-up, 1 unit = 1 m. The Tavern's Town Square door is on its north wall, so
 // the square lies north of the Tavern: guests arrive through the Tavern's back
@@ -17,7 +17,6 @@ export const SWITCH: [number, number, number] = [1.9, 1.84, SHOPS_Z + 0.04];
 
 export const POND = { x: 3.3, z: 1.2, rx: 1.9, rz: 1.35 };
 export const TREE = { x: -4.7, z: -2.9 };
-export const SNOWMAN = { x: 6.2, z: -2.7 };
 
 /** Streetlamps flank the cobbled lane from the Tavern door. */
 export const LAMPS: readonly [number, number][] = [

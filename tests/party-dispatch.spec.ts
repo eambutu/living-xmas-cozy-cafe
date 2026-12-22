@@ -358,6 +358,26 @@ function createFakeRoomContext(roomName = "tavern") {
   return { ctx, broadcasts, storage, traffic, getAlarmsSynced: () => alarmsSynced };
 }
 
+test("only nearby Town Square guests can trigger a shared snowman smooch", async () => {
+  const smooch = { type: "ns_event", namespace: "town-square", event: "smooch", payload: null } as const;
+  for (const room of ["tavern", "town-square"]) {
+    const { ctx, broadcasts } = createFakeRoomContext(room);
+    const { dispatch } = createRoomDispatcher();
+    const { conn } = createFakeRoomConnection("jun");
+    await dispatch(ctx, conn, { type: "join", name: "Jun", position: [0, 0, 1] });
+    broadcasts.length = 0;
+    await dispatch(ctx, conn, smooch);
+    ctx.players.get(conn.id)!.position = [6.2, 0, -1.5];
+    await dispatch(ctx, conn, { ...smooch, payload: "custom text" });
+    expect(broadcasts).toEqual([]);
+    await dispatch(ctx, conn, smooch);
+    await dispatch(ctx, conn, smooch);
+    expect(broadcasts).toEqual(room === "town-square" ? [
+      { msg: { ...smooch, senderId: conn.id, timestamp: expect.any(Number) } },
+    ] : []);
+  }
+});
+
 test("wisps wait five online minutes, then triple only the time spent downstairs", () => {
   const minute = 60_000;
   const start = wispStartAt(0, "tavern", 0);
