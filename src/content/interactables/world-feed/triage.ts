@@ -11,7 +11,7 @@ function holdReason(issue: RoadmapItem) {
   }
   // A note can explain a triage hold, but can never clear one or approve work.
   const hold = /^(?:(?:we(?:'re|’re| are)|this is|it is) )?(?:(?:still|currently) )?(?:on hold|holding|held|waiting (?:on|for)|awaiting|pending (?:a |an )?(?:decision|approval|owner))\b/i;
-  const note = issue.triageNote?.snippet ?? "";
+  const [note] = (issue.triageNote?.snippet ?? "").split(/[.,;!?]|\b(?:but|and|while)\b/i, 1);
   const released = /\b(?:no longer|not (?:needed|required|necessary)|(?:hold|block) (?:is |has been )?(?:lifted|cleared|released))\b/i;
   if (issue.status === "intake" && hold.test(note) && !released.test(note)) {
     return "Triage on hold";
