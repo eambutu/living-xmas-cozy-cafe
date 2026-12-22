@@ -685,23 +685,25 @@ test("the latest seated choice across tabs wins even with delayed room replies",
   expect(await readProfile()).toEqual({ ...newer, preferredActivity: "book" });
 });
 
-test("short landscape phones keep recent chat above the open emote picker", async ({ page }) => {
-  await page.setViewportSize({ width: 470, height: 270 });
-  await page.routeWebSocket("**/parties/**", (socket) => socket.close());
-  await visit(page, true);
-  const chat = page.getByLabel("Spatial chat", { exact: true });
-  await chat.fill("Welcome!");
-  await chat.press("Enter");
-  await page.getByRole("button", { name: "Emotes" }).click();
-  const picker = page.getByRole("group", { name: "Choose an emote" });
-  const log = page.getByRole("log");
-  await expect(log).toBeInViewport({ ratio: 1 });
-  await expect(picker).toBeInViewport({ ratio: 1 });
-  const messages = (await log.boundingBox())!;
-  expect(messages.y + messages.height).toBeLessThan((await picker.boundingBox())!.y);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("group", { name: "Seated activity" })).toBeVisible();
-});
+for (const viewport of [{ width: 470, height: 270 }, { width: 390, height: 420 }]) {
+  test(`short phones keep recent chat above the open emote picker at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.routeWebSocket("**/parties/**", (socket) => socket.close());
+    await visit(page, true);
+    const chat = page.getByLabel("Spatial chat", { exact: true });
+    await chat.fill("Welcome!");
+    await chat.press("Enter");
+    await page.getByRole("button", { name: "Emotes" }).click();
+    const picker = page.getByRole("group", { name: "Choose an emote" });
+    const log = page.getByRole("log");
+    await expect(log).toBeInViewport({ ratio: 1 });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    const messages = (await log.boundingBox())!;
+    expect(messages.y + messages.height).toBeLessThan((await picker.boundingBox())!.y);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("group", { name: "Seated activity" })).toBeVisible();
+  });
+}
 
 async function checkHud(page: Page) {
   const switcher = page.getByRole("group", { name: "Seated activity" });
