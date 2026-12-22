@@ -9,9 +9,11 @@ import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useDirectoryStore } from "../directory/DirectoryProvider";
 import { useInteractions } from "../interactions/InteractionsProvider";
 import { useChat } from "./ChatProvider";
+import { useWeatherCommand } from "./useWeatherCommand";
 
 export function SpatialChatBar() {
   const { activeRoom } = useRoomTransport();
+  const weather = useWeatherCommand();
   const {
     ideaIntake,
     worldFeed,
@@ -40,7 +42,10 @@ export function SpatialChatBar() {
 
   const submitChat = (text: string) => {
     const command = chatCommand(text);
-    if (command) {
+    if (command?.target === "weather") {
+      void weather.run(command.valid);
+      setChatInput("");
+    } else if (command) {
       const factory = command.target === "worldFeed";
       const target = { worldFeed, ideaIntake }[command.target];
       const submitting = !!document.querySelector('[data-overlay] [aria-busy="true"]');
@@ -113,6 +118,11 @@ export function SpatialChatBar() {
           </div>
         )}
       </div>
+      {weather.notice && (
+        <div role="status" className="absolute bottom-full left-0 z-10 mb-2 rounded-2xl bg-[#fff6e4] px-3 py-2 text-xs font-semibold text-[#325545] shadow-lg group-has-[input:focus]:hidden">
+          {weather.notice}
+        </div>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();

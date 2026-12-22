@@ -1108,7 +1108,7 @@ test("Tab completes slash commands for inline arguments without running them", a
   await page.keyboard.press("/");
   await expect(chat).toBeFocused();
   await expect(chat).toHaveValue("/");
-  await expect(list.getByRole("option")).toHaveCount(2);
+  await expect(list.getByRole("option")).toHaveCount(3);
   await chat.press("ArrowDown");
   await expect(factory).toHaveAttribute("aria-selected", "true");
   await expect(chat).toHaveAttribute("aria-activedescendant", (await factory.getAttribute("id"))!);

@@ -1,15 +1,14 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   defineRoom,
-  falloff,
+  Precipitation,
   RoomPropTarget,
   Scenery,
   useCozySfx,
-  usePainting,
   WallLightSwitch,
   WinterSky,
 } from "@sdk";
@@ -106,33 +105,6 @@ function Snowman() {
   );
 }
 
-const FLAKES = 900;
-
-function Snowfall() {
-  const mist = usePainting(falloff);
-  const attribute = useRef<THREE.BufferAttribute>(null);
-  const positions = useMemo(() => new Float32Array(FLAKES * 3), []);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    for (let i = 0; i < FLAKES; i++) {
-      const k = i * 3;
-      const fall = 0.35 + (i % 7) * 0.05;
-      positions[k] = ((i * 2.119) % 22) - 11 + 0.25 * Math.sin(t * 0.7 + i);
-      positions[k + 1] = 7.5 - ((i * 1.937 + t * fall) % 7.5);
-      positions[k + 2] = ((i * 3.271) % 18) - 9 + 0.15 * Math.cos(t * 0.5 + i);
-    }
-    if (attribute.current) attribute.current.needsUpdate = true;
-  });
-  return (
-    <points frustumCulled={false}>
-      <bufferGeometry>
-        <bufferAttribute ref={attribute} attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial map={mist} transparent opacity={0.9} size={0.14} depthWrite={false} />
-    </points>
-  );
-}
-
 function TownSquareRoom() {
   return (
     <>
@@ -144,7 +116,7 @@ function TownSquareRoom() {
       <Scenery build={townSquareAccents} shadows={false} />
       <WallLightSwitch position={SWITCH} />
       <Snowman />
-      <Snowfall />
+      <Precipitation snowy position={[0, 3.75, 0]} size={[22, 7.5, 18]} count={900} />
     </>
   );
 }

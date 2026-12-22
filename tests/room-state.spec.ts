@@ -88,6 +88,37 @@ test("two guests can use the same tap back to back", async () => {
   }
 });
 
+test("room weather is anonymous, condition-only, room-scoped and rate limited across guests", async () => {
+  const pip = await open("town-square");
+  const jun = await open("town-square");
+  const write = { type: "ns_state_set", namespace: "town-square", key: "roomWeather", value: "rain" } as const;
+  try {
+    pip.send(write);
+    for (const [guest, name] of [[pip, "Pip"], [jun, "Jun"]] as const) {
+      guest.send({ type: "join", name, color: "#387779", hatColor: "#97435a", position: [0, 0, 3], rotationY: 0 });
+    }
+    await expect.poll(() => pip.messages.filter(m => m.type === "player_joined").length).toBe(2);
+    pip.send({ ...write, namespace: "tavern" });
+    pip.send({ ...write, value: { condition: "snow", latitude: 42 } });
+    pip.send({ ...write, value: "unsupported" });
+    pip.send({ ...write, value: "snow" });
+    const updates = () => jun.messages.filter(m => m.type === "ns_state_updated" && m.key === "roomWeather");
+    await expect.poll(updates).toHaveLength(1);
+    jun.send(write);
+    jun.send({ type: "ns_event", namespace: "town-square", event: "done", payload: null });
+    await expect.poll(() => jun.messages.some(m => m.type === "ns_event" && m.event === "done")).toBe(true);
+    const value = { condition: "snow", changedAt: expect.any(Number) };
+    expect(updates()).toEqual([{ ...write, type: "ns_state_updated", senderId: "server", value }]);
+    const late = await open("town-square");
+    late.socket.close();
+    const welcome = late.welcome.message;
+    expect(welcome.type === "welcome" && welcome.roomState["town-square"]?.roomWeather).toEqual(value);
+  } finally {
+    pip.socket.close();
+    jun.socket.close();
+  }
+});
+
 test("lobby presence for an unknown room is ignored", async () => {
   const lobby = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/world-server/lobby`);
   const events: string[] = [];

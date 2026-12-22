@@ -2,6 +2,7 @@ import type { Hearth } from "./hearth";
 import type { MessageBody, SpatialChatMessage } from "./protocol/chat";
 import { guestName, type Vec3 } from "./protocol/common";
 import { validateStickerBody } from "./handlers/stickers";
+import { isRoomWeather, WEATHER_KEY } from "./weather";
 import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "../src/generated-slugs";
 
 export const NAMESPACE_RE = /^[a-z0-9-]{2,48}$/;
@@ -188,18 +189,20 @@ export async function loadRoomState(
       const [namespace, key] = parts;
       const size = jsonByteLength(value);
       let bucket = parts.length === 2 ? roomState.get(namespace) : undefined;
+      const roomControl = namespace === roomName && key === "overheadLightsOn";
+      const weather = key === WEATHER_KEY;
       // Garbage-collect anything a registered module could not have saved,
       // including state left behind by removed modules.
       if (
         parts.length !== 2 || !allowedNamespaces.has(namespace) || !KEY_RE.test(key) ||
         (namespace === "arcade-disco" && (roomName !== "arcade" || key !== "song")) ||
         value === undefined || size > MAX_STATE_BYTES ||
-        (namespace === roomName && key === "overheadLightsOn"
-          ? typeof value !== "boolean"
-          : bucket && overQuota(
-              namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined),
-              size,
-            ))
+        (roomControl && typeof value !== "boolean") ||
+        (weather && (namespace !== roomName || !isRoomWeather(value) || value.changedAt > Date.now())) ||
+        (!roomControl && !weather && bucket && overQuota(
+          namespaceUsage(bucket, namespace === roomName ? "overheadLightsOn" : undefined, WEATHER_KEY),
+          size,
+        ))
       ) {
         stale.push(storageKey);
         continue;

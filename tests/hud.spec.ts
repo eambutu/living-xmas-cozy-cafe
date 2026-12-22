@@ -102,10 +102,10 @@ test("Cafe menu leads with slash commands and never replaces an unsent draft", a
   await expect(page.getByTestId("guest-card")).toBeVisible();
   await menu.press("Enter");
   await expect(panel.getByRole("heading").nth(1)).toHaveText("Slash commands");
-  await expect(commands.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory"]);
+  await expect(commands.locator("code")).toHaveText(["/", "/idea <your idea>", "/factory", "/weather"]);
   await expect(commands.getByText("Help shape the café")).toBeVisible();
   await expect(panel.getByText("WASD / arrows")).toBeHidden();
-  await expect(panel.getByRole("navigation").getByRole("button")).toHaveCount(0);
+  await expect(panel.getByRole("navigation").getByRole("button")).toHaveText(["Map"]);
   await commands.getByRole("button", { name: "Show slash commands" }).press("Enter");
   await expect(panel).toBeHidden();
   await expect(page.getByTestId("guest-card")).toBeHidden();
@@ -145,17 +145,16 @@ test("Cafe menu and slash picker only offer available commands", async ({ page }
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const panel = page.getByRole("region", { name: "Cafe menu" });
   await menu.click();
-  await expect(panel.locator("code")).toHaveText(["/", "/factory"]);
+  await expect(panel.locator("code")).toHaveText(["/", "/factory", "/weather"]);
   await panel.getByRole("button", { name: "Show slash commands" }).click();
   const options = page.getByRole("listbox", { name: "Chat commands" }).getByRole("option");
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText("/factory");
+  await expect(options).toContainText(["/factory", "/weather"]);
 
   disabled.push("world-feed");
   await page.reload();
   await menu.click();
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("region", { name: "Slash commands" })).toHaveCount(0);
+  await expect(panel.locator("code")).toHaveText(["/", "/weather"]);
 });
 
 test("pointer dismissal releases Participants focus without stealing Enter while open", async ({ page }) => {

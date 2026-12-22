@@ -128,32 +128,31 @@ export function RoomMenu() {
           onClose={close}
           className={view === "map" ? "hidden!" : `${sheetPosition} w-[min(360px,100%)]`}
         >
-          {(ideaIntake?.Overlay || worldFeed?.Overlay) && (
-            <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
-              <MenuRule>Slash commands</MenuRule>
-              <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">
-                {ideaIntake?.Overlay ? "Help shape the café" : "See what’s brewing"}
-              </p>
-              <p className="mt-1">
-                {ideaIntake?.Overlay && "Want a reading nook or a new game? "}Type <code>/</code> in chat to get started.
-              </p>
-              <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
-                {ideaIntake?.Overlay && <><dt><code>/idea &lt;your idea&gt;</code></dt><dd>Suggest a change</dd></>}
-                {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
-              </dl>
-              {onCommands ? (
-                <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
-                  setView(null);
-                  onCommands();
-                }}>
-                  {hasDraft ? "Return to chat draft" : "Show slash commands"}
-                </MenuAction>
-              ) : (
-                <p className="menu-note">Finish your idea first. If it’s sending, wait for confirmation.</p>
-              )}
-              {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
-            </section>
-          )}
+          <section aria-label="Slash commands" className="mb-2 border-b border-[var(--hairline)] pb-4">
+            <MenuRule>Slash commands</MenuRule>
+            <p className="font-serif text-xl font-semibold tracking-tight text-[var(--pine)]">
+              {ideaIntake?.Overlay ? "Help shape the café" : "See what’s brewing"}
+            </p>
+            <p className="mt-1">
+              {ideaIntake?.Overlay && "Want a reading nook or a new game? "}Type <code>/</code> in chat to get started.
+            </p>
+            <dl className="my-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] [&_dt]:font-semibold [&_dt]:text-[var(--pine)]">
+              {ideaIntake?.Overlay && <><dt><code>/idea &lt;your idea&gt;</code></dt><dd>Suggest a change</dd></>}
+              {worldFeed?.Overlay && <><dt><code>/factory</code></dt><dd>Follow selected projects</dd></>}
+              <dt><code>/weather</code></dt><dd>Match local weather using your approximate location via <a className="underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></dd>
+            </dl>
+            {onCommands ? (
+              <MenuAction className={`w-full ${overlayOpen ? "pointer-coarse:hidden" : ""}`} onClick={() => {
+                setView(null);
+                onCommands();
+              }}>
+                {hasDraft ? "Return to chat draft" : "Show slash commands"}
+              </MenuAction>
+            ) : (
+              <p className="menu-note">Finish your idea first. If it’s sending, wait for confirmation.</p>
+            )}
+            {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
+          </section>
           <FactoryUpdates {...factory} />
           <HudSlot slot="cafe-menu:ambience" />
           <nav aria-label="Switch room" className="relative border-t border-[var(--hairline)]">
