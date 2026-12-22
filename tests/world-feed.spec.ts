@@ -185,6 +185,27 @@ test("TV retains draft and workflow transitions through a new head and merge", (
     ["Checks pending", Date.parse(at(15))], ["Needs Fix", Date.parse(at(14))]]);
 });
 
+test("TV preserves same-second draft order, groups proposal labels and retains reopened history", () => {
+  const created_at = "2026-12-20T11:00:00Z";
+  const row = { title: "Night lights", state: "open", updated_at: created_at };
+  const issues = parseIssue({ ...row, number: 21, labels: ["roadmap", "status:triage"] });
+  const pulls = parsePull({ ...row, number: 22, labels: ["area:rooms"], draft: true });
+  const feed = { issues, pulls, sampleIssues: false, samplePulls: false };
+  const label = { issue: { number: 21 }, event: "labeled", created_at };
+  addStageChanges(issues, pulls, [
+    { issue: { number: 22 }, event: "convert_to_draft", created_at },
+    { issue: { number: 22 }, event: "ready_for_review", created_at },
+    { ...label, label: { name: "status:triage" } },
+    { ...label, label: { name: "roadmap" } },
+  ]);
+  expect(wallActivity(feed).rows.map(row => row.stage)).toEqual(["Building", "Open PR", "Intake"]);
+  addStageChanges(issues, [], [
+    { issue: { number: 21 }, event: "reopened", created_at: "2026-12-20T13:00:00Z" },
+    { issue: { number: 21 }, event: "closed", created_at: "2026-12-20T12:00:00Z" },
+  ]);
+  expect(wallActivity(feed).rows.map(row => row.stage)).toEqual(["Reopened", "Closed", "Building", "Open PR"]);
+});
+
 test("the curved TV paints four stage changes and all counts instead of mode tabs", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.route("**/api/github/feed", route => route.fulfill({ json: activityFeed() }));

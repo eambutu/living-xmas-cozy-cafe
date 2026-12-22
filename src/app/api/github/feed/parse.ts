@@ -431,6 +431,7 @@ export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: 
   if (!Array.isArray(events)) return;
   const items = new Map([...issues, ...pulls].map(item => [item.number, item]));
   const labels = new Map(issues.map(issue => [issue.number, new Set(issue.labels.map(label => label.toLowerCase()))]));
+  const lastLabelChange = new Map<number, string>();
   // GitHub sends newest first. Undo each label edit to recover triage
   // precedence at the time of the event, not the time of this refresh.
   for (const event of events) {
@@ -442,7 +443,13 @@ export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: 
     if ((item.createdAt && at < item.createdAt) || (item.mergedAt && at > item.mergedAt)) continue;
     if (!("area" in item)) {
       const stage = event.event === "ready_for_review" ? "Open PR" : event.event === "convert_to_draft" ? "Building" : null;
-      if (stage) (item.stageChanges ??= []).push({ stage, at });
+      if (stage) (item.stageChanges ??= []).unshift({ stage, at });
+      continue;
+    }
+    if (event.event === "closed" || event.event === "reopened") {
+      // Only the final closure has a screened disposition (Shipped or Declined).
+      if (event.event === "closed" && item.closedAt === at) continue;
+      (item.stageChanges ??= []).unshift({ stage: event.event === "closed" ? "Closed" : "Reopened", at });
       continue;
     }
     if (!record(event.label) || typeof event.label.name !== "string") continue;
@@ -461,9 +468,10 @@ export function addStageChanges(issues: RoadmapItem[], pulls: Change[], events: 
     if (event.event === "labeled") active.delete(label);
     else active.add(label);
     if (!stage || stage === labelStage(active, includeDefault)) continue;
-    // A single update may clear triage and apply ready in the same second.
-    const last = item.stageChanges?.at(-1);
-    if (last?.stage !== stage || last.at !== at) (item.stageChanges ??= []).push({ stage, at });
+    // One update can attach both roadmap and triage. Keep its final stage.
+    if (lastLabelChange.get(item.number) === at) continue;
+    lastLabelChange.set(item.number, at);
+    (item.stageChanges ??= []).unshift({ stage, at });
   }
 }
 
@@ -492,7 +500,8 @@ export function addCheckHistory(item: Change, row: unknown, runs: unknown, rows:
   // GitHub orders by creation, but a retry keeps its original creation date.
   const attempts = runs.workflow_runs.flatMap((run: unknown) => {
     if (!record(run) || !matches(run)) return [];
-    const time = run.run_started_at ?? run.created_at;
+    const retry = typeof run.run_attempt === "number" && run.run_attempt > 1;
+    const time = retry ? run.run_started_at : run.created_at;
     const start = typeof time === "string" ? Date.parse(time) : NaN;
     return start >= opened && start <= until ? [{ run, start }] : [];
   }).sort((a, b) => b.start - a.start);

@@ -225,12 +225,25 @@ test("CI retry activity uses attempt order rather than original run creation ord
   const run = { pull_requests: [{ number: 167 }], head_sha: "sha", status: "completed" };
   addCheckHistory(pr, row, { workflow_runs: [
     { ...run, created_at: at(12), updated_at: at(13), conclusion: "failure" },
-    { ...run, created_at: at(11), run_started_at: at(14), updated_at: at(15), conclusion: "success" },
+    { ...run, run_attempt: 2, created_at: at(11), run_started_at: at(14), updated_at: at(15), conclusion: "success" },
   ] });
   expect(pr.stageChanges).toEqual([
     { stage: "Checks pending", at: at(14) }, { stage: "Checks passed", at: at(15) },
     { stage: "Checks pending", at: at(12) }, { stage: "Needs Fix", at: at(13) },
   ]);
+});
+
+test("a replacement queues before its runner starts and suppresses obsolete cancellations", () => {
+  const at = (hour: number) => "2026-01-01T" + hour + ":00:00.000Z";
+  const row = { number: 167, state: "open", title: "Lamp", labels: ["area:rooms"], created_at: at(10),
+    updated_at: at(17), head: { sha: "sha" } };
+  const [pr] = parsePull(row);
+  const run = { pull_requests: [{ number: 167 }], head_sha: "sha", run_attempt: 1 };
+  addCheckHistory(pr, row, { workflow_runs: [
+    { ...run, created_at: at(12), run_started_at: at(14), status: "in_progress" },
+    { ...run, created_at: at(11), updated_at: at(13), status: "completed", conclusion: "cancelled" },
+  ] });
+  expect(pr.stageChanges).toEqual([{ stage: "Checks pending", at: at(12) }, { stage: "Checks pending", at: at(11) }]);
 });
 
 test("feed parser only publishes merged, collaborator or triaged PRs and screens disguised spam", () => {

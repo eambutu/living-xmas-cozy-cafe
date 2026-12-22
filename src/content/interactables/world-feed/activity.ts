@@ -1,11 +1,7 @@
 import type { Change, RoadmapItem } from "@sdk";
 import { factory, type Feed } from "./factory";
 
-const order = [
-  "Intake", "Queued", "Building", "PR opened", "Open PR", "Checks pending",
-  "Needs Fix", "Checks canceled", "Checks passed", "Shipped", "Declined",
-] as const;
-export type ActivityStage = typeof order[number];
+export type ActivityStage = NonNullable<Change["stageChanges"]>[number]["stage"] | "PR opened" | "Shipped" | "Declined";
 type Activity = { item: Change | RoadmapItem; stage: ActivityStage; at: number };
 
 // The board groups linked work using today's PR body. Timeline events belong
@@ -26,19 +22,21 @@ export function wallActivity(feed: Feed) {
       timeline.push({ item, stage, at });
     }
 
+    if (!("status" in item)) add("PR opened", item.createdAt);
     for (const change of item.stageChanges ?? []) add(change.stage, change.at);
     if ("status" in item) {
       if (item.state === "closed") add(item.status === "Declined" ? "Declined" : "Shipped", item.closedAt);
     } else {
-      add("PR opened", item.createdAt);
       add("Shipped", item.mergedAt);
     }
 
-    timeline.sort((a, b) => a.at - b.at || order.indexOf(a.stage) - order.indexOf(b.stage));
-    for (const [index, event] of timeline.entries()) {
+    // Stable sort preserves the source sequence for same-second events.
+    timeline.sort((a, b) => a.at - b.at);
+    for (let index = timeline.length - 1; index >= 0; index--) {
+      const event = timeline[index];
       if (timeline[index - 1]?.stage !== event.stage) changes.push(event);
     }
   }
-  changes.sort((a, b) => b.at - a.at || b.item.number - a.item.number || order.indexOf(b.stage) - order.indexOf(a.stage));
+  changes.sort((a, b) => b.at - a.at || b.item.number - a.item.number);
   return { lanes, dependencies, rows: changes.slice(0, 4) };
 }
