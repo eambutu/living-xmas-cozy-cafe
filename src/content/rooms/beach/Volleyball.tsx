@@ -269,10 +269,11 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     const [bx, by, bz] = match.ball.origin;
     if (Math.hypot(player[0] - bx, player[2] - bz) > BUMP_REACH) return;
     const now = serverNow();
+    const walkYaw = court.firstPerson ? camera.rotation.y : 0;
     serveToss.current = {
       startedAt: now,
       origin: [bx, by, bz],
-      target: aimTarget(standing === "west", selfPlayer, true, aimKeys.current),
+      target: aimTarget(standing === "west", selfPlayer, true, aimKeys.current, walkYaw),
       high: false,
       jumped: false,
       strikeAt: now + SERVE_TOSS_MS,
@@ -286,8 +287,9 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     if (!match?.ball || match.winner || match.ball.rally || !canHit || selfPlayer.seatId) return;
     if (serverId(match) !== selfId || standing !== match.ball.lastSide) return;
     const now = serverNow();
+    const walkYaw = court.firstPerson ? camera.rotation.y : 0;
     const activelyAiming = aimKeys.current.size > 0 || selfPlayer.walking;
-    const target = activelyAiming ? aimTarget(standing === "west", selfPlayer, true, aimKeys.current) : initialTarget;
+    const target = activelyAiming ? aimTarget(standing === "west", selfPlayer, true, aimKeys.current, walkYaw) : initialTarget;
     lastHit.current = now;
     emitEvent("court", { action: "serve", deadline: match.deadline, x: target[0], z: target[1], jump });
   }
