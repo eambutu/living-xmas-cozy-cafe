@@ -241,7 +241,7 @@ export default defineInteractable({
   promptLabel: "Prompt a Change",
   position,
   colliders: [{ x: 0, z: 0, radius: 0.58 }],
-  cue: { anchor: [0, 2.42, 0], radii: [0.67, 0.67] },
+  cue: { anchor: [0, 3.11, 0], radii: [0.67, 0.67] },
   interactionRadius: 2.15,
   Component: Terminal,
   Overlay: Prompt,
