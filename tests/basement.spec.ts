@@ -12,7 +12,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, doorwayArrival, seatRoute, walk } from "../src/core/floor";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/reloadSnapshot";
 import { repoUrl, repository, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
-import { connectToParty, observeWorld, project, watchRender } from "./world";
+import { connectToParty, observeWorld, project, waitForParty, watchRender } from "./world";
 
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
@@ -573,9 +573,21 @@ async function visit(page: Page, roomSlug = "basement", position?: number[]) {
 
 test.describe("basement disco ball on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  let worker: Awaited<ReturnType<typeof unstable_dev>>;
+  test.beforeAll(async () => {
+    worker = await unstable_dev("party/room.ts", {
+      port: 0, persist: false, logLevel: "error",
+      experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
+    });
+  });
+  test.afterAll(() => worker?.stop());
 
   test("tapping the globe grows it above the aisle, then bursts into sparkles", async ({ page }) => {
+    test.setTimeout(120_000);
+    await connectToParty(page, worker.port);
     await visit(page);
+    await waitForParty(page, "basement");
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("basement-disco-ball"));
     const center = await page.evaluate(() => {
       const ball = window.cafeScene.getObjectByName("basement-disco-ball")!;
