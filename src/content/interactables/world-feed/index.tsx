@@ -263,7 +263,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
   const saved = temporary ? [issue, ...bookmarks] : bookmarks;
   const { unreadCount } = useFactoryNotifications();
-  const { resolved, resolving } = useBookmarkedIssues(feed, saved);
+  const { resolved, resolving } = useBookmarkedIssues(feed, saved, temporary ? issue : undefined);
   const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,

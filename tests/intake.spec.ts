@@ -849,6 +849,33 @@ test("Idea Drop opens Factory on the submitted issue before the public feed refr
   expect(broadcasts).toEqual([]);
 });
 
+test("Factory looks up an unsaved receipt without storing a shipped snapshot", async ({ page }) => {
+  await page.addInitScript(key => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException("Storage full", "QuotaExceededError");
+      write.call(this, name, value);
+    };
+  }, bookmarks);
+  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+    ...sampleFeed, sampleIssues: false, issues: [],
+  } }));
+  await page.route("**/api/github/feed?ids=123", route => route.fulfill({ json: {
+    issues: parseIssue({ ...issue, title: "Fold paper cranes", state: "closed", labels: ["roadmap"] }),
+  } }));
+  const { send, button, url } = await openChat(page);
+  await page.route("**/api/github/intake", route => route.fulfill({ json: {
+    mode: "created", number: 123, issueUrl: url, queued: true,
+  } }));
+  await send("/idea " + prompt);
+  await button("Send request to factory").click();
+  await button("View in Factory").click();
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible({ timeout: 15_000 });
+  await expect(board).toContainText("Not saved on this browser");
+  expect(await page.evaluate(key => localStorage.getItem(key), bookmarkSnapshotKey)).toBeNull();
+});
+
 test("Idea Drop keeps the GitHub link without offering a disabled Factory", async ({ page }) => {
   await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["world-feed"] } }));
   const { send, dialog, button, url } = await openChat(page);
