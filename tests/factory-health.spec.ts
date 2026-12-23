@@ -426,6 +426,7 @@ for (const mobile of [false, true]) {
       await expect(panel).toContainText("Last 2h · 1h ago");
       const safety = panel.getByRole("region", { name: "Intake safety" });
       await expect(safety.getByRole("heading", { name: "Intake Safety (24h)" })).toBeVisible();
+      await expect(safety).toContainText("Logged decisions only. During bursts, some blocks go unrecorded.");
       await expect(safety).toContainText(/Auto-through\s*32\s*Needs review\s*6\s*Blocked\s*8/);
       await expect(safety.getByRole("listitem")).toHaveText(["prompt-injection 4", "spam 3", "locked-path-bypass 1"]);
       await expect(sheet).not.toContainText(privateText);

@@ -70,6 +70,7 @@ function IntakeSafety({ feed }: { feed: Feed }) {
             <b>{day[key]}</b>
           </div>
         )) : <p className="menu-aside">Intake metrics unavailable.</p>}
+        {day && <p className="menu-note mt-1">Logged decisions only. During bursts, some blocks go unrecorded.</p>}
         {auth.signedIn && !auth.signingOut && isRepositoryOwner(auth.user?.login) && (
           <a className="menu-note inline-flex items-center min-h-11 underline" href="/admin/intake"
             target="_blank" rel="noopener noreferrer">View intake audit ↗</a>
@@ -86,7 +87,7 @@ function IntakeSafety({ feed }: { feed: Feed }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="menu-aside">No blocked submissions.</p>}
+          ) : <p className="menu-aside">No blocks recorded.</p>}
         </div>
       )}
     </section>
