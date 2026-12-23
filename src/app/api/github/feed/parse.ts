@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
 
 function clean(value: unknown, limit: number) {
@@ -62,8 +62,9 @@ export function isTrustedActor(row: Record<string, unknown>): boolean {
   return false;
 }
 
-const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start|pr-regression-alert:)|\[vc\]:\s*#/;
+const automatedBoilerplate = /<!--\s*(?:devin-pr-monitoring-controls|factory-health:start|pr-regression-alert:|factory-dispatch-status\b)|\[vc\]:\s*#/;
 const regressionAlertMarker = /<!--\s*pr-regression-alert:v1\s+(\{[\s\S]*?\})\s*-->/;
+const dispatchStatusMarker = /<!--\s*factory-dispatch-status\s*-->/;
 const hexSha = /^[0-9a-f]{7,40}$/i;
 const safeRepoPath = /^[a-zA-Z0-9._/@-]+$/;
 export const regressionCheckLabel = /^needs-regression-check$/i;
@@ -214,6 +215,47 @@ export function parseTrustedQuestion(comments: unknown, requireQuestionMark = fa
     fallback ??= question;
   }
   return fallback;
+}
+
+export function parseDispatchStatus(comments: unknown): DispatchStatus | undefined {
+  if (!Array.isArray(comments)) return undefined;
+  let latest: { time: number; status: DispatchStatus } | undefined;
+  for (const entry of comments) {
+    if (!record(entry) || !isTrustedActor(entry) || typeof entry.body !== "string") continue;
+    if (!dispatchStatusMarker.test(entry.body)) continue;
+    const rawTime = typeof entry.updated_at === "string" ? entry.updated_at : typeof entry.created_at === "string" ? entry.created_at : "";
+    const time = Date.parse(rawTime);
+    if (!Number.isFinite(time)) continue;
+    const lineMatch = entry.body.match(/(?:\*\*)?Factory status:(?:\*\*)?\s*([^\r\n]+)/i);
+    if (!lineMatch) continue;
+    const cleaned = lineMatch[1]
+      .replace(/`|\*\*/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned || unsafeVisitorText(cleaned) || promotionalDecisionText(cleaned)) continue;
+    const kind: DispatchStatus["kind"] | undefined =
+      /^sequenced\b/i.test(cleaned) ? "sequenced" :
+      /^skipped\b/i.test(cleaned) ? "skipped" :
+      /^paused\b/i.test(cleaned) ? "paused" :
+      /^building\b/i.test(cleaned) ? "building" :
+      undefined;
+    if (!kind) continue;
+    const behindMatch = kind === "sequenced" ? cleaned.match(/#(\d+)\b/) : null;
+    const behindNum = behindMatch ? Number(behindMatch[1]) : NaN;
+    const behindIssue = Number.isSafeInteger(behindNum) && behindNum > 0 ? behindNum : undefined;
+    if (!latest || time >= latest.time) {
+      latest = {
+        time,
+        status: {
+          kind,
+          summary: truncateSnippet(cleaned, 160),
+          ...(behindIssue !== undefined ? { behindIssue } : {}),
+          updatedAt: new Date(time).toISOString(),
+        },
+      };
+    }
+  }
+  return latest?.status;
 }
 
 export function parseRegressionAlert(comments: unknown, headSha: string): RegressionAlert | undefined {

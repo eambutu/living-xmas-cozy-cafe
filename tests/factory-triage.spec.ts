@@ -1,11 +1,47 @@
 import { expect, test } from "@playwright/test";
-import { parseDecisionNote, parseIssue, parseRegressionAlert, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
+import { parseDecisionNote, parseDispatchStatus, parseIssue, parseRegressionAlert, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
 import { attentionSteps } from "../src/content/interactables/world-feed/attentionHelp";
+import { dispatchSummary } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { project } from "./world";
+
+test("Factory triage parses trusted dispatch status comments and falls back to queue labels", () => {
+  const bot = { user: { login: "devin-ai-integration[bot]", type: "Bot" }, author_association: "NONE", updated_at: "2026-12-23T20:15:00Z" };
+  const stranger = { user: { login: "random-guest", type: "User" }, author_association: "NONE", updated_at: "2026-12-23T20:20:00Z" };
+  const item = { ...sampleFeed.issues[0], state: "open" as const, status: "Queued" as const, labels: ["roadmap", "status:ready"] };
+  const comments = [
+    { ...bot, updated_at: "2026-12-23T20:10:00Z", body: "<!-- factory-dispatch-status -->\n**Factory status:** Paused — builder cap (6/6 active)" },
+    { ...bot, updated_at: "2026-12-23T20:15:00Z", body: "<!-- factory-dispatch-status -->\n**Factory status:** Sequenced behind #707 (shared hotspot: `world-feed/*`)" },
+    { ...stranger, body: "<!-- factory-dispatch-status -->\n**Factory status:** Paused — spoofed by visitor" },
+  ];
+  const parsed = parseDispatchStatus(comments);
+  expect(parsed).toMatchObject({
+    kind: "sequenced",
+    behindIssue: 707,
+    summary: "Sequenced behind #707 (shared hotspot: world-feed/*)",
+  });
+  // Dispatch status markers must not hijack decision notes or attention questions.
+  expect(parseDecisionNote(comments, item)).toBeUndefined();
+  expect(parseTrustedQuestion(comments, false)).toBeUndefined();
+
+  expect(dispatchSummary({ ...item, dispatchStatus: parsed })).toMatchObject({
+    kind: "sequenced",
+    short: "Sequenced behind #707",
+    behindIssue: 707,
+  });
+  expect(dispatchSummary({ ...item, labels: ["roadmap", "status:ready", "queue:sequenced"] })).toMatchObject({
+    kind: "sequenced",
+    short: "Sequenced",
+  });
+  expect(dispatchSummary({ ...item, labels: ["roadmap", "status:ready", "duplicate"] })).toMatchObject({
+    kind: "skipped",
+    short: "Skipped (duplicate)",
+  });
+  expect(dispatchSummary({ ...item, dispatchStatus: { kind: "building", summary: "Building — builder session launched", updatedAt: "2026-12-23T20:25:00Z" } })).toBeUndefined();
+});
 
 test("Factory health uses recent CI and report buckets even when 30 open PRs fill the board", () => {
   const feed: WorldFeed = {

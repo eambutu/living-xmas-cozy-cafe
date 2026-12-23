@@ -52,6 +52,13 @@ export interface AttentionQuestion {
   url?: string;
 }
 
+export interface DispatchStatus {
+  kind: "sequenced" | "skipped" | "paused" | "building";
+  summary: string;
+  behindIssue?: number;
+  updatedAt: string;
+}
+
 export interface FeedComment {
   id: number;
   author: string;
@@ -67,6 +74,7 @@ export interface CommentPage {
 export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;
+  dispatchStatus?: DispatchStatus;
   triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
   /** Why a Declined idea was closed: duplicate, superseded, rules, out of scope or not planned. */
   declineReason?: DeclineReason;

@@ -8,7 +8,7 @@ import {
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  contributors, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
+  contributors, dispatchSummary, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import { DeclineReasonLine } from "./DeclineReason";
@@ -202,12 +202,14 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   const commentTargets = auth.configured && !(issue ? sample : feed.samplePulls)
     ? [item, ...prs].filter(target => target.state === "open") : [];
   const pulls = issue ? prs : [item];
+  const dispatch = issue && !sample && !prs.length ? dispatchSummary(item) : undefined;
   const metadata = (
     <>
       {activity && activity.updatedAt > 0 && <> · <time dateTime={new Date(activity.updatedAt).toISOString()}>
         {activityTime.format(activity.updatedAt)}
       </time></>}
       {issue && item.attentionQuestion && <b> · Needs input</b>}
+      {dispatch && <b> · {dispatch.short}</b>}
       {issue && item.status === "Declined" && <b> · Why it was closed</b>}
       {pulls.some(pr => pr.state === "open" && pr.regressionAlert) && <b> · Possible regression</b>}
       {pulls.map(pr => (
@@ -217,7 +219,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
       ))}
       {issue && item.requester && <span> · Requested by: {item.requester}</span>}
       <span> · {sample ? "Sample issue" : "@" + item.author}</span>
-      {issue && !sample && item.state === "open" && !prs.length && (
+      {issue && !sample && item.state === "open" && !prs.length && !dispatch && (
         <span> · {feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</span>
       )}
     </>
@@ -246,6 +248,18 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
             </a>
           </p>
         ))}
+        {dispatch && (
+          <p data-dispatch={dispatch.kind}>
+            {dispatch.summary}
+            {dispatch.behindIssue !== undefined && (
+              <>{" "}
+                <a href={repoUrl + "/issues/" + dispatch.behindIssue} target="_blank" rel="noopener noreferrer" className="underline">
+                  View #{dispatch.behindIssue} ↗
+                </a>
+              </>
+            )}
+          </p>
+        )}
         {issue && item.attentionQuestion && (
           <p className="text-[var(--berry)]">
             Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
