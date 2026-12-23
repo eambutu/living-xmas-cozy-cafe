@@ -141,13 +141,13 @@ test.describe("arcade multiplayer engines and helpers", () => {
     expect(p1SteppedDown.spectators.map(s => s.id)).toEqual(["a"]);
     expect(p1SteppedDown.phase).toBe("idle");
 
-    // Seat handoffs replay chronologically even when the replacement claim precedes
-    // the former player's departure in iteration order.
+    // Seat handoffs survive stale snapshots even when the former player's later
+    // spectator heartbeat has a newer timestamp than the replacement claim.
     const handedOff = reconcileLobby(
       reconciled,
       [
         { action: "join", role: "p1", member: { id: "c", name: "Juniper", ts: now - 50 } },
-        { action: "leave", role: "p1", member: { id: "a", name: "Maple", ts: now - 100 } },
+        { action: "spectate", role: "spectator", member: { id: "a", name: "Maple", ts: now - 10 } },
       ],
       now,
       2,
@@ -156,6 +156,7 @@ test.describe("arcade multiplayer engines and helpers", () => {
     );
     expect(handedOff.p1?.id).toBe("c");
     expect(handedOff.p2?.id).toBe("b");
+    expect(handedOff.spectators.map(s => s.id)).toEqual(["a"]);
 
     expect(isCheerKind("nice")).toBe(true);
     expect(isCheerKind("invalid")).toBe(false);

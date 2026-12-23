@@ -240,15 +240,20 @@ export function reconcileLobby(
   selfId?: string,
 ): CabinetLobby {
   let merged = pruneLobby(raw, now, connectedIds, selfId);
-  const ordered = Array.from(slots)
-    .filter(record => record && isMember(record.member))
-    .sort((a, b) => {
-      const diff = a.member.ts - b.member.ts;
-      if (diff !== 0) return diff;
-      const aRank = a.action === "join" ? 1 : 0;
-      const bRank = b.action === "join" ? 1 : 0;
-      return aRank - bRank;
-    });
+  const latestByMember = new Map<string, SlotEvent>();
+  for (const record of slots) {
+    if (!record || !isMember(record.member)) continue;
+    const prev = latestByMember.get(record.member.id);
+    if (!prev || record.member.ts >= prev.member.ts) {
+      latestByMember.set(record.member.id, record);
+    }
+  }
+  const ordered = Array.from(latestByMember.values()).sort((a, b) => {
+    const aRank = a.action === "join" ? 1 : 0;
+    const bRank = b.action === "join" ? 1 : 0;
+    if (aRank !== bRank) return aRank - bRank;
+    return a.member.ts - b.member.ts;
+  });
   for (const record of ordered) {
     const { action, role, member } = record;
     if (now - member.ts > LOBBY_TTL_MS) continue;
