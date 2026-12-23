@@ -126,6 +126,8 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
   const [anchorX, anchorZ] = match?.ball ? returnAnchor(ball, selfPlayer.position) : rest;
   const lastHit = useRef(-Infinity);
   const spikeWindup = useRef<{ startedAt: number; readyAt: number } | null>(null);
+  const spikeWindupTimer = useRef<number | null>(null);
+  const resolveSpikeWindupRef = useRef<() => void>(() => {});
   const serveHeld = useRef(false);
   const serveToss = useRef<{
     startedAt: number;
@@ -241,6 +243,30 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     tryInterceptBlock(now, livePos.current);
   }
 
+  function clearSpikeWindup() {
+    spikeWindup.current = null;
+    if (spikeWindupTimer.current !== null) {
+      window.clearTimeout(spikeWindupTimer.current);
+      spikeWindupTimer.current = null;
+    }
+  }
+
+  useEffect(() => () => clearSpikeWindup(), []);
+
+  function resolveSpikeWindup() {
+    const windup = spikeWindup.current;
+    if (windup === null) return;
+    const now = serverNow();
+    if ((match?.ball && (!canHit || !match.ball.rally)) || !court.airborne()) {
+      clearSpikeWindup();
+      playWoodTap();
+    } else if (now >= windup.readyAt) {
+      clearSpikeWindup();
+      if (!hitBall("spike")) playWoodTap();
+    }
+  }
+  resolveSpikeWindupRef.current = resolveSpikeWindup;
+
   function startSpikeWindup() {
     if (!canHit || selfPlayer.seatId || (match?.ball && !match.ball.rally) || spikeWindup.current) return;
     const player = court.position();
@@ -253,7 +279,14 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
     // Wait for the spike wind-up (and any remaining set cooldown) before checking contact.
     const cooldownReady = ball.hit === "set" && now - lastHit.current < HIT_COOLDOWN_MS
       ? lastHit.current + HIT_COOLDOWN_MS : 0;
-    spikeWindup.current = { startedAt: now, readyAt: Math.max(now + SPIKE_WINDUP_MS, cooldownReady) };
+    const readyAt = Math.max(now + SPIKE_WINDUP_MS, cooldownReady);
+    clearSpikeWindup();
+    spikeWindup.current = { startedAt: now, readyAt };
+    // Fire on time even when software WebGL throttles requestAnimationFrame below PartyServer's wind-up ceiling.
+    spikeWindupTimer.current = window.setTimeout(() => {
+      spikeWindupTimer.current = null;
+      resolveSpikeWindupRef.current();
+    }, Math.max(0, Math.ceil(readyAt - now)) + 4);
     emitEvent("spikeWindup", { at: now });
   }
 
@@ -285,7 +318,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
       target, dive, bot, inMatch: !!match?.ball,
     });
     if (!next) return false;
-    spikeWindup.current = null;
+    clearSpikeWindup();
     if (!bot) lastHit.current = now;
     if (dive) lastDive.current = now;
     if (match?.ball) {
@@ -356,7 +389,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
         return;
       }
       if (canBlock && court.jump()) {
-        spikeWindup.current = null;
+        clearSpikeWindup();
         playWoodTap();
       }
     }
@@ -375,16 +408,7 @@ export function BeachVolleyball({ net }: { net: React.RefObject<THREE.PlaneGeome
 
   useFrame(({ camera }, delta) => {
     const now = serverNow();
-    const windup = spikeWindup.current;
-    if (windup !== null) {
-      if ((match?.ball && (!canHit || !match.ball.rally)) || !court.airborne()) {
-        spikeWindup.current = null;
-        playWoodTap();
-      } else if (now >= windup.readyAt) {
-        spikeWindup.current = null;
-        if (!hitBall("spike")) playWoodTap();
-      }
-    }
+    resolveSpikeWindup();
     const toss = serveToss.current;
     if (toss !== null) {
       if (!match?.ball || match.winner || match.ball.rally || match.deadline !== toss.deadline || !canHit || selfPlayer.seatId ||
