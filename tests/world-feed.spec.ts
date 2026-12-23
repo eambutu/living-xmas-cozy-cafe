@@ -796,6 +796,57 @@ for (const mobile of [false, true]) {
       await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
     });
 
+    test("factory dropdowns stay put and show full names as results change", async ({ page }) => {
+      const author = "winter-lanterns-and-cider-at-the-tavern";
+      let feed = { ...contributorFeed, issues: [...contributorFeed.issues, { ...garden, number: 104, author }] };
+      await page.clock.install();
+      await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const person = sheet.getByRole("combobox", { name: "Contributor" });
+      const view = sheet.getByRole("combobox", { name: "View" });
+      await expect(sheet.getByRole("article")).toHaveCount(4);
+      const top = (await person.boundingBox())!.y;
+      const viewTop = (await view.boundingBox())!.y;
+      if (mobile) {
+        await view.tap();
+        await view.selectOption("Sort by recent activity");
+      } else {
+        await view.press("ArrowDown");
+      }
+      await expect(view).toHaveValue("Sort by recent activity");
+      await person.selectOption("github:" + author);
+      await expect(sheet.getByRole("article")).toHaveCount(1);
+      expect((await person.boundingBox())!.y).toBeCloseTo(top, 0);
+      expect((await view.boundingBox())!.y).toBeCloseTo(viewTop, 0);
+      if (mobile) await page.setViewportSize({ width: 320, height: 720 });
+      const label = sheet.locator(".factory-select span");
+      await expect(label).toHaveText("@" + author);
+      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+      expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      for (const control of [person, view]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await (mobile ? control.tap({ trial: true }) : control.click({ trial: true }));
+      }
+
+      feed = contributorFeed;
+      await page.clock.fastForward(60_000);
+      await expect(sheet.getByRole("article")).toHaveCount(0);
+      await expect(person.locator("option:checked")).toHaveText("@" + author);
+      await expect(label).toHaveText("@" + author);
+      await person.selectOption("mine");
+      await expect(sheet).toContainText("/change <idea>");
+      await expect(sheet).not.toContainText("No tasks here");
+      await person.selectOption("all");
+      await expect(sheet.getByRole("article")).toHaveCount(3);
+      await sheet.getByRole("searchbox").fill("nonexistent task");
+      for (const name of ["Clear", "Clear search"]) {
+        const button = sheet.getByRole("button", { name, exact: true });
+        await expect(button).toBeVisible();
+        expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    });
+
     test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {
       await page.route("**/api/github/feed", route => route.fulfill({ json: contributorFeed }));
       await page.route("**/api/auth/github/session", route => route.fulfill({
