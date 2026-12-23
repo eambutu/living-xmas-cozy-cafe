@@ -839,6 +839,12 @@ for (const mobile of [false, true]) {
       await expect(sheet).not.toContainText("No tasks here");
       await person.selectOption("all");
       await expect(sheet.getByRole("article")).toHaveCount(3);
+      await sheet.getByRole("searchbox").fill("nonexistent task");
+      for (const name of ["Clear", "Clear search"]) {
+        const button = sheet.getByRole("button", { name, exact: true });
+        await expect(button).toBeVisible();
+        expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
     });
 
     test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {

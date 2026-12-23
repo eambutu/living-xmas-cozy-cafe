@@ -219,6 +219,8 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   align-items: center;
 }
 
+.factory-search .menu-key, .factory-empty .menu-key { min-height: 44px; }
+
 .factory-search input {
   min-height: 44px;
   padding: 6px 8px;
