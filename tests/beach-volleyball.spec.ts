@@ -912,15 +912,14 @@ test("two guests share the hop, set, spike, resting spot, bump, dive and block o
       performance.now = () => time - performance.timeOrigin;
     }, start + 2750);
     await page.keyboard.press("k");
-    await page.waitForTimeout(220);
+    const windupReadyAt = Date.now() + SPIKE_WINDUP_MS - 10;
     await Promise.all([
       peer.evaluate(time => {
         performance.now = () => time - performance.timeOrigin;
       }, start + 3000),
-      page.evaluate(time => {
-        performance.now = () => time - performance.timeOrigin;
-        return new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      }, start + 3000),
+      page.evaluate(({ hold, fire, readyAt }) => {
+        performance.now = () => (Date.now() >= readyAt ? fire : hold) - performance.timeOrigin;
+      }, { hold: start + 2750, fire: start + 3000, readyAt: windupReadyAt }),
     ]);
     await expect(peer.getByRole("region", { name: "Beach volleyball" })).toContainText("Rally 3", { timeout: 15_000 });
     await step(3130);

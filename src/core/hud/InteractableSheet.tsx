@@ -33,6 +33,11 @@ export function InteractableSheet() {
           section={overlaySection}
           stationId={overlayStationId}
           setEditingIdea={activeInteractable === ideaIntake ? setEditingIdea : undefined}
+          openIdeaIntake={activeInteractable === worldFeed && ideaIntake?.Overlay ? (hasCommentDrafts) => {
+            if (hasCommentDrafts && !window.confirm("Discard unsent comments and open Prompt a Change?")) return;
+            setActivePortalPrompt(null);
+            setActiveInteractableSlug(ideaIntake.slug);
+          } : undefined}
           openFactoryIssue={activeInteractable === ideaIntake && worldFeed?.Overlay ? (issueNumber) => {
             setActivePortalPrompt(null);
             setActiveInteractableSlug(worldFeed.slug, `#${issueNumber}`);

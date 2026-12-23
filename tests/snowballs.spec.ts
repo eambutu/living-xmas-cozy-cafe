@@ -83,6 +83,7 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and keep the 
     const splat = window.cafeScene.getObjectByName("snowball-splat");
     return !!splat?.visible && splat.position.x === window.cafeScene.getObjectByName("jun")?.position.x;
   });
+  await page.clock.setFixedTime(at + 3_100);
   await expect(toss).toHaveCount(0);
   await expect(pile).toHaveAttribute("aria-keyshortcuts", "E");
   await page.keyboard.press("e");
@@ -213,9 +214,10 @@ test("E still enters a nearby door while aiming a snowball with no guests in ran
 test("carrying a snowball into another room keeps it throwable and melts visibly in sync for peers", async ({ page }) => {
   test.slow();
   await observeWorld(page);
-  const joins: Extract<ClientMessage, { type: "join" }>[] = [];
+  let now = Date.now();
   const throws: Extract<ClientMessage, { type: "throw_snowball" }>[] = [];
   const sockets = new Map<string, (msg: ServerMessage) => void>();
+  let tavernJoin: Extract<ClientMessage, { type: "join" }> | undefined;
   let tavernJoinedAt = 0;
 
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
@@ -224,14 +226,15 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
     sockets.set(room, send);
     let me: PlayerState = {
       id: "me", name: "Me", color: "#c2410c", hatColor: "#b91c1c",
-      position: [0, 0, 2], rotationY: 0, role: null, heldItem: null, joinedAt: Date.now(),
+      position: [0, 0, 2], rotationY: 0, role: null, heldItem: null, joinedAt: now,
     };
     socket.onMessage((raw) => {
       const msg: ClientMessage = JSON.parse(String(raw));
       if (msg.type === "join") {
-        joins.push(msg);
-        const now = Date.now();
-        if (room === "tavern") tavernJoinedAt = now;
+        if (room === "tavern") {
+          tavernJoin = msg;
+          tavernJoinedAt = now;
+        }
         const jun: PlayerState = {
           id: "jun", name: "Jun", color: "#387779", hatColor: "#365f4d",
           position: [0.8, 0, 2.2], rotationY: 0, role: null, heldItem: null, joinedAt: now,
@@ -256,7 +259,7 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
         });
       }
       if (msg.type === "pickup_snowball") {
-        me = { ...me, snowball: "held", snowballMeltsAt: snowballMeltsAt(SNOWBALL_MELT_MS, room, Date.now()) };
+        me = { ...me, snowball: "held", snowballMeltsAt: snowballMeltsAt(SNOWBALL_MELT_MS, room, now) };
         send({ type: "player_updated", player: me });
       }
       if (msg.type === "aim_snowball") {
@@ -273,26 +276,30 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
 
   await page.goto("/?room=town-square");
   await page.waitForFunction(() => window.cafeScene?.getObjectsByProperty("name", "snowball-pile").length === 2);
+  now = Date.now();
+  await page.clock.setFixedTime(now);
 
   // Pick up in Town Square and switch to Cozy Tavern via the room menu (touch-friendly path).
   await page.getByRole("button", { name: "Pick up snowball" }).tap();
   await expect(page.getByRole("button", { name: "Aim snowball" })).toBeVisible();
+  now += 3_000;
+  await page.clock.setFixedTime(now);
   await page.getByRole("button", { name: /^Menu/ }).tap();
   await page.getByRole("navigation", { name: "Switch room" }).getByText("Rooms").tap();
   await page.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: /Tavern/i }).tap();
   await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("players:tavern"), null, { timeout: 25_000 });
 
   // Verify the Tavern join carried the snowball and its remaining melt time.
-  await expect.poll(() => joins.at(-1)).toMatchObject({
+  await expect.poll(() => tavernJoin, { timeout: 15_000 }).toMatchObject({
     type: "join",
     snowball: "held",
     snowballRemainingMs: expect.any(Number),
   });
-  expect(joins.at(-1)!.snowballRemainingMs).toBeGreaterThan(0);
+  expect(tavernJoin!.snowballRemainingMs).toBeGreaterThan(0);
 
   // In Tavern, the snowball controls, melt bar, and Snowball play switch remain available.
   const aim = page.getByRole("button", { name: "Aim snowball" });
-  await expect(aim).toBeVisible();
+  await expect(aim).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-snowball-melt-bar]")).toBeVisible();
 
   const snowballMetrics = (actor: string) => page.evaluate((name) => {

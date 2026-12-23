@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { sampleFeed, type CommentPage, type Prompter, type WorldFeed } from "./worldFeed";
+import { sampleFeed, type CommentPage, type FactoryNetwork, type Prompter, type WorldFeed } from "./worldFeed";
 
 let feed = sampleFeed;
 let timer: number | undefined;
@@ -18,7 +18,10 @@ export async function confirmIntake(pulse: string, sender: string) {
   if (recentPulses.filter(entry => entry.sender === sender).length >= 3) return false;
   recentPulses.push({ sender, receipt: pulse, time: now });
   const confirmed = await refresh(pulse);
-  if (confirmed && rankingListeners.size) void refreshRanking();
+  if (confirmed) {
+    ranking.invalidate(pulse);
+    network.invalidate(pulse);
+  }
   return confirmed;
 }
 
@@ -74,50 +77,68 @@ export async function readFeedComments(number: number, page: number, signal: Abo
   return data;
 }
 
-// The room display and its menu share the same five-minute intake window.
-let people: Prompter[] | null | undefined;
-let rankingTimer: number | undefined;
-let rankingRequest: AbortController | undefined;
-const rankingListeners = new Set<() => void>();
+// Both summaries have a separate five-minute window and only poll while visible.
+function summary<T>(query: string, valid: (value: T) => boolean) {
+  let value: T | null | undefined;
+  let interval: number | undefined;
+  let request: AbortController | undefined;
+  const subscribers = new Set<() => void>();
 
-async function refreshRanking() {
-  rankingRequest?.abort();
-  const controller = new AbortController();
-  rankingRequest = controller;
-  const timeout = window.setTimeout(() => controller.abort(), 8000);
-  let next: Prompter[] | null = null;
-  try {
-    const response = await fetch("/api/github/feed?prompters=1", { signal: controller.signal });
-    const data = response.ok ? await response.json() : null;
-    if (Array.isArray(data)) next = data;
-  } catch {
-    // Never substitute sample rankings.
-  } finally {
-    window.clearTimeout(timeout);
-  }
-  if (rankingRequest !== controller) return;
-  rankingRequest = undefined;
-  people = next;
-  rankingListeners.forEach(notify => notify());
-}
-
-function subscribeRanking(notify: () => void) {
-  rankingListeners.add(notify);
-  if (rankingListeners.size === 1) {
-    void refreshRanking();
-    rankingTimer = window.setInterval(refreshRanking, 300_000);
-  }
-  return () => {
-    rankingListeners.delete(notify);
-    if (!rankingListeners.size) {
-      window.clearInterval(rankingTimer);
-      rankingRequest?.abort();
-      rankingRequest = undefined;
-      people = undefined;
+  async function refreshSummary(pulse?: string) {
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    let next: T | null = null;
+    try {
+      const response = await fetch("/api/github/feed?" + query, {
+        headers: pulse ? { "x-intake-pulse": pulse } : undefined,
+        signal: controller.signal,
+      });
+      const data = response.ok ? await response.json() : null;
+      if (data && valid(data)) next = data;
+    } catch {
+      // Don't invent rankings or attribute fictional work to real people.
+    } finally {
+      window.clearTimeout(timeout);
     }
+    if (request !== controller) return;
+    request = undefined;
+    value = next;
+    subscribers.forEach(notify => notify());
+  }
+
+  function listen(notify: () => void) {
+    subscribers.add(notify);
+    if (subscribers.size === 1) {
+      void refreshSummary();
+      interval = window.setInterval(refreshSummary, 300_000);
+    }
+    return () => {
+      subscribers.delete(notify);
+      if (!subscribers.size) {
+        window.clearInterval(interval);
+        request?.abort();
+        request = undefined;
+        value = undefined;
+      }
+    };
+  }
+
+  return {
+    listen, read: () => value,
+    invalidate(pulse: string) { if (subscribers.size) void refreshSummary(pulse); },
   };
 }
 
+const ranking = summary<Prompter[]>("prompters=1", Array.isArray);
+const network = summary<FactoryNetwork>("network=1", data =>
+  Array.isArray(data.humans) && Array.isArray(data.nodes) && Array.isArray(data.edges) && !!data.totals);
+
 export function usePrompters() {
-  return useSyncExternalStore(subscribeRanking, () => people, () => undefined);
+  return useSyncExternalStore(ranking.listen, ranking.read, () => undefined);
+}
+
+export function useFactoryNetwork(enabled = true) {
+  return useSyncExternalStore(enabled ? network.listen : skipSubscription, network.read, () => undefined);
 }

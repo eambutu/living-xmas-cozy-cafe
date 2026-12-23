@@ -1,5 +1,5 @@
 import { publicRoom, publicHandle } from "@/sdk/intake";
-import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
+import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type FactoryNetwork, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
 
 function clean(value: unknown, limit: number) {
@@ -782,6 +782,74 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     }
   }
   return [{ ...item, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+}
+
+// Keep only recent, feed-eligible items. Don't publish raw labels, intake
+// receipts, self-reported contact handles or untrusted GitHub URLs.
+export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: unknown): FactoryNetwork {
+  const humans = new Map<string, FactoryNetwork["humans"][number]>();
+  const nodes = new Map<number, FactoryNetwork["nodes"][number]>();
+  const edges: FactoryNetwork["edges"] = [];
+  const targets = new Map<number, number[]>();
+  const rows: { row: unknown; item: Change | RoadmapItem }[] = [
+    ...issues.flatMap(row => parseIssue(row).map(item => ({ row, item }))),
+    ...pulls.flatMap(row => parsePull(row).map(item => ({ row, item }))),
+  ].sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt) || b.item.number - a.item.number);
+
+  for (const { row, item } of rows) {
+    if (nodes.size >= 160) break;
+    if (!record(row) || nodes.has(item.number) || unsafePublicText(item.title) ||
+        item.labels.some(label => label.toLowerCase() === "invalid")) continue;
+    const issue = "area" in item ? item : undefined;
+    // A moderation task can mention an offer. Hide the wording, not its relationships.
+    const title = promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))
+      ? (issue ? "Issue" : "Pull request") : truncateSnippet(item.title, 140);
+    targets.set(item.number, issue?.dependsOn ?? item.linkedIssues ?? []);
+    const visitor = issue?.requester?.split(" · ")[0].trim().replace(/\s+/gu, " ").normalize();
+    const login = prompterGithubFallback(row);
+    const guest = visitor && /^guest$/i.test(visitor);
+    const name = guest ? "Guests" : visitor || login;
+    const human = visitor ? "visitor:" + visitor.toLowerCase() : login && "github:" + login.toLowerCase();
+    if (human && name) {
+      const person = humans.get(human) ?? { id: human, name, count: 0 };
+      person.count++;
+      humans.set(human, person);
+      edges.push({ kind: "human", from: human, to: item.number });
+    }
+    const verified = !issue && !item.merged && pullChecks(row, runs, null, pulls).checks === "merge-unconfirmed";
+    if (item.merged || verified) edges.push({ kind: "infra", from: item.number, to: "ci" });
+    const area = issue?.area ?? item.labels.map(label => groups.get(label.toLowerCase())).find(Boolean) ?? "Other";
+    nodes.set(item.number, {
+      number: item.number, kind: issue ? "issue" : "pull", area, human,
+      title,
+      author: item.author !== "ghost" && !unsafePublicText(item.author) ? "github:" + item.author.toLowerCase() : undefined,
+      stage: issue?.status ?? (item.merged ? "Merged" : item.draft ? "Draft" : verified ? "Checks passed" : "Open PR"),
+      weight: 1 + (typeof row.comments === "number" && Number.isSafeInteger(row.comments)
+        ? Math.min(20, Math.max(0, row.comments)) : 0),
+    });
+  }
+
+  for (const node of nodes.values()) {
+    let count = 0;
+    for (const id of targets.get(node.number) ?? []) {
+      const target = nodes.get(id);
+      if (!target || (node.kind === "pull" && target.kind !== "issue")) continue;
+      edges.push({ kind: "agent", relation: node.kind === "issue" ? "depends" : "links", from: node.number, to: id });
+      target.weight++;
+      node.weight++;
+      if (node.kind === "pull" && node.area === "Other") node.area = target.area;
+      if (++count === 8) break;
+    }
+    edges.push({ kind: "agent", relation: "area", from: node.number, to: node.area });
+  }
+  const people = [...humans.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  const human = edges.filter(edge => edge.kind === "human").length;
+  const infra = edges.filter(edge => edge.kind === "infra").length;
+  return {
+    humans: people, nodes: [...nodes.values()], edges,
+    totals: { nodes: nodes.size, human, agent: edges.length - human - infra, infra },
+    generatedAt: new Date().toISOString(),
+  };
 }
 
 const HEALTH_MAX_AGE_MS = 24 * 60 * 60_000;

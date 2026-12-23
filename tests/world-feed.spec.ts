@@ -364,6 +364,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
     json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
   }));
   await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+  await page.route("**/api/github/feed?comments=*", route => route.fulfill({ json: { comments: [], more: false, hidden: false } }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?open=world-feed");
   const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
@@ -386,7 +387,9 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await expect(rows.first()).toContainText("Open PR");
   await expect(rows.first().locator("time")).toHaveAttribute("datetime", "2026-12-21T19:00:00.000Z");
   await page.screenshot({ path: "smoke-screenshots/factory-recent.png" });
-  await sheet.getByRole("button", { name: "Comment on PR #112" }).click();
+  const summary = sheet.getByRole("button", { name: /Light the snowy path/ });
+  await summary.click();
+  await sheet.getByRole("button", { name: "PR #112", exact: true }).click();
   const draft = sheet.getByLabel("Comment on #112");
   await draft.fill("Please keep this draft");
   await view.selectOption("Group by stage");
@@ -401,11 +404,12 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await sheet.getByRole("button", { name: "1 Open PR" }).click();
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
-  await sheet.getByRole("button", { name: /Light the snowy path/ }).click();
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
   await expect(sheet.getByRole("link", { name: "Checks for PR #112" })).toHaveAttribute("href", pulls[1].url + "/checks");
-  await expect(sheet.getByRole("button", { name: "Comment on issue #102" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Issue #102", exact: true })).toBeVisible();
   await expect(draft).toHaveValue("Please keep this draft");
-  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await summary.click();
+  await expect(draft).toHaveCount(0);
   await sheet.getByRole("searchbox").fill("lanterns #112");
   await expect(sheet.getByRole("status")).toContainText("1 matching task");
   await expect(sheet.getByRole("article")).toContainText("Install lanterns");
@@ -414,7 +418,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await page.route("**/api/github/comment", route => route.fulfill({
     status: 401, json: { error: "Your GitHub session expired." },
   }));
-  await sheet.getByRole("button", { name: "Comment on PR #112" }).click();
+  await summary.click();
   await expect(draft).toHaveValue("Please keep this draft");
   await sheet.getByRole("button", { name: "Post comment" }).click();
   await expect(sheet.getByRole("alert")).toContainText("Your GitHub session expired.");
@@ -511,6 +515,15 @@ test("factory plain-text search matches literal tokens across fields and compose
   expect(mineFiltered["Checks pending"]).toEqual([]);
 });
 
+test("the World Feed hides Propose an Idea when Idea Drop is disabled", async ({ page }) => {
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["idea-intake"] } }));
+  await page.goto("/?open=world-feed");
+  const feed = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(feed).toBeVisible();
+  await expect(feed).not.toContainText("Propose an Idea");
+  await expect(feed.locator('a[href*="/issues/new"]')).toHaveCount(0);
+});
+
 for (const [device, width, height] of [
   ["desktop", 1280, 720],
   ["tablet", 1024, 768],
@@ -520,7 +533,32 @@ for (const [device, width, height] of [
     const touch = device !== "desktop";
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
 
+    test("Propose an Idea replaces the World Feed with an empty in-app prompt", async ({ page, context }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const feed = page.getByRole("dialog", { name: "Devin World Feed" });
+      const propose = feed.getByRole("button", { name: "Propose an Idea", exact: true });
+      await expect(propose).toBeVisible();
+      await expect(feed.locator('a[href*="/issues/new"]')).toHaveCount(0);
+      await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+      await page.screenshot({ path: "smoke-screenshots/propose-" + device + ".png" });
+      const url = page.url();
+      if (touch) await propose.tap();
+      else await propose.click();
+      const prompt = page.getByRole("dialog", { name: "Prompt a Change" });
+      await expect(feed).toBeHidden();
+      await expect(prompt.getByLabel("Your idea")).toBeFocused();
+      await expect(prompt.getByLabel("Your idea")).toHaveValue("");
+      await expect(prompt.getByRole("button", { name: "Send request to factory" })).toBeDisabled();
+      await expect(page).toHaveURL(url);
+      expect(context.pages()).toHaveLength(1);
+      await page.screenshot({ path: "smoke-screenshots/prompt-" + device + ".png" });
+    });
+
     test("expanding an Intake idea reveals replies and keeps a single GitHub link", async ({ page, context }) => {
+      await page.route("**/api/auth/github/session", route => route.fulfill({
+        json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
+      }));
       const issues = parseIssue({
         number: 104, title: "Add a fireside book nook", state: "open", labels: ["intake", "status:triage"],
         updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" },
@@ -547,6 +585,7 @@ for (const [device, width, height] of [
       const discussion = sheet.getByRole("region", { name: "Comments on #104" });
       await expect(link).toBeVisible();
       await expect(discussion).toHaveCount(0);
+      await expect(sheet.getByRole("article").getByRole("button")).toHaveCount(1);
       expect(reads).toHaveLength(0);
       await press(summary);
       await expect(summary).toHaveAttribute("aria-expanded", "true");
@@ -555,6 +594,11 @@ for (const [device, width, height] of [
       await expect(discussion.getByRole("listitem")).toHaveText([
         /@Juniper.*reading lamp by the window/, /@Maple.*shelf of winter stories/,
       ]);
+      const composer = discussion.getByRole("textbox", { name: "Comment on #104" });
+      await expect(composer).toBeVisible();
+      const lastReply = await discussion.getByRole("listitem").last().boundingBox();
+      expect((await composer.boundingBox())!.y).toBeGreaterThanOrEqual(lastReply!.y + lastReply!.height);
+      await expect(discussion.getByRole("button", { name: "Post comment" })).toBeDisabled();
       expect(reads).toHaveLength(1);
       await discussion.scrollIntoViewIfNeeded();
       await page.screenshot({ path: "smoke-screenshots/intake-expanded-" + device + ".png" });
@@ -723,18 +767,48 @@ for (const mobile of [false, true]) {
       await page.goto("/?open=world-feed");
       const row = page.getByRole("dialog").getByRole("article");
       const summary = row.getByRole("button", { name: /Light the winter garden path/ });
-      // Compact phones keep only the issue composer in the collapsed row.
-      if (mobile) await press(summary);
-      await press(row.getByRole("button", { name: "Comment on PR #201" }));
-      await row.getByLabel("Comment on #201").fill(reply.body);
-      await press(row.getByRole("button", { name: "Post comment" }));
+      await expect(summary).toBeVisible({ timeout: 15_000 });
+      await expect(row.getByRole("button")).toHaveCount(1);
+      await expect(row.getByRole("textbox")).toHaveCount(0);
+      await press(summary);
+      const issueThread = row.getByRole("region", { name: "Comments on #101" });
+      const issueDraft = issueThread.getByLabel("Comment on #101");
+      await issueDraft.fill("Keep the path clear.");
+      await press(issueThread.getByRole("button", { name: "PR #201" }));
+      const thread = row.getByRole("region", { name: "Comments on #201" });
+      const draft = thread.getByLabel("Comment on #201");
+      await expect(row.getByRole("textbox")).toHaveCount(1);
+      await expect(draft).toHaveValue("");
+      await draft.fill(reply.body);
+      await press(thread.getByRole("button", { name: "Issue #101" }));
+      await expect(issueDraft).toHaveValue("Keep the path clear.");
+      await issueDraft.clear();
+      await press(issueThread.getByRole("button", { name: "PR #201" }));
+      await expect(draft).toHaveValue(reply.body);
+      const propose = page.getByRole("button", { name: "Propose an Idea", exact: true });
+      const warning = page.waitForEvent("dialog").then(async dialog => {
+        await dialog.dismiss();
+        return dialog.message();
+      });
+      await press(propose);
+      expect(await warning).toContain("Discard unsent comments");
+      await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
+      await press(thread.getByRole("button", { name: "Post comment" }));
+      await expect(propose).toBeDisabled();
       if (!mobile) {
         await page.getByRole("dialog").getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
         await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       }
       confirm();
       await expect(summary).toHaveAttribute("aria-expanded", "true");
-      const thread = row.getByRole("region", { name: "Comments on #201" });
+      await expect(propose).toBeEnabled();
+      await expect(draft).toHaveValue("");
+      const receipt = thread.getByRole("link", { name: /Comment posted/ });
+      await expect(receipt).toHaveAttribute("href", pull.url + "#issuecomment-91");
+      await draft.fill("A follow-up");
+      await expect(receipt).toBeVisible();
+      await draft.clear();
+      await expect(receipt).toHaveAttribute("href", pull.url + "#issuecomment-91");
       await expect(thread).toContainText(reply.body);
       await expect(thread).toContainText("first lantern");
       await press(thread.getByRole("button", { name: "Load more comments" }));
@@ -744,6 +818,7 @@ for (const mobile of [false, true]) {
       await page.screenshot({ path: "smoke-screenshots/factory-reply-" + device + ".png" });
       await press(thread.getByRole("button", { name: "Issue #101" }));
       await expect(row).toContainText("Couldn’t load comments");
+      await expect(issueThread.getByRole("listitem")).toHaveCount(0);
       await expect(row).not.toContainText(reply.body);
       await expect(row.getByRole("link", { name: /^Issue #101/ })).toHaveAttribute("href", issue.url);
       synced = true;
@@ -784,6 +859,7 @@ for (const mobile of [false, true]) {
       };
       await page.addInitScript(() => localStorage.setItem("cozy-cafe:submitted-issues:v1", "[101,103,105,999]"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+      await page.route("**/api/github/feed?comments=*", route => route.fulfill({ json: { comments: [], more: false, hidden: false } }));
       await page.route("**/api/github/feed?ids=*", route => route.fulfill({ json: { issues: [] } }));
       await page.route("**/api/auth/github/session", route => route.fulfill({
         json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
@@ -801,7 +877,7 @@ for (const mobile of [false, true]) {
         await expectTaskList(sheet, count);
       }
       await page.goto("/?open=world-feed");
-      await expect(task.getByRole("button", { name: "Comment on issue #101" })).toBeVisible();
+      await expect(task.getByRole("button")).toHaveCount(1);
       await checkLinked(6);
       await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
       await expect(sheet.getByRole("link", { name: "Issue #99", exact: true })).toHaveAttribute("href", repoUrl + "/issues/99");
@@ -812,17 +888,20 @@ for (const mobile of [false, true]) {
       await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
       await press(sheet.getByRole("button", { name: /Polish the windows/ }));
       await expect(sheet.getByRole("link", { name: "Issue #98" })).toHaveAttribute("href", repoUrl + "/issues/98");
+      await press(sheet.getByRole("button", { name: /Polish the windows/ }));
       const summary = task.getByRole("button", { name: new RegExp(title) });
       await expect(summary).toHaveAttribute("title", title);
       await expect(summary.locator("strong")).toHaveCSS("text-overflow", "ellipsis");
       await press(summary);
       await expect(summary).toHaveAttribute("aria-expanded", "true");
       await expect(task.getByRole("link", { name: /^PR #203/ })).toHaveAttribute("href", repoUrl + "/pull/203");
-      await expect(task.getByRole("button", { name: "Comment on PR #203" })).toBeVisible();
+      await expect(task.getByLabel("Comment on #101")).toBeVisible();
+      await press(task.getByRole("button", { name: "PR #203", exact: true }));
+      await expect(task.getByLabel("Comment on #203")).toBeVisible();
       await expect(task.getByRole("link", { name: "Checks for PR #201" })).toHaveAttribute("href", pull.url + "/checks");
-      await press(task.getByRole("button", { name: "Comment on PR #201" }));
-      await expect(task.getByRole("textbox")).toBeVisible();
-      await press(task.getByRole("button", { name: "Cancel" }));
+      await press(task.getByRole("button", { name: "PR #201", exact: true }));
+      await expect(task.getByLabel("Comment on #201")).toBeVisible();
+      await press(summary);
       await sheet.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
       await checkLinked(6);
       await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
@@ -834,6 +913,7 @@ for (const mobile of [false, true]) {
       await press(sheet.getByRole("button", { name: /Another teapot/ }));
       await expect(sheet.getByRole("link", { name: /^Issue #105/ })).toHaveAttribute("href", repoUrl + "/issues/105");
       await expect(sheet.getByRole("region", { name: "Comments on #105" })).toBeVisible();
+      await expect(sheet.getByRole("region", { name: "Comments on #105" }).getByRole("textbox")).toHaveCount(0);
 
       await page.goto("/?open=factory-health");
       await press(sheet.getByRole("button", { name: "Triage" }));
@@ -846,6 +926,57 @@ for (const mobile of [false, true]) {
       await press(summary);
       await expect(task.locator(".factory-next-step")).toHaveText("Waiting on a maintainer. Paused until a maintainer lifts the hold.");
       await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
+    });
+
+    test("factory dropdowns stay put and show full names as results change", async ({ page }) => {
+      const author = "winter-lanterns-and-cider-at-the-tavern";
+      let feed = { ...contributorFeed, issues: [...contributorFeed.issues, { ...garden, number: 104, author }] };
+      await page.clock.install();
+      await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const person = sheet.getByRole("combobox", { name: "Contributor" });
+      const view = sheet.getByRole("combobox", { name: "View" });
+      await expect(sheet.getByRole("article")).toHaveCount(4);
+      const top = (await person.boundingBox())!.y;
+      const viewTop = (await view.boundingBox())!.y;
+      if (mobile) {
+        await view.tap();
+        await view.selectOption("Sort by recent activity");
+      } else {
+        await view.press("ArrowDown");
+      }
+      await expect(view).toHaveValue("Sort by recent activity");
+      await person.selectOption("github:" + author);
+      await expect(sheet.getByRole("article")).toHaveCount(1);
+      expect((await person.boundingBox())!.y).toBeCloseTo(top, 0);
+      expect((await view.boundingBox())!.y).toBeCloseTo(viewTop, 0);
+      if (mobile) await page.setViewportSize({ width: 320, height: 720 });
+      const label = sheet.locator(".factory-select span");
+      await expect(label).toHaveText("@" + author);
+      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+      expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      for (const control of [person, view]) {
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await (mobile ? control.tap({ trial: true }) : control.click({ trial: true }));
+      }
+
+      feed = contributorFeed;
+      await page.clock.fastForward(60_000);
+      await expect(sheet.getByRole("article")).toHaveCount(0);
+      await expect(person.locator("option:checked")).toHaveText("@" + author);
+      await expect(label).toHaveText("@" + author);
+      await person.selectOption("mine");
+      await expect(sheet).toContainText("/change <idea>");
+      await expect(sheet).not.toContainText("No tasks here");
+      await person.selectOption("all");
+      await expect(sheet.getByRole("article")).toHaveCount(3);
+      await sheet.getByRole("searchbox").fill("nonexistent task");
+      for (const name of ["Clear", "Clear search"]) {
+        const button = sheet.getByRole("button", { name, exact: true });
+        await expect(button).toBeVisible();
+        expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
     });
 
     test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {

@@ -3,23 +3,24 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, paint, postGitHubComment, repoUrl,
-  cleanIdeaTitle, useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed,
+  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
+  cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
   contributors, dispatchSummary, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
+import { AgentNetwork } from "./AgentNetwork";
 import { DeclineReasonLine } from "./DeclineReason";
 import { wallActivity, type ActivityStage } from "./activity";
-import { PostedComments, ShowThread } from "./Discussion";
+import { PostedComments } from "./Discussion";
 import { clipTitle } from "./SideMonitor";
-import { TaskRow, TaskSection } from "./TaskList";
+import { TaskRow, TaskRowStates, TaskSection } from "./TaskList";
 import "./board.css";
 
 // Remember the guest's menu view between visits, independently of the TV.
-const tabs = ["Group by stage", "Sort by recent activity"] as const;
+const tabs = ["Group by stage", "Sort by recent activity", "Agent network"] as const;
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 let selected: typeof tabs[number] = tabs[0];
 const listeners = new Set<() => void>();
@@ -48,7 +49,7 @@ const descriptions: Record<Stage, string> = {
   Declined: "Closed in triage, including duplicates",
 };
 
-const emptyForm = { open: false, body: "", sending: false, error: "", postedUrl: "" };
+const emptyForm = { body: "", sending: false, error: "", postedUrl: "" };
 type CommentForm = typeof emptyForm;
 const Forms = createContext<{
   forms: Record<string, CommentForm>;
@@ -76,45 +77,37 @@ function CommentForms({ children }: { children: React.ReactNode }) {
   }
   return (
     <Forms.Provider value={{ forms, update, addComment }}>
-      <PostedComments.Provider value={{ posted, acknowledge }}>{children}</PostedComments.Provider>
+      <PostedComments.Provider value={{ posted, acknowledge }}>
+        <TaskRowStates>{children}</TaskRowStates>
+      </PostedComments.Provider>
     </Forms.Provider>
   );
 }
 
-function CommentComposer({
-  row,
-  number,
-  label = "Comment",
-  showSignIn,
-  signedIn,
-  signingOut,
-  onSignIn,
-}: {
+function ProposeIdea({ open }: { open: NonNullable<InteractableOverlayProps["openIdeaIntake"]> }) {
+  const { forms } = useContext(Forms)!;
+  const comments = Object.values(forms);
+  return (
+    <MenuAction disabled={comments.some(form => form.sending)} onClick={() => open(comments.some(form => !!form.body.trim()))}>
+      Propose an Idea
+    </MenuAction>
+  );
+}
+
+function CommentComposer({ row, number, auth }: {
   row: number;
   number: number;
-  label?: string;
-  showSignIn: boolean;
-  signedIn: boolean;
-  signingOut?: boolean;
-  onSignIn: () => void;
+  auth: ReturnType<typeof useGitHubAuth>;
 }) {
   const { forms, update, addComment } = useContext(Forms)!;
-  const showThread = useContext(ShowThread);
   const key = row + ":" + number;
-  const { open, body, sending, error, postedUrl } = forms[key] ?? emptyForm;
-  // The submitting row may have unmounted while the guest switched tabs.
-  const wasSending = useRef(sending);
-  useEffect(() => {
-    if (wasSending.current && !sending && !open && postedUrl) showThread(number);
-    wasSending.current = sending;
-  }, [sending, open, postedUrl, showThread, number]);
+  const { body, sending, error, postedUrl } = forms[key] ?? emptyForm;
   const trimmed = body.trim();
   const valid = trimmed.length >= 2 && body.length <= MAX_GITHUB_COMMENT_LENGTH;
-  if (!open && !signedIn && !showSignIn) return null;
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !valid || !signedIn || signingOut) return;
+    if (sending || !valid || !auth.signedIn || auth.signingOut) return;
     update(key, { sending: true, error: "" });
     try {
       const result = await postGitHubComment(number, trimmed);
@@ -126,65 +119,36 @@ function CommentComposer({
   }
 
   return (
-    <div className="factory-comment">
-      {!open ? (
-        <div className="factory-comment-actions">
-          <button
-            type="button"
-            className="factory-comment-trigger"
-            aria-label={signedIn ? label : "Sign in with GitHub to comment"}
-            title={signedIn ? label : "Sign in with GitHub to comment"}
-            onClick={signedIn ? () => update(key, { open: true, error: "" }) : onSignIn}
-          >
-            {signedIn ? (
-              <>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z" />
-                </svg>
-                {label !== "Comment" ? "#" + number : <span className="factory-verb">Comment</span>}
-              </>
-            ) : "Sign in"}
-          </button>
-          {postedUrl && (
-            <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
-              Comment posted ↗
-            </a>
-          )}
-        </div>
-      ) : (
-        <form onSubmit={onSubmit}>
-          <textarea
-            aria-label={"Comment on #" + number}
-            rows={2}
-            maxLength={MAX_GITHUB_COMMENT_LENGTH}
-            disabled={sending}
-            placeholder="Your comment…"
-            value={body}
-            onChange={event => update(key, { body: event.target.value, error: "" })}
-          />
-          {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
-          <div className="factory-comment-actions">
-            {signedIn ? (
-              <button type="submit" className="menu-key" disabled={sending || signingOut || !valid}>
-                {sending ? "Posting…" : "Post comment"}
-              </button>
-            ) : (
-              <button type="button" className="menu-key" onClick={onSignIn}>
-                Sign in with GitHub
-              </button>
-            )}
-            <button
-              type="button"
-              className="menu-key"
-              disabled={sending}
-              onClick={() => update(key, { open: false, error: "" })}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+    <form className="factory-comment" onSubmit={onSubmit}>
+      {(auth.signedIn || body) && (
+        <textarea
+          aria-label={"Comment on #" + number}
+          rows={2}
+          maxLength={MAX_GITHUB_COMMENT_LENGTH}
+          disabled={sending}
+          placeholder="Add a comment…"
+          value={body}
+          onChange={event => update(key, { body: event.target.value, error: "" })}
+        />
       )}
-    </div>
+      {error && <p role="alert" className="menu-note text-[#912f27]">{error}</p>}
+      <div className="factory-comment-actions">
+        {auth.signedIn ? (
+          <MenuAction type="submit" disabled={sending || auth.signingOut || !valid}>
+            {sending ? "Posting…" : "Post comment"}
+          </MenuAction>
+        ) : (
+          <button type="button" className="menu-key" onClick={() => auth.signIn("/?open=world-feed")}>
+            {body ? "Sign in with GitHub" : "Sign in with GitHub to comment"}
+          </button>
+        )}
+        {postedUrl && (
+          <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
+            Comment posted ↗
+          </a>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -226,7 +190,10 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   );
   return (
     <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}
-      dependencies={dependencies}>
+      dependencies={dependencies}
+      renderComposer={number => commentTargets.some(target => target.number === number) && (
+        <CommentComposer row={item.number} number={number} auth={auth} />
+      )}>
       <div className="factory-details menu-note">
         {pulls.filter(pr => !pr.merged).map(pr => (
           <a key={pr.number} className="underline" href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">
@@ -268,44 +235,44 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
           )}
         </div>
       )}
-      {!!commentTargets.length && (
-        <div className="factory-comments">
-          {commentTargets.map((target, index) => (
-            <CommentComposer
-              key={target.number}
-              row={item.number}
-              showSignIn={index === 0}
-              number={target.number}
-              label={prs.length ? "Comment on " + ("area" in target ? "issue" : "PR") + " #" + target.number : undefined}
-              signedIn={auth.signedIn}
-              signingOut={auth.signingOut}
-              onSignIn={() => auth.signIn("/?open=world-feed")}
-            />
-          ))}
-        </div>
-      )}
     </TaskRow>
   );
 }
 
-function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
+function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
   const bookmarks = useSubmittedIssues();
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
-  const [contributor, setContributor] = useState(section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all");
+  const [selection, setSelection] = useState({
+    value: section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all",
+    label: "",
+  });
+  const contributor = selection.value;
   const mine = contributor === "mine";
+  // A receipt or My Tasks shortcut must still open the task list.
+  const remembered = useTab();
+  const [useShortcut, setUseShortcut] = useState(mine);
+  const tab = useShortcut && remembered === tabs[2] ? tabs[0] : remembered;
+  const showNetwork = tab === tabs[2];
+  const network = useFactoryNetwork(showNetwork);
   const people = contributors(feed);
+  if (showNetwork && network) {
+    const known = new Set(people.map(([key]) => key));
+    for (const { id, name } of network.humans) {
+      if (!known.has(id)) people.push([id, id.startsWith("github:") ? "@" + name : name + " (visitor)"]);
+    }
+  }
   const person = mine || contributor === "all" ? undefined : contributor;
+  const personLabel = people.find(([key]) => key === person)?.[1];
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
   const saved = temporary ? [issue, ...bookmarks] : bookmarks;
   const { unreadCount } = useFactoryNotifications();
   const { resolved, resolving } = useBookmarkedIssues(feed, saved, temporary ? issue : undefined);
-  const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
     mine ? "My Tasks" : "Board",
@@ -330,6 +297,19 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const totalVisible = shownCount + shownMissingCount;
   const totalAcrossStages = stages.reduce((sum, stage) => sum + filteredLanes[stage].length, 0)
     + (mine ? filteredMissing.length : 0);
+  const matches = new Set<number>();
+  if (showNetwork && contributor !== "all") {
+    if (person?.startsWith("contact:")) {
+      const byContact = filterLanes(lanes, { contributor: person, sampleIssues: feed.sampleIssues });
+      for (const item of Object.values(byContact).flat()) matches.add(item.number);
+    }
+    const login = githubAuth.signedIn && githubAuth.user?.login;
+    const author = mine ? login && "github:" + login.toLowerCase() : person;
+    for (const node of network?.nodes ?? []) {
+      if ((author && (node.human === author || node.author === author)) ||
+          (mine && node.kind === "issue" && saved.includes(node.number))) matches.add(node.number);
+    }
+  }
   function clearSearch() {
     setQuery("");
     searchRef.current?.focus();
@@ -363,7 +343,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           ref={searchRef}
           type="search"
           aria-label="Search factory tasks"
-          placeholder="Search issues and PRs by title, #number or author…"
+          placeholder="Title, #number or author…"
           value={query}
           autoComplete="off"
           autoCapitalize="off"
@@ -405,13 +385,12 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           <p className="menu-aside">No matching tasks</p>
           <button type="button" className="menu-key" onClick={clearSearch}>Clear search</button>
         </div>
+      ) : !totalAcrossStages ? (
+        <p className="menu-aside mt-4">{mine && !saved.length && !area
+          ? "No tasks yet. Send /change <idea> in chat or use the Basement Idea Drop."
+          : "No tasks match these filters."}</p>
       ) : (
         <>
-          {!totalAcrossStages && (mine || person || area) && (
-            <p className="menu-aside mt-4">{mine && !saved.length && !area
-              ? "No tasks yet. Send /change &lt;idea&gt; in chat or use the Basement Idea Drop."
-              : "No tasks match these filters."}</p>
-          )}
           {mine && !focus && !!filteredMissing.length && (
             <TaskSection name={resolving ? "Checking status…" : "Status unknown · not in the current feed"} count={filteredMissing.length}>
               {filteredMissing.map(id => (
@@ -447,41 +426,60 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
       <div className="factory-tools">
         <div className="factory-filters" role="group" aria-label="World feed">
           <div>
+            <label htmlFor="factory-view">View</label>
+            <div className="factory-select">
+              <select id="factory-view" value={tab} onChange={event => {
+                setUseShortcut(false);
+                if (showNetwork && contributor === "visitor:guest") setSelection({ value: "all", label: "" });
+                select(tabs[event.target.selectedIndex]);
+              }}>
+                {tabs.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
             <label htmlFor="factory-contributor">Contributor</label>
             {unreadCount > 0 && (
               <span data-testid="my-tasks-unread" className="ml-1 rounded-full bg-[#912f27] px-1 text-[11px] text-[#fff4d9]">
                 {unreadCount}<span className="sr-only"> unread updates in Mine</span>
               </span>
             )}
-            <select id="factory-contributor" value={contributor} onChange={event => setContributor(event.target.value)}>
-              <option value="all">All contributors</option>
-              <option value="mine">Mine ({activeCount} active)</option>
-              {person && !people.some(([key]) => key === person) && <option value={contributor}>{person}</option>}
-              {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-            </select>
+            <div className="factory-select">
+              <select id="factory-contributor" value={contributor} onChange={({ currentTarget }) => {
+                setSelection({ value: currentTarget.value, label: currentTarget.selectedOptions[0].label });
+              }}>
+                <option value="all">All contributors</option>
+                <option value="mine">Mine ({activeCount} active)</option>
+                {person && !personLabel && <option value={person}>{selection.label}</option>}
+                {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              </select>
+              {/* Native selects can't wrap long names. Keep the picker as the only hit target. */}
+              {person && <span aria-hidden="true">{personLabel ?? selection.label}</span>}
+            </div>
           </div>
-          <label>View
-            <select value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
-              {tabs.map(name => <option key={name}>{name}</option>)}
-            </select>
-          </label>
         </div>
         {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
-        <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
-          Propose an Idea ↗
-        </a>
+        {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+          <span className="menu-note">Sign in to submit ideas and comment on open issues and PRs as yourself</span>
           <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
             Sign in with GitHub
           </button>
         </div>
       )}
-      <CommentForms>{body}</CommentForms>
+      {!showNetwork ? body : network?.nodes.length ? (
+        <AgentNetwork key={contributor} network={network} matches={contributor === "all" ? undefined : matches} />
+      ) : (
+        <p role="status" className="menu-aside mt-6">
+          {network === undefined ? "Drawing the network…" : network === null
+            ? "Agent network offline. Switch views to browse the World Feed archive."
+            : "No recent factory activity yet."}
+        </p>
+      )}
     </MenuSheet>
   );
 }
@@ -616,5 +614,5 @@ export default defineInteractable({
     return { x, z: radius - Math.sqrt(radius ** 2 - x ** 2) - 0.18, width: 0.95, depth: 0.98 };
   }),
   Component: Wall,
-  Overlay: FeedOverlay,
+  Overlay: props => <CommentForms><FeedOverlay {...props} /></CommentForms>,
 });

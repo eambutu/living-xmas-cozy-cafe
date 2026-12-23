@@ -91,6 +91,28 @@ export interface RoadmapItem extends Change {
   dependsOn: number[];
 }
 
+export interface FactoryNetwork {
+  humans: { id: string; name: string; count: number }[];
+  nodes: {
+    number: number;
+    kind: "issue" | "pull";
+    title: string;
+    area: RoadmapItem["area"];
+    stage: string;
+    author?: string;
+    human?: string;
+    weight: number;
+  }[];
+  edges: (
+    | { kind: "human"; from: string; to: number }
+    | { kind: "agent"; from: number; to: number; relation: "links" | "depends" }
+    | { kind: "agent"; from: number; to: RoadmapItem["area"]; relation: "area" }
+    | { kind: "infra"; from: number; to: "ci" }
+  )[];
+  totals: { nodes: number; human: number; agent: number; infra: number };
+  generatedAt: string;
+}
+
 export interface Prompter {
   name: string;
   ideas: number;
