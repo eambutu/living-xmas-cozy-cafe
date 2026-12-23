@@ -578,12 +578,18 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
     route.fulfill({ json: { configured: false, signedIn: false } }),
   );
   await page.route("**/api/github/feed", route => route.fulfill({ json: openPullFeed }));
+  await page.route("**/api/github/feed?comments=*", route => route.fulfill({ json: { comments: [], more: false, hidden: false } }));
+  const summary = page.getByRole("button", { name: /Add cozy lantern glow/ });
+  const discussion = page.getByRole("region", { name: "Comments on #512" });
 
   await openOverlay("idea-intake");
   await expect(page.getByTestId("idea-github-auth")).toHaveCount(0);
 
   await openOverlay("world-feed");
   await expect(page.getByTestId("world-feed-github-auth")).toHaveCount(0);
+  await summary.click();
+  await expect(discussion).toBeVisible();
+  await expect(discussion.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toHaveCount(0);
 
   // 2. Configured & signed out: one optional sign-in action.
@@ -603,7 +609,10 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   const feedAuth = page.getByTestId("world-feed-github-auth");
   await expect(feedAuth).toBeVisible();
   await expect(feedAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in with GitHub to comment" })).toHaveCount(0);
+  await summary.click();
+  await expect(discussion.getByRole("button", { name: "Sign in with GitHub to comment" })).toBeVisible();
+  await expect(discussion.getByRole("textbox")).toHaveCount(0);
 
   // 3. Signed in: no badges, comments still work, and only the cafe menu has sign-out.
   let postedComment: { number: number; body: string } | null = null;
@@ -641,10 +650,10 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(0);
 
   await openOverlay("world-feed");
-  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await summary.click();
   await expect(feedAuth).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(0);
-  await page.getByLabel("Comment on #512").fill("This lantern glow looks super cozy!");
+  await discussion.getByLabel("Comment on #512").fill("This lantern glow looks super cozy!");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByRole("link", { name: /Comment posted/ })).toBeVisible();
   expect(postedComment).toEqual({ number: 512, body: "This lantern glow looks super cozy!" });
@@ -950,6 +959,7 @@ test("Idea Drop opened during cafe menu sign-out waits before sending", async ({
 });
 
 test("UI preserves comment draft on 401, keeps signed-in on failed logout, and clears expired Idea Drop sessions", async ({ page }) => {
+  await page.route("**/api/github/feed?comments=*", route => route.fulfill({ json: { comments: [], more: false, hidden: false } }));
   await page.route("**/api/github/feed", route =>
     route.fulfill({
       json: {
@@ -1007,7 +1017,7 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and c
   await menu.click();
 
   // 401 during comment submit preserves the composer draft and shows the error + Sign in action.
-  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByRole("button", { name: /Cozy snow lantern/ }).click();
   const commentBox = page.getByLabel("Comment on #515");
   await commentBox.fill("Keep this draft safe if my session expires!");
   await page.getByRole("button", { name: "Post comment" }).click();
