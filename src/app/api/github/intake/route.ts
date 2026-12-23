@@ -215,6 +215,7 @@ export async function POST(request: Request) {
             if (queued) {
               feedCache.until = 0;
               feedCache.prompters = undefined;
+              feedCache.network = undefined;
             }
             const pulseSecret = resolvePulseSecret();
             recordOutcomeAudit(issue.number);
@@ -299,6 +300,7 @@ export async function POST(request: Request) {
         if (queued) {
           feedCache.until = 0;
           feedCache.prompters = undefined;
+          feedCache.network = undefined;
         }
         recordOutcomeAudit(issue.number);
         return withCookies(

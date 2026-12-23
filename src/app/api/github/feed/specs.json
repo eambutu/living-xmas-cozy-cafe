@@ -1,11 +1,16 @@
 {
   "feature": "github-feed",
   "paths": [
-    "src/app/api/github/feed/**"
+    "src/app/api/github/feed/**",
+    "src/sdk/worldFeed.ts",
+    "src/sdk/useWorldFeed.ts",
+    "src/sdk/exports/factoryNetwork.ts"
   ],
   "specs": [
     "github-feed.spec.ts",
+    "prompters.spec.ts",
     "world-feed.spec.ts",
+    "agent-network.spec.ts",
     "factory-triage.spec.ts",
     "factory-health.spec.ts",
     "decline-reasons.spec.ts"

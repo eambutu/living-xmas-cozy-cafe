@@ -4,13 +4,14 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { BackSide } from "three";
 import {
   areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, paint, postGitHubComment, repoUrl,
-  cleanIdeaTitle, useBookmarkedIssues, useGitHubAuth, usePainting, useWorldFeed,
+  cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
   contributors, dispatchSummary, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
+import { AgentNetwork } from "./AgentNetwork";
 import { DeclineReasonLine } from "./DeclineReason";
 import { wallActivity, type ActivityStage } from "./activity";
 import { PostedComments, ShowThread } from "./Discussion";
@@ -19,7 +20,7 @@ import { TaskRow, TaskSection } from "./TaskList";
 import "./board.css";
 
 // Remember the guest's menu view between visits, independently of the TV.
-const tabs = ["Group by stage", "Sort by recent activity"] as const;
+const tabs = ["Group by stage", "Sort by recent activity", "Agent network"] as const;
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 let selected: typeof tabs[number] = tabs[0];
 const listeners = new Set<() => void>();
@@ -317,7 +318,19 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   });
   const contributor = selection.value;
   const mine = contributor === "mine";
+  // A receipt or My Tasks shortcut must still open the task list.
+  const remembered = useTab();
+  const [useShortcut, setUseShortcut] = useState(mine);
+  const tab = useShortcut && remembered === tabs[2] ? tabs[0] : remembered;
+  const showNetwork = tab === tabs[2];
+  const network = useFactoryNetwork(showNetwork);
   const people = contributors(feed);
+  if (showNetwork && network) {
+    const known = new Set(people.map(([key]) => key));
+    for (const { id, name } of network.humans) {
+      if (!known.has(id)) people.push([id, id.startsWith("github:") ? "@" + name : name + " (visitor)"]);
+    }
+  }
   const person = mine || contributor === "all" ? undefined : contributor;
   const personLabel = people.find(([key]) => key === person)?.[1];
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
@@ -326,7 +339,6 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const saved = temporary ? [issue, ...bookmarks] : bookmarks;
   const { unreadCount } = useFactoryNotifications();
   const { resolved, resolving } = useBookmarkedIssues(feed, saved, temporary ? issue : undefined);
-  const tab = useTab();
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
     mine ? "My Tasks" : "Board",
@@ -351,6 +363,19 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const totalVisible = shownCount + shownMissingCount;
   const totalAcrossStages = stages.reduce((sum, stage) => sum + filteredLanes[stage].length, 0)
     + (mine ? filteredMissing.length : 0);
+  const matches = new Set<number>();
+  if (showNetwork && contributor !== "all") {
+    if (person?.startsWith("contact:")) {
+      const byContact = filterLanes(lanes, { contributor: person, sampleIssues: feed.sampleIssues });
+      for (const item of Object.values(byContact).flat()) matches.add(item.number);
+    }
+    const login = githubAuth.signedIn && githubAuth.user?.login;
+    const author = mine ? login && "github:" + login.toLowerCase() : person;
+    for (const node of network?.nodes ?? []) {
+      if ((author && (node.human === author || node.author === author)) ||
+          (mine && node.kind === "issue" && saved.includes(node.number))) matches.add(node.number);
+    }
+  }
   function clearSearch() {
     setQuery("");
     searchRef.current?.focus();
@@ -469,7 +494,10 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           <div>
             <label htmlFor="factory-view">View</label>
             <div className="factory-select">
-              <select id="factory-view" value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
+              <select id="factory-view" value={tab} onChange={event => {
+                setUseShortcut(false);
+                select(tabs[event.target.selectedIndex]);
+              }}>
                 {tabs.map(name => <option key={name}>{name}</option>)}
               </select>
             </div>
@@ -510,7 +538,15 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           </button>
         </div>
       )}
-      <CommentForms>{body}</CommentForms>
+      <CommentForms>{!showNetwork ? body : network?.nodes.length ? (
+        <AgentNetwork key={contributor} network={network} matches={contributor === "all" ? undefined : matches} />
+      ) : (
+        <p role="status" className="menu-aside mt-6">
+          {network === undefined ? "Drawing the network…" : network === null
+            ? "Agent network offline. Switch views to browse the World Feed archive."
+            : "No recent factory activity yet."}
+        </p>
+      )}</CommentForms>
     </MenuSheet>
   );
 }

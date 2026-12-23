@@ -1,6 +1,6 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseDispatchStatus, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseDispatchStatus, parseFactoryNetwork, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { loadIntakeSafety } from "./intakeSafety";
 import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
@@ -9,7 +9,7 @@ import { verifyPulse } from "../intake/pulse";
 const ttl = 60_000;
 const closedIssueTtl = 10 * 60_000;
 const maxRecentDeclines = 6;
-const promptersTtl = 5 * ttl;
+const summaryTtl = 5 * ttl;
 const promptersPageSize = 100;
 const promptersMaxPages = 10;
 const maxLookupIds = 25;
@@ -447,6 +447,27 @@ async function lookupIssues(ids: number[], background: boolean) {
   return background && retryIds.size ? { issues, retryIds: [...retryIds] } : { issues };
 }
 
+async function loadNetwork() {
+  const signal = AbortSignal.timeout(7000);
+  const token = await resolveFeedToken();
+  async function pages(resource: "issues" | "pulls") {
+    const rows: unknown[] = [];
+    for (let page = 1; page <= 2; page++) {
+      const path = `${resource}?state=all&sort=updated&direction=desc&per_page=100&page=${page}`;
+      const result = await list(path, signal, undefined, token);
+      rows.push(...result.rows);
+      if (!result.authenticated || result.rows.length < 100) break;
+    }
+    return rows;
+  }
+  const [issues, pulls, runs] = await Promise.all([
+    pages("issues"), pages("pulls"),
+    token ? github("actions/workflows/ci-guardrails.yml/runs?event=pull_request&per_page=50", signal, undefined, token)
+      .then(result => result.data).catch(() => null) : null,
+  ]);
+  return parseFactoryNetwork(issues, pulls, runs);
+}
+
 async function loadPrompters() {
   const signal = AbortSignal.timeout(7000);
   let activeToken = await resolveFeedToken();
@@ -509,14 +530,24 @@ export async function GET(request: Request) {
     const issued = verifyPulse(receipt);
     if (!issued) return new Response(null, { status: 403 });
     if (issued > feedCache.until - ttl) feedCache.until = 0;
-    if (feedCache.prompters && issued > feedCache.prompters.until - promptersTtl) {
+    if (feedCache.prompters && issued > feedCache.prompters.until - summaryTtl) {
       feedCache.prompters = undefined;
     }
+    if (feedCache.network && issued > feedCache.network.until - summaryTtl) {
+      feedCache.network = undefined;
+    }
+  }
+  if (params.get("network") === "1") {
+    if (!feedCache.network || feedCache.network.until <= Date.now()) {
+      feedCache.network = { until: Date.now() + summaryTtl, result: loadNetwork().catch(() => null) };
+    }
+    const network = await feedCache.network.result;
+    return Response.json(network, { status: network ? 200 : 503 });
   }
   // The basement leaderboard has a separate intake window from the World Feed.
   if (params.get("prompters") === "1") {
     if (!feedCache.prompters || feedCache.prompters.until <= Date.now()) {
-      feedCache.prompters = { until: Date.now() + promptersTtl, result: loadPrompters().catch(() => null) };
+      feedCache.prompters = { until: Date.now() + summaryTtl, result: loadPrompters().catch(() => null) };
     }
     const people = await feedCache.prompters.result;
     return Response.json(people, { status: people ? 200 : 503 });
