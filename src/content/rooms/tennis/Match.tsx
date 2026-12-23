@@ -83,14 +83,19 @@ export function Match() {
   const server = game && !waiting ? tennisServer(game) : "";
   const turn = game && active ? tennisTurn(game) : null;
   const canSwing = connected && !!team && team === standing && active && team === turn && (!serving || server === selfId);
+  // The first shot-aware referee sent typed balls but no capability flag.
+  const legacy = game && !game.supportsShotTypes && !game.shot?.type;
 
   const input = useGameInput({
     directions: "none", enabled: canSwing, actionKeys: { h: "drive", j: "wide", k: "slice", l: "drop" },
-    onAction(action) {
+    onAction(requested) {
       const now = serverNow();
-      if (!game || (serving && action === "drop") || now - swing.at < TENNIS.swingMs) return;
+      if (!game || (serving && requested === "drop") || now - swing.at < TENNIS.swingMs) return;
+      const action = legacy && (requested === "slice" || requested === "drop") ? "drive" : requested;
       const result = tennisContact(game, selfPlayer, pos.current, now);
       setTips(false);
+      // Don't spend the swing cooldown on a ball the referee can't accept.
+      if (result === "Wait" || result === "Miss" || result === "Baseline" || result === "Let it bounce") return;
       const type: ShotType | undefined =
         serving ? (action === "slice" ? "slice" : "serve") :
         action === "drop" ? "drop" :
@@ -100,8 +105,7 @@ export function Match() {
         result === "early" || result === "late" ? "Too " + result :
         result === "Volley" ? (action === "slice" ? "Slice volley" : action === "drop" ? "Drop volley" : "Volley") :
         result === "Serve" ? (action === "slice" ? "Slice serve" : action === "wide" ? "Wide serve" : "Serve") :
-        result === "Return" ? (action === "slice" ? "Slice" : action === "drop" ? "Drop" : action === "wide" ? "Wide" : "Topspin") :
-        result;
+        action === "slice" ? "Slice" : action === "drop" ? "Drop" : action === "wide" ? "Wide" : legacy ? "Drive" : "Topspin";
       setSwing({ at: now, feedback, type });
       playWoodTap();
       emit("play", { action, deadline: game.deadline });
@@ -272,6 +276,7 @@ export function Match() {
               <div role="status" className={"font-serif tabular-nums sm:text-sm [@media(max-height:480px)]:group-data-[guide=true]:sr-only" +
                 (!game ? " [@media(max-height:480px)]:sr-only" : "")}>{status}</div>
               <div data-testid="tennis-cue" className={cue.endsWith("!") && canSwing ? "text-[#e7ff46]" : "text-[#ffdc91]"}>{hint}</div>
+              {legacy && team && active && <div>Classic court · Slice and Drop play as drives</div>}
             </div>
             <button aria-pressed={tips} aria-controls="tennis-guide"
               className="min-h-11 shrink-0 cursor-pointer rounded-xl px-2 text-[#ffedc4] underline underline-offset-4 hover:bg-white/10 aria-pressed:bg-white/15"
@@ -293,9 +298,9 @@ export function Match() {
           {team && active && <TouchPad input={input} layout="none" label="Tennis shots"
             className="my-0! [@media(max-height:480px)]:order-last [&_.touch-pad-actions]:gap-1!
               max-sm:[@media(max-height:480px)]:[&_.touch-pad-actions]:grid! max-sm:[@media(max-height:480px)]:[&_.touch-pad-actions]:grid-cols-2!
-              [&_button]:min-w-11! [&_button]:px-1.5! [&_button]:text-xs! [&_button]:cursor-pointer"
+              [&_button]:flex-none! [&_button]:min-w-11! [&_button]:px-1.5! [&_button]:text-xs! [&_button]:cursor-pointer"
             actions={[
-              { id: "drive", disabled: !canSwing, label: <>{serving ? "Serve" : volleyReady ? "Volley" : "Topspin"}<span className="max-sm:hidden"> · H</span></> },
+              { id: "drive", disabled: !canSwing, label: <>{serving ? "Serve" : volleyReady ? "Volley" : legacy ? "Drive" : "Topspin"}<span className="max-sm:hidden"> · H</span></> },
               { id: "wide", disabled: !canSwing, label: <>Wide<span className="max-sm:hidden"> · J</span></> },
               { id: "slice", disabled: !canSwing, label: <>Slice<span className="max-sm:hidden"> · K</span></> },
               { id: "drop", disabled: !canSwing || serving, label: <>Drop<span className="max-sm:hidden"> · L</span></> },
