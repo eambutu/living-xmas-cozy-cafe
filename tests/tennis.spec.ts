@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { once } from "node:events";
 import { unstable_dev } from "wrangler";
 import {
@@ -6,7 +6,7 @@ import {
   tennisServeCourt, tennisServeZ, tennisServer, tennisTick, type Tennis,
 } from "../party/tennis";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { clickPoint, connectToParty, hoverPoint, observeWorld, waitForParty, watchRender } from "./world";
+import { clickPoint, connectToParty, hoverPoint, observeWorld, pauseBeforeWalking, waitForParty, watchRender } from "./world";
 
 function guest(id: string, x: number, z = 0) {
   return { id, position: [x, 0, z] as [number, number, number] };
@@ -400,6 +400,69 @@ test("shot types produce distinct trajectories, curves, bounces, and Maple handl
   expect(mapleCounter.shot?.hitter).toBe(TENNIS.bot);
   expect(["slice", "drop"]).toContain(mapleCounter.shot?.type);
   expect(Math.abs(mapleCounter.shot!.target[0])).toBeLessThan(TENNIS.baseline);
+});
+
+for (const touch of [false, true]) test.describe(touch ? "touch shots" : "mouse shots", () => {
+  test.use({ hasTouch: touch, viewport: touch ? { width: 320, height: 640 } : { width: 1280, height: 720 } });
+
+  test("Slice and Drop return a reachable ball on current and classic courts", async ({ page }) => {
+    let room: WebSocketRoute;
+    const swings: unknown[] = [];
+    await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
+      room = socket;
+      socket.onMessage(raw => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === "join") socket.send(JSON.stringify({
+          type: "welcome", selfId: west.id, players: {}, roomState: {}, recentChat: [],
+        }));
+        if (msg.type === "ns_event" && msg.namespace === "tennis" && msg.event === "play") swings.push(msg.payload);
+      });
+    });
+    await page.clock.install();
+    await page.goto("/?room=tennis");
+    const dock = page.getByRole("region", { name: "Tennis", exact: true });
+    await expect(dock.getByRole("button", { name: "Free play" })).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 15_000 });
+    await pauseBeforeWalking(page);
+
+    const waitForCue = (cue: string) => expect.poll(async () => {
+      await page.clock.fastForward(16);
+      return dock.getByTestId("tennis-cue").textContent();
+    }).toContain(cue);
+    for (const legacy of [false, true]) {
+      for (const action of ["slice", "drop"]) {
+        const now = await page.evaluate(() => Date.now());
+        const flight = serve.shot!.bounce - serve.shot!.start;
+        const incoming = drive({ ...game, first: "east", deadline: now + 1000 }, east, now + 100 - flight);
+        const value = legacy ? {
+          ...incoming, served: undefined, sets: undefined, games: undefined,
+          shot: { ...incoming.shot, type: undefined },
+        } : incoming;
+        room!.send(JSON.stringify({ type: "ns_state_updated", namespace: "tennis", key: "match", value }));
+        const button = dock.getByRole("button", { name: action === "drop" ? /Drop/ : /Slice/ });
+        const swing = () => touch ? button.tap() : button.click();
+        await waitForCue("Let it bounce");
+        if (!legacy) {
+          const topspin = dock.getByRole("button", { name: /Topspin/ });
+          await expect(topspin).toBeInViewport({ ratio: 1 });
+          expect(await topspin.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        } else {
+          await expect(dock).toContainText("Slice and Drop play as drives");
+        }
+        // A press just before the bounce must not lock out the real return.
+        await swing();
+        expect(swings).toHaveLength(0);
+        await page.clock.fastForward(legacy ? 650 : 440);
+        await waitForCue("Return now!");
+        await swing();
+        await expect.poll(() => swings).toEqual([{ action: legacy ? "drive" : action, deadline: incoming.deadline }]);
+        const hit = tennisAction(incoming, west, swings.pop(), await page.evaluate(() => Date.now()))!;
+        expect(hit.shot).toMatchObject({ hitter: west.id, rally: 2, type: legacy ? "topspin" : action });
+        expect(hit.shot!.target[0]).toBeLessThan(TENNIS.baseline);
+        await page.clock.fastForward(TENNIS.swingMs);
+      }
+    }
+  });
 });
 
 async function expectRack(page: Page, pairs: number, carrying = false) {
