@@ -241,7 +241,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText(retry);
   await submit.click();
-  await expect(dialog.getByRole("alert")).toContainText("Check GitHub Issues before trying again");
+  await expect(dialog.getByRole("alert")).toContainText("It may have been submitted. Please don’t resend it yet.");
   await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
   expect(requests).toHaveLength(3);
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
@@ -295,9 +295,10 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await board.getByRole("button", { name: "Close" }).click();
   await send("/change " + prompt);
   await submit.click();
-  await expect(dialog.getByRole("status")).toContainText("not submitted");
-  await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
-  await expect(dialog.getByRole("textbox", { name: /Copy this text/ })).toHaveValue("Idea: " + prompt);
+  await expect(dialog.getByRole("alert")).toContainText("not submitted");
+  await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
+  await expect(submit).toBeEnabled();
+  await expect(dialog.getByRole("link")).toHaveCount(0);
   await expect(button("View in Factory")).toHaveCount(0);
   await button("Close").click();
   await send("done");
@@ -340,7 +341,7 @@ for (const entry of ["chat", "Basement"]) {
     await expect(dialog.getByRole("button", { name: "Sending…" })).toBeDisabled();
     release();
     if (entry === "chat") {
-      await expect(dialog.getByRole("alert")).toContainText("Check GitHub Issues before trying again");
+      await expect(dialog.getByRole("alert")).toContainText("It may have been submitted. Please don’t resend it yet.");
       await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
     } else {
       await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");
@@ -393,7 +394,7 @@ test.describe("mobile idea light", () => {
   });
 });
 
-test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft private", async ({ page, context }) => {
+test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft private", async ({ page, context }) => {
   test.setTimeout(120_000);
   const worker = await unstable_dev("party/room.ts", {
     port: 0, persist: false, logLevel: "error",
@@ -458,13 +459,14 @@ test("Idea Drop broadcasts a queued pulse and keeps a mobile GitHub draft privat
     await mobile.keyboard.press("e");
     await fillPrompt(mobile);
     await submit.click();
-    await expect(dialog.getByRole("status")).toContainText("not submitted");
+    await expect(dialog.getByRole("alert")).toContainText("not submitted");
     expect(await mobile.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
     expect(await mobile.evaluate(() => !!window.cafeScene.getObjectByName("idea-wisp"))).toBe(false);
-    await expect(dialog.getByRole("status")).toContainText("your own GitHub account");
-    await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
+    await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
+    await expect(submit).toBeEnabled();
+    await expect(dialog).not.toContainText("/factory mine");
     expect(submissions).toEqual([{ prompt, anonymous: true }]);
-    await expect(dialog.getByRole("link", { name: /Open GitHub draft/ })).toHaveAttribute("href", draft);
+    await expect(dialog.getByRole("link")).toHaveCount(0);
     await expectFit(mobile);
     await mobile.getByRole("button", { name: "Close", exact: true }).click();
     // Watch the shared pulse from across the room.

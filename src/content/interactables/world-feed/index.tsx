@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, paint, postGitHubComment, repoUrl,
+  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
@@ -79,6 +79,16 @@ function CommentForms({ children }: { children: React.ReactNode }) {
     <Forms.Provider value={{ forms, update, addComment }}>
       <PostedComments.Provider value={{ posted, acknowledge }}>{children}</PostedComments.Provider>
     </Forms.Provider>
+  );
+}
+
+function ProposeIdea({ open }: { open: NonNullable<InteractableOverlayProps["openIdeaIntake"]> }) {
+  const { forms } = useContext(Forms)!;
+  const comments = Object.values(forms);
+  return (
+    <MenuAction disabled={comments.some(form => form.sending)} onClick={() => open(comments.some(form => !!form.body.trim()))}>
+      Propose an Idea
+    </MenuAction>
   );
 }
 
@@ -305,7 +315,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   );
 }
 
-function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
+function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
   const bookmarks = useSubmittedIssues();
@@ -527,19 +537,17 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
         {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
-        <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
-          Propose an Idea ↗
-        </a>
+        {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+          <span className="menu-note">Sign in to submit ideas and comment on open PRs as yourself</span>
           <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
             Sign in with GitHub
           </button>
         </div>
       )}
-      <CommentForms>{!showNetwork ? body : network?.nodes.length ? (
+      {!showNetwork ? body : network?.nodes.length ? (
         <AgentNetwork key={contributor} network={network} matches={contributor === "all" ? undefined : matches} />
       ) : (
         <p role="status" className="menu-aside mt-6">
@@ -547,7 +555,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             ? "Agent network offline. Switch views to browse the World Feed archive."
             : "No recent factory activity yet."}
         </p>
-      )}</CommentForms>
+      )}
     </MenuSheet>
   );
 }
@@ -682,5 +690,5 @@ export default defineInteractable({
     return { x, z: radius - Math.sqrt(radius ** 2 - x ** 2) - 0.18, width: 0.95, depth: 0.98 };
   }),
   Component: Wall,
-  Overlay: FeedOverlay,
+  Overlay: props => <CommentForms><FeedOverlay {...props} /></CommentForms>,
 });

@@ -511,6 +511,15 @@ test("factory plain-text search matches literal tokens across fields and compose
   expect(mineFiltered["Checks pending"]).toEqual([]);
 });
 
+test("the World Feed hides Propose an Idea when Idea Drop is disabled", async ({ page }) => {
+  await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["idea-intake"] } }));
+  await page.goto("/?open=world-feed");
+  const feed = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(feed).toBeVisible();
+  await expect(feed).not.toContainText("Propose an Idea");
+  await expect(feed.locator('a[href*="/issues/new"]')).toHaveCount(0);
+});
+
 for (const [device, width, height] of [
   ["desktop", 1280, 720],
   ["tablet", 1024, 768],
@@ -519,6 +528,28 @@ for (const [device, width, height] of [
   test.describe(`Factory board on ${device}`, () => {
     const touch = device !== "desktop";
     test.use({ hasTouch: touch, isMobile: touch, viewport: { width, height } });
+
+    test("Propose an Idea replaces the World Feed with an empty in-app prompt", async ({ page, context }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const feed = page.getByRole("dialog", { name: "Devin World Feed" });
+      const propose = feed.getByRole("button", { name: "Propose an Idea", exact: true });
+      await expect(propose).toBeVisible();
+      await expect(feed.locator('a[href*="/issues/new"]')).toHaveCount(0);
+      await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+      await page.screenshot({ path: "smoke-screenshots/propose-" + device + ".png" });
+      const url = page.url();
+      if (touch) await propose.tap();
+      else await propose.click();
+      const prompt = page.getByRole("dialog", { name: "Prompt a Change" });
+      await expect(feed).toBeHidden();
+      await expect(prompt.getByLabel("Your idea")).toBeFocused();
+      await expect(prompt.getByLabel("Your idea")).toHaveValue("");
+      await expect(prompt.getByRole("button", { name: "Send request to factory" })).toBeDisabled();
+      await expect(page).toHaveURL(url);
+      expect(context.pages()).toHaveLength(1);
+      await page.screenshot({ path: "smoke-screenshots/prompt-" + device + ".png" });
+    });
 
     test("expanding an Intake idea reveals replies and keeps a single GitHub link", async ({ page, context }) => {
       const issues = parseIssue({
@@ -675,13 +706,23 @@ for (const mobile of [false, true]) {
       if (mobile) await press(summary);
       await press(row.getByRole("button", { name: "Comment on PR #201" }));
       await row.getByLabel("Comment on #201").fill(reply.body);
+      const propose = page.getByRole("button", { name: "Propose an Idea" });
+      const warning = page.waitForEvent("dialog").then(async dialog => {
+        await dialog.dismiss();
+        return dialog.message();
+      });
+      await press(propose);
+      expect(await warning).toContain("Discard unsent comments");
+      await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       await press(row.getByRole("button", { name: "Post comment" }));
+      await expect(propose).toBeDisabled();
       if (!mobile) {
         await page.getByRole("dialog").getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
         await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       }
       confirm();
       await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(propose).toBeEnabled();
       const thread = row.getByRole("region", { name: "Comments on #201" });
       await expect(thread).toContainText(reply.body);
       await expect(thread).toContainText("first lantern");
