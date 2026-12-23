@@ -75,7 +75,15 @@ export interface RoadmapItem extends Change {
   requester?: string;
   attentionQuestion?: AttentionQuestion;
   dispatchStatus?: DispatchStatus;
-  triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };
+  triageNote?: {
+    author: string;
+    snippet: string;
+    url: string;
+    hasQuestion?: boolean;
+    guestReply?: boolean;
+    requestExcerpt?: string;
+    earlierRequest?: Pick<AttentionQuestion, "author" | "snippet">;
+  };
   /** Why a Declined idea was closed: duplicate, superseded, rules, out of scope or not planned. */
   declineReason?: DeclineReason;
   area: typeof areas[number];

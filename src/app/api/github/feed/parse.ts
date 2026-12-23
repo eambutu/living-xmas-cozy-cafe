@@ -145,7 +145,7 @@ function promotionalDecisionText(text: string) {
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
 }
 
-function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" = "latest") {
+function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" | "decision") {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
@@ -162,14 +162,17 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
     if (typeof row.body !== "string" || isAutomatedComment(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
-    const full = clean(stripQuestionMarkdown(row.body), 2000);
+    const limit = mode === "decision" ? row.body.length : 2000;
+    const paragraphs = stripQuestionMarkdown(row.body).split(/(?:\r?\n[ \t]*){2,}/)
+      .map(part => clean(part, limit)).filter(Boolean).join("\n").slice(0, limit);
+    const full = paragraphs.replace(/\n/g, " ");
     if (!full) continue;
     if (unsafePublicText(full) || promotionalDecisionText(full)) {
       // Don't revive a stale question when the dashboard requires the latest reply.
-      if (mode === "latest") return;
+      if (mode === "latest" || mode === "decision") return;
       continue;
     }
-    yield { row, time, author, full };
+    yield { row, time, author, full, paragraphs };
   }
 }
 
@@ -191,16 +194,62 @@ export function parseTriageNoteWithFull(
   }
 }
 
+// Read the latest standalone instruction before truncation. A status update alone
+// does not override an explicit input label; a withdrawal does.
+function guestInstruction(full: string) {
+  const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
+  const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
+  // Keep the first step attached to its heading even across a blank line.
+  const text = full.replace(/\b((?:steps )?to reproduce|reproduction steps):\n/gi, "$1: ");
+  let staffQuestion: string | undefined;
+  for (const sentence of text.split(/\n|(?<=[.!?])\s+/).reverse()) {
+    if (/^@?(?:builders?|maintainers?|reviewers?|factory|devin)[,:]/i.test(sentence)) {
+      if (sentence.endsWith("?")) staffQuestion = sentence;
+      continue;
+    }
+    const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
+    if (released.test(line)) return { reply: false, sentence };
+    if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
+  }
+  if (staffQuestion) return { reply: false, sentence: staffQuestion };
+}
+
+function instructionExcerpt(sentence: string) {
+  const chars = Array.from(sentence);
+  if (chars.length <= 240) return sentence;
+  return chars.slice(0, 119).join("") + "…" + chars.slice(-120).join("");
+}
+
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
   return parseTriageNoteWithFull(comments, issueUrl)?.note;
 }
 
 export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
-  // The notification feed prefers questions; the dashboard needs the latest reply.
-  for (const { author, full } of trustedComments(comments)) {
+  // Keep the dashboard's earlier instructions separate from the question
+  // and timestamp used to deduplicate notifications.
+  let latest: RoadmapItem["triageNote"];
+  const continuing = /^(?:(?:the |this )?(?:issue|task|idea|request) is |we['’]re )?(?:still (?:queued|pending|waiting|on hold|blocked)|waiting (?:on|for))\b/i;
+  for (const { author, full, paragraphs } of trustedComments(comments, "decision")) {
     if (item.state === "closed" && full.endsWith("?")) continue;
-    return { author, snippet: truncateSnippet(full, 240), url: item.url, hasQuestion: full.includes("?") };
+    const instruction = guestInstruction(paragraphs);
+    if (latest) {
+      // Never reach past an intervening confirmation for an old request.
+      if (!instruction && continuing.test(full)) continue;
+      if (!instruction) break;
+      latest.guestReply = instruction.reply;
+      if (instruction.reply) latest.earlierRequest = { author, snippet: instructionExcerpt(instruction.sentence) };
+      break;
+    }
+    const snippet = truncateSnippet(full, 240);
+    latest = { author, snippet, url: item.url, hasQuestion: full.includes("?"), guestReply: instruction?.reply };
+    if (instruction?.reply && !snippet.includes(instruction.sentence)) {
+      latest.requestExcerpt = instructionExcerpt(instruction.sentence);
+    }
+    if (instruction || item.state !== "open") break;
+    // Only a continuing status can carry a request past a newer comment.
+    if (!continuing.test(full)) break;
   }
+  return latest;
 }
 
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {

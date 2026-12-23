@@ -69,6 +69,74 @@ function pendingTriage(issue: RoadmapItem) {
     (issue.status === "Queued" && !issue.labels.some(label => /^status:(ready|queued)$/i.test(label)));
 }
 
+type Guidance = {
+  label: string;
+  message: string;
+  note?: { snippet: string; author: string };
+  earlier?: { snippet: string; author: string };
+  reply?: boolean;
+};
+
+export function guestGuidance(issue: RoadmapItem | Change, waiting: boolean, pulls: Change[]): Guidance | undefined {
+  if (issue.state !== "open") return;
+  const fixes = pulls.some(pr => pr.state === "open" && (pr.conflicts || pr.checks === "failed"));
+  const regression = pulls.some(pr => pr.state === "open" && pr.regressionAlert);
+  const prInput = pulls.some(pr => pr.state === "open" && needsInput(pr));
+  const held = pulls.some(pr => pr.state === "open" && pullReasons(pr).length > 0);
+  const repair = regression ? {
+    label: "Review requested",
+    message: "Check the flagged PR below for the affected work.",
+  } : prInput ? {
+    label: "Check PR",
+    message: "Check the PR discussion. Only reply if the request is for you.",
+  } : fixes ? {
+    label: "Factory fix",
+    message: "The builder needs to resolve the PR checks or conflicts. No guest reply is needed.",
+  } : held ? {
+    label: "PR on hold",
+    message: "The builder or maintainer needs to clear a PR hold. You can wait.",
+  } : undefined;
+  if (!("area" in issue)) return repair;
+  const note = issue.triageNote ?? issue.attentionQuestion;
+  const question = issue.triageNote?.hasQuestion ?? note?.snippet.includes("?");
+  const input = needsInput(issue);
+  const hold = currentHold(issue);
+  if (issue.triageNote?.guestReply ?? (input || question || (hold === "Needs input" && !issue.attentionQuestion))) {
+    // Labeled items may carry an earlier question alongside the latest update.
+    const context = issue.attentionQuestion;
+    const earlier = input && !question && issue.triageNote?.hasQuestion === undefined && context && issue.triageNote &&
+      !issue.triageNote.snippet.startsWith(context.snippet.replace(/…$/, "")) ? context : undefined;
+    return {
+      label: "Check request",
+      message: "If this request is for you and still open, reply on GitHub with the missing details.",
+      note: issue.triageNote?.requestExcerpt
+        ? { author: issue.triageNote.author, snippet: issue.triageNote.requestExcerpt } : note,
+      earlier: issue.triageNote?.earlierRequest ?? earlier,
+      reply: true,
+    };
+  }
+  if (regression || prInput) return repair;
+  if (hold) return {
+    label: "On hold",
+    message: "The Factory needs to clear a hold. You can wait unless the latest update asks you for details.",
+    note,
+  };
+  if (repair) return repair;
+  const hasOpenPull = pulls.some(pr => pr.state === "open");
+  if (pendingTriage(issue) && (!hasOpenPull || issue.labels.some(label => /^status:triage$/i.test(label)))) return {
+    label: "No action",
+    message: "The Factory will review this idea. You don’t need to do anything.",
+  };
+  if (waiting) return {
+    label: "No action",
+    message: "The Factory needs to check the linked tasks first. No guest action is needed.",
+  };
+  if (issue.status === "Queued" && !hasOpenPull) return {
+    label: "No action",
+    message: "The Factory manages this queue. No guest action is needed.",
+  };
+}
+
 export function triageSummary(feed: Feed) {
   const groups: Record<"Held" | "Declined" | "Accepted" | "Pending", RoadmapItem[]> = {
     Held: [], Declined: [], Accepted: [], Pending: [],
@@ -88,7 +156,21 @@ export function triageSummary(feed: Feed) {
   return groups;
 }
 
-function pullReasons(pr: Change) {
+function needsInput(item: Change) {
+  return item.labels.some(label => /^(question|status:needs-input|status:needs-info)$/i.test(label));
+}
+
+function currentHold(issue: RoadmapItem) {
+  const hold = holdReason(issue);
+  if (hold === "Needs input" && issue.triageNote?.guestReply === false) {
+    const note = issue.triageNote.snippet;
+    return !note.split(/[.;!?]/).some(assertsRelease) && note.split(/(?<=[.!?])\s+/).some(publicHoldLead)
+      ? "Triage on hold" : undefined;
+  }
+  return hold;
+}
+
+export function pullReasons(pr: Change) {
   const reasons: string[] = [];
   const labels = pr.labels.map(label => label.toLowerCase());
   if (labels.includes("status:blocked")) reasons.push(`PR #${pr.number} marked blocked`);
@@ -114,12 +196,14 @@ export function attentionItems(feed: Feed) {
     for (const id of issue.dependsOn) {
       if (declined.has(id)) reasons.push(`Dependency #${id} was declined`);
     }
-    const hold = holdReason(issue);
+    const hold = currentHold(issue);
+    const reply = guestGuidance(issue, false, [])?.reply;
     if (hold) {
       reasons.push(hold);
-      if (hold !== "Needs input" && issue.attentionQuestion?.snippet.includes("?")) reasons.push("Needs input");
-    } else if (issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?")) {
-      reasons.push("Review public question");
+      if (hold !== "Needs input" && reply) reasons.push("Needs input");
+    } else if (reply) {
+      const question = issue.triageNote?.hasQuestion ?? issue.triageNote?.snippet.includes("?");
+      reasons.push(question ? "Review public question" : "Review public request");
     }
     issueReasons.set(issue.number, reasons);
   }

@@ -637,6 +637,58 @@ for (const mobile of [false, true]) {
   test.describe("Compact factory lists on " + device, () => {
     test.use({ hasTouch: mobile, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 } });
 
+    test("explains Factory waits and who should reply without assigning work to every guest", async ({ page }) => {
+      const idea = {
+        ...sampleFeed.issues[0], state: "open" as const, status: "intake" as const, area: "Factory" as const,
+        title: "Group ideas by contributor", number: 573, url: repoUrl + "/issues/573", labels: ["status:triage"], dependsOn: [],
+      };
+      const question = { snippet: "Which room should get the lanterns?", author: "Maple", updatedAt: idea.updatedAt };
+      const feed: WorldFeed = {
+        sampleIssues: false, samplePulls: false,
+        pulls: [{
+          ...sampleFeed.pulls[0], state: "open", merged: false, number: 601, linkedIssues: [575],
+          url: repoUrl + "/pull/601", regressionAlert: {
+            headSha: "abc", affectedPrs: [1], affectedIssues: [], affectedContributors: ["Maple"],
+            summary: "Check the lanterns.", updatedAt: idea.updatedAt, url: repoUrl + "/pull/601",
+          },
+        }],
+        issues: [
+          idea,
+          { ...idea, number: 575, url: repoUrl + "/issues/575", title: "Hang lanterns", attentionQuestion: question },
+          { ...idea, number: 576, url: repoUrl + "/issues/576", title: "Move the stairs", labels: ["status:blocked"] },
+          { ...idea, number: 577, url: repoUrl + "/issues/577", title: "Add more seating", labels: ["status:needs-info"] },
+        ],
+      };
+      await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog");
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      const wait = sheet.getByRole("article").filter({ hasText: idea.title });
+      await press(wait.getByRole("button", { name: /#573 No action/ }));
+      await expect(wait).toContainText("The Factory will review this idea");
+      await expect(wait.getByRole("link", { name: /Reply/ })).toHaveCount(0);
+      const request = sheet.getByRole("article").filter({ hasText: "Hang lanterns" });
+      await press(request.getByRole("button", { name: /Check request/ }));
+      await expect(request.getByRole("blockquote")).toContainText(question.snippet);
+      const reply = request.getByRole("link", { name: /Reply on GitHub/ });
+      await expect(reply).toHaveAttribute("href", feed.issues[1].url + "#new_comment_field");
+      expect((await reply.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await request.evaluate(el => el.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: "smoke-screenshots/guest-guidance-" + device + ".png" });
+      await press(sheet.getByRole("button", { name: /Move the stairs.*On hold/ }));
+      await expect(sheet).toContainText("The Factory needs to clear a hold");
+      await press(sheet.getByRole("button", { name: /Add more seating.*Check request/ }));
+      await expect(sheet.getByRole("link", { name: /Reply on GitHub/ })).toHaveCount(2);
+      expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.goto("/?open=factory-health");
+      await press(sheet.getByRole("button", { name: /^Attention/ }));
+      await press(request.getByRole("button", { name: /Check request/ }));
+      await expect(request).toContainText("If this request is for you");
+      await expect(request).toContainText("Affected contributors or maintainers");
+      await expect(request.getByRole("link", { name: /Comment on PR #601/ })).toHaveAttribute("href", repoUrl + "/pull/601#new_comment_field");
+      await expect(reply).toHaveAttribute("href", feed.issues[1].url + "#new_comment_field");
+    });
+
     test("shows confirmed replies in the right discussion even before GitHub reads catch up", async ({ page }) => {
       const title = "Light the winter garden path";
       const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101", dependsOn: [] };

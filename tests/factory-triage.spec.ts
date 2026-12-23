@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { parseDecisionNote, parseDispatchStatus, parseIssue, parseRegressionAlert, parseTrustedQuestion, unsafeVisitorText } from "../src/app/api/github/feed/parse";
 import { attentionSteps } from "../src/content/interactables/world-feed/attentionHelp";
 import { dispatchSummary } from "../src/content/interactables/world-feed/factory";
-import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
+import { attentionItems, guestGuidance, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
@@ -209,6 +209,133 @@ test("Factory triage distinguishes product waits from activity updates and condi
   expect(attentionItems(feed).map(item => item.issue)).toEqual(issues.slice(0, 10));
 });
 
+test("Factory guidance uses the latest public request and does not infer unclaimed work", () => {
+  const issue = { ...sampleFeed.issues[0], state: "open" as const, status: "Queued" as const, labels: ["status:ready"] };
+  const hold = { ...issue, labels: ["status:blocked"] };
+  const note = { author: "Maple", snippet: "Waiting for checks.", url: issue.url, updatedAt: issue.updatedAt };
+  const owner = { author_association: "OWNER", user: { login: "Maple", type: "User" }, updated_at: "2026-12-21T10:00:00Z" };
+  const decision = (body: string) => parseDecisionNote([{ ...owner, body }], issue)!;
+  expect(guestGuidance({ ...hold, attentionQuestion: note }, false, [])?.label).toBe("On hold");
+  const earlier = { ...note, snippet: "What color?" };
+  expect(guestGuidance({ ...hold, attentionQuestion: earlier, triageNote: note }, false, [])?.reply).toBeFalsy();
+  expect(guestGuidance({ ...hold, triageNote: earlier }, false, [])?.reply).toBe(true);
+  const input = { ...hold, labels: ["status:needs-input"], attentionQuestion: earlier, triageNote: note };
+  expect(guestGuidance(input, false, [])?.earlier).toBe(earlier);
+  const latest = decision("A screenshot would help.");
+  expect(guestGuidance({ ...input, triageNote: latest }, false, [])?.note).toBe(latest);
+  const answered = decision("Which room? The garden. No reply needed.");
+  expect(guestGuidance({ ...input, triageNote: answered }, false, [])?.reply).toBeFalsy();
+  const scoped = decision("No action needed from reviewers. Please send a screenshot.");
+  expect(guestGuidance({ ...input, triageNote: scoped }, false, [])?.reply).toBe(true);
+  const steps = decision("To reproduce: send a chat message.");
+  expect(guestGuidance({ ...hold, triageNote: steps }, false, [])?.reply).toBeFalsy();
+  const reproduction = decision("No reply needed.\n\nTo reproduce:\n\nSend a chat message.");
+  expect(guestGuidance({ ...input, triageNote: reproduction }, false, [])?.reply).toBeFalsy();
+  expect(decision("To reproduce:\n\nSend a chat message.\n\nPlease confirm the room.").guestReply).toBe(true);
+  const truncated = { ...note, snippet: "Which lantern would you…" };
+  expect(guestGuidance({ ...input, attentionQuestion: truncated }, false, [])?.earlier).toBe(truncated);
+  const instruction = decision("On hold. Send a screenshot.");
+  expect(guestGuidance({ ...hold, triageNote: instruction }, false, [])?.reply).toBe(true);
+  const request = decision("Please send a screenshot.");
+  expect(decision("Please confirm: use the small lamp.").guestReply).toBe(true);
+  expect(decision("Please confirm\r\n\r\nNo reply needed.").guestReply).toBe(false);
+  expect(decision("No reply needed\n\nPlease confirm: use the small lamp.").guestReply).toBe(true);
+  expect(guestGuidance({ ...hold, triageNote: request }, false, [])?.reply).toBe(true);
+  expect(guestGuidance({ ...issue, status: "intake", triageNote: request }, false, [])?.reply).toBe(true);
+  const blocked = decision("On hold: please send a screenshot.");
+  expect(guestGuidance({ ...hold, triageNote: blocked }, false, [])?.reply).toBe(true);
+  const withdrawn = decision("No reply needed. Thanks!");
+  expect(guestGuidance({ ...input, triageNote: withdrawn }, false, [])?.reply).toBeFalsy();
+  const handled = decision("No reply needed. The Factory will handle the rest.");
+  expect(guestGuidance({ ...input, triageNote: handled }, false, [])?.reply).toBeFalsy();
+  const confirm = decision("Please confirm that no further action is needed. Thanks!");
+  expect(guestGuidance({ ...input, triageNote: confirm }, false, [])?.reply).toBe(true);
+  expect(guestGuidance(issue, true, [])?.message).toContain("linked tasks");
+  expect(guestGuidance(issue, false, [])?.message).not.toContain("builder");
+  const pr = { ...sampleFeed.pulls[0], state: "open" as const, conflicts: true };
+  expect(guestGuidance(pr, false, [pr])?.message).toContain("No guest reply");
+  expect(guestGuidance(issue, false, [pr])?.label).toBe("Factory fix");
+  const builder = decision("Builder: please confirm the fix.");
+  expect(guestGuidance({ ...issue, triageNote: builder }, false, [pr])?.label).toBe("Factory fix");
+  const checks = decision("Builder: can you rerun CI?");
+  expect(guestGuidance({ ...issue, triageNote: checks }, false, [pr])?.label).toBe("Factory fix");
+  expect(guestGuidance({ ...hold, triageNote: checks }, false, [])?.reply).toBeFalsy();
+  expect(decision("Please attach a screenshot. Builder: can you rerun CI?").guestReply).toBe(true);
+  expect(decision("Maintainer, can you approve? Which room did you visit?").guestReply).toBe(true);
+  expect(guestGuidance({ ...issue, labels: ["roadmap"] }, false, [pr])?.label).toBe("Factory fix");
+  const flagged = { ...pr, regressionAlert: {
+    headSha: "abc", affectedPrs: [1], affectedIssues: [], affectedContributors: ["Maple"],
+    summary: "Possible regression", updatedAt: pr.updatedAt, url: pr.url,
+  } };
+  expect(guestGuidance(flagged, false, [flagged])?.label).toBe("Review requested");
+  expect(guestGuidance(hold, false, [flagged])?.label).toBe("Review requested");
+  const named = { ...issue, status: "In Progress" as const, dependsOn: [],
+    triageNote: decision("@Maple, please send a screenshot.") };
+  expect(guestGuidance(named, false, [])?.reply).toBe(true);
+  const followUp = decision("No reply needed. Which room would work instead?");
+  expect(guestGuidance({ ...issue, triageNote: followUp }, false, [])?.reply).toBe(true);
+  const wip = { ...pr, conflicts: false, checks: "failed" as const, labels: ["wip"] };
+  expect(guestGuidance(wip, false, [wip])?.label).toBe("Factory fix");
+  const quoted = decision("No reply needed. The question ‘Which room?’ is resolved.");
+  expect(guestGuidance({ ...input, triageNote: quoted }, false, [])?.reply).toBeFalsy();
+  expect(parseTrustedQuestion([{ ...owner, body: quoted.snippet }], true)?.snippet).toBe(quoted.snippet);
+  const polite = decision("No reply needed, thanks!");
+  expect(guestGuidance({ ...input, triageNote: polite }, false, [])?.reply).toBeFalsy();
+  const history = [
+    { ...owner, body: "Please send a screenshot." },
+    { ...owner, body: "The task is still queued.", updated_at: "2026-12-21T11:00:00Z" },
+  ];
+  expect(parseTrustedQuestion(history)?.snippet).toBe(history[1].body);
+  const context = guestGuidance({ ...input, triageNote: parseDecisionNote(history, input),
+    attentionQuestion: parseTrustedQuestion(history) }, false, []);
+  expect(context?.earlier?.snippet).toBe(history[0].body);
+  expect(context?.note?.snippet).toBe(history[1].body);
+  const continuing = guestGuidance({ ...issue, triageNote: parseDecisionNote(history, issue) }, false, []);
+  expect(continuing?.earlier?.snippet).toBe(history[0].body);
+  expect(continuing?.reply).toBe(true);
+  const confirmed = [history[0], { ...history[1], body: "Got it, queuing this now." }];
+  expect(guestGuidance({ ...issue, triageNote: parseDecisionNote(confirmed, issue) }, false, [])?.reply).toBeFalsy();
+  const acknowledged = [history[0], { ...history[1], body: "Thanks, we have the screenshot now." }];
+  const paused = { ...hold, triageNote: parseDecisionNote(acknowledged, hold),
+    attentionQuestion: parseTrustedQuestion(acknowledged) };
+  expect(guestGuidance(paused, false, [])?.label).toBe("On hold");
+  expect(paused.triageNote?.earlierRequest).toBeUndefined();
+  const renewed = [{ ...owner, body: polite.snippet }, { ...history[1], body: "Please upload a screenshot." }];
+  expect(guestGuidance({ ...input, triageNote: parseDecisionNote(renewed, input) }, false, [])?.reply).toBe(true);
+  const released = { ...input, triageNote: polite, dependsOn: [] };
+  const releasedFeed = { issues: [released], pulls: [], sampleIssues: false, samplePulls: false };
+  const pending = [{ ...owner, body: earlier.snippet }, { ...history[1], body: note.snippet }];
+  const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
+    attentionQuestion: parseTrustedQuestion(pending) };
+  expect(guestGuidance(waiting, false, [])?.earlier?.snippet).toBe(earlier.snippet);
+  expect(attentionItems({ ...releasedFeed, issues: [waiting] })[0].reasons).toEqual(["Marked blocked", "Needs input"]);
+  expect(attentionItems(releasedFeed)).toEqual([]);
+  const postDeploy = decision("No reply needed. Post-deploy checks passed.");
+  expect(guestGuidance({ ...input, triageNote: postDeploy }, false, [])?.reply).toBeFalsy();
+  const approval = { ...released, triageNote: decision("No reply needed. On hold for owner approval.") };
+  expect(attentionItems({ ...releasedFeed, issues: [approval] })[0].reasons).toEqual(["Triage on hold"]);
+  const afterAnswer = [...confirmed, { ...owner, updated_at: "2026-12-21T12:00:00Z", body: "Still queued." }];
+  const resolved = parseDecisionNote(afterAnswer, issue);
+  expect(guestGuidance({ ...issue, triageNote: resolved }, false, [])?.reply).toBeFalsy();
+  const long = { ...owner, body: "Garden path. ".repeat(20) + "Which path?" };
+  const details = "Garden path. ".repeat(170);
+  expect(decision(details + "Please attach a screenshot.").requestExcerpt).toBe("Please attach a screenshot.");
+  const release = decision("Please share a screenshot. " + details + "\n\nNo reply needed.");
+  expect(guestGuidance({ ...input, triageNote: release }, false, [])?.reply).toBeFalsy();
+  expect(parseTrustedQuestion([{ ...owner, body: details + "Which path?" }], true)).toBeUndefined();
+  expect(parseDecisionNote([{ ...owner, body: details + "Please visit spam.example." }], issue)).toBeUndefined();
+  expect(guestGuidance({ ...issue, triageNote: decision(long.body) }, false, [])?.note?.snippet).toBe("Which path?");
+  const delayed = parseDecisionNote([long, history[1]], input);
+  expect(guestGuidance({ ...input, triageNote: delayed }, false, [])?.earlier?.snippet).toBe("Which path?");
+  expect(attentionItems({ ...releasedFeed, issues: [{ ...released, labels: ["status:blocked"] }] })[0].reasons)
+    .toEqual(["Marked blocked"]);
+  const alert = { ...flagged, merged: false, conflicts: false, linkedIssues: [] };
+  const feed = { issues: [named], pulls: [alert], sampleIssues: false, samplePulls: false };
+  expect(attentionItems(feed).map(item => item.reasons)).toEqual([
+    ["Review public request"], ["Review regression alert on PR #" + alert.number],
+  ]);
+});
+
 test("Factory attention includes only human-needed items and excludes agent-handled work", () => {
   const task = { ...sampleFeed.issues[1], dependsOn: [], labels: ["roadmap", "status:ready"] };
   const regressionAlert = {
@@ -315,6 +442,7 @@ test("attentionSteps maps each reason to its owner and keeps requester questions
     [53, ["Triage on hold"]],
   ]);
   expect(attentionSteps(items[0]!.reasons).map(step => step.owner)).toEqual(["Maintainer", "Requester"]);
+  expect(attentionSteps(["Review public request"])[0].owner).toBe("Requester");
 
   expect(attentionSteps([
     "Waiting for #572",

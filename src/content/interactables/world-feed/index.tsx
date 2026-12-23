@@ -36,7 +36,7 @@ function useTab() {
 }
 
 const descriptions: Record<Stage, string> = {
-  Intake: "Awaiting AI triage",
+  Intake: "The Factory reviews new ideas. Only reply if asked.",
   Blocked: "Waiting on dependencies",
   Queued: "Ready for an agent",
   Building: "Work underway or in draft",
@@ -209,7 +209,6 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
       {activity && activity.updatedAt > 0 && <> · <time dateTime={new Date(activity.updatedAt).toISOString()}>
         {activityTime.format(activity.updatedAt)}
       </time></>}
-      {issue && item.attentionQuestion && <b> · Needs input</b>}
       {dispatch && <b> · {dispatch.short}</b>}
       {issue && item.status === "Declined" && <b> · Why it was closed</b>}
       {pulls.some(pr => pr.state === "open" && pr.regressionAlert) && <b> · Possible regression</b>}
@@ -226,7 +225,8 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
     </>
   );
   return (
-    <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}>
+    <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}
+      dependencies={dependencies}>
       <div className="factory-details menu-note">
         {pulls.filter(pr => !pr.merged).map(pr => (
           <a key={pr.number} className="underline" href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">
@@ -241,14 +241,6 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
               target="_blank" rel="noopener noreferrer">{label}</a>
           );
         })}
-        {pulls.filter(pr => pr.state === "open" && pr.regressionAlert).map(pr => (
-          <p key={"reg-" + pr.number} className="text-[var(--berry)]">
-            Possible regression (PR #{pr.number}) · {pr.regressionAlert?.summary}{" "}
-            <a href={pr.url + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-              Comment ↗
-            </a>
-          </p>
-        ))}
         {dispatch && (
           <p data-dispatch={dispatch.kind}>
             {dispatch.summary}
@@ -259,14 +251,6 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
                 </a>
               </>
             )}
-          </p>
-        )}
-        {issue && item.attentionQuestion && (
-          <p className="text-[var(--berry)]">
-            Needs input · @{item.attentionQuestion.author}: “{item.attentionQuestion.snippet}”{" "}
-            <a href={item.url + "#new_comment_field"} target="_blank" rel="noopener noreferrer" className="underline">
-              Reply ↗
-            </a>
           </p>
         )}
       </div>
