@@ -842,6 +842,11 @@ for (const mobile of [false, true]) {
       await issueLink.hover();
       await expect(tooltip).toHaveText("Issue");
       await expect(tooltip).toBeInViewport({ ratio: 1 });
+      expect(await tooltip.evaluate(el => {
+        const tip = el.getBoundingClientRect();
+        const link = el.closest("a")!.getBoundingClientRect();
+        return tip.top >= link.top && tip.bottom <= link.bottom && tip.left >= link.left && tip.right <= link.right;
+      })).toBe(true);
       await tooltip.hover();
       await expect(tooltip).toBeVisible();
       if (!mobile) await page.screenshot({ path: "smoke-screenshots/task-issue-tooltip.png" });
