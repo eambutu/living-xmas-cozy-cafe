@@ -9,6 +9,7 @@ export const SNAP_INTERVAL_MS = 85;
 export const WAIT_FOR_P2_MS = 4_000;
 export const HOST_TIMEOUT_MS = 4_000;
 export const CHEER_COOLDOWN_MS = 1_000;
+const MAX_SPECTATORS = 16;
 
 export const CHEER_KINDS = ["go", "nice", "whoa", "gg"] as const;
 export type CheerKind = typeof CHEER_KINDS[number];
@@ -207,7 +208,7 @@ function withMember(
       ...base,
       p1,
       p2,
-      spectators: [...spectators.slice(-15), member],
+      spectators: [...spectators.slice(-(MAX_SPECTATORS - 1)), member],
       phase: nextPhase,
       waitUntil: nextPhase === "waiting" ? base.waitUntil : undefined,
     };
@@ -453,7 +454,9 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     const droppedP1 = desired === "p1" && !rawPruned.p1;
     const droppedP2 = desired === "p2" && maxPlayers === 2 && !rawPruned.p2 &&
       rawPruned.phase !== "playing" && rawPruned.phase !== "paused";
-    const droppedSpectator = desired === "spectator" && !rawPruned.spectators.some(entry => entry.id === id);
+    const droppedSpectator = desired === "spectator" &&
+      rawPruned.spectators.length < MAX_SPECTATORS &&
+      !rawPruned.spectators.some(entry => entry.id === id);
     if (!droppedP1 && !droppedP2 && !droppedSpectator) return;
     const timer = window.setTimeout(() => {
       announceRoleRef.current();
