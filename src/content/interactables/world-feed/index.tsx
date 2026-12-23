@@ -128,7 +128,7 @@ function CommentComposer({ row, number, auth }: {
           disabled={sending}
           placeholder="Add a comment…"
           value={body}
-          onChange={event => update(key, { body: event.target.value, error: "", postedUrl: "" })}
+          onChange={event => update(key, { body: event.target.value, error: "" })}
         />
       )}
       {error && <p role="alert" className="menu-note text-[#912f27]">{error}</p>}

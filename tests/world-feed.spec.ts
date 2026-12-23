@@ -715,6 +715,7 @@ for (const mobile of [false, true]) {
       await page.goto("/?open=world-feed");
       const row = page.getByRole("dialog").getByRole("article");
       const summary = row.getByRole("button", { name: /Light the winter garden path/ });
+      await expect(summary).toBeVisible({ timeout: 15_000 });
       await expect(row.getByRole("button")).toHaveCount(1);
       await expect(row.getByRole("textbox")).toHaveCount(0);
       await press(summary);
@@ -732,7 +733,7 @@ for (const mobile of [false, true]) {
       await issueDraft.clear();
       await press(issueThread.getByRole("button", { name: "PR #201" }));
       await expect(draft).toHaveValue(reply.body);
-      const propose = page.getByRole("button", { name: "Propose an Idea" });
+      const propose = page.getByRole("button", { name: "Propose an Idea", exact: true });
       const warning = page.waitForEvent("dialog").then(async dialog => {
         await dialog.dismiss();
         return dialog.message();
@@ -750,7 +751,12 @@ for (const mobile of [false, true]) {
       await expect(summary).toHaveAttribute("aria-expanded", "true");
       await expect(propose).toBeEnabled();
       await expect(draft).toHaveValue("");
-      await expect(thread.getByRole("link", { name: /Comment posted/ })).toHaveAttribute("href", pull.url + "#issuecomment-91");
+      const receipt = thread.getByRole("link", { name: /Comment posted/ });
+      await expect(receipt).toHaveAttribute("href", pull.url + "#issuecomment-91");
+      await draft.fill("A follow-up");
+      await expect(receipt).toBeVisible();
+      await draft.clear();
+      await expect(receipt).toHaveAttribute("href", pull.url + "#issuecomment-91");
       await expect(thread).toContainText(reply.body);
       await expect(thread).toContainText("first lantern");
       await press(thread.getByRole("button", { name: "Load more comments" }));
