@@ -364,6 +364,7 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
         issueBody = JSON.parse(String(options?.body)).body;
         return Response.json(issue);
       }
+      if (String(input).includes("/rest/v1/intake_audit_events")) return Response.json([]);
       if (String(input).endsWith("/bucket/reports")) return Response.json({ public: isPublic });
       if (String(input).endsWith("/object/list/reports")) {
         const { offset, limit } = JSON.parse(String(options?.body));
