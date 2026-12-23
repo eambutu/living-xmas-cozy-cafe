@@ -170,7 +170,11 @@ for (const mobile of [false, true]) {
       await expect(node).toHaveAttribute("opacity", "1");
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const contributor = sheet.getByRole("combobox", { name: "Contributor" });
+      await contributor.selectOption("visitor:guest");
+      await expect(svg.locator('[data-node="104"]')).toHaveAttribute("opacity", "1");
       await view.selectOption("Group by stage");
+      await expect(contributor).toHaveValue("all");
       await expect(sheet.getByRole("searchbox")).toBeVisible();
     });
   });

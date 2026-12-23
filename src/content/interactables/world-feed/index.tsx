@@ -496,6 +496,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
             <div className="factory-select">
               <select id="factory-view" value={tab} onChange={event => {
                 setUseShortcut(false);
+                if (showNetwork && contributor === "visitor:guest") setSelection({ value: "all", label: "" });
                 select(tabs[event.target.selectedIndex]);
               }}>
                 {tabs.map(name => <option key={name}>{name}</option>)}
