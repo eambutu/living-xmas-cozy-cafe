@@ -29,55 +29,43 @@ function ShortcutHint() {
   );
 }
 
+type CreatedReceipt = Extract<Receipt, { mode: "created" }>;
+
 function Confirmation({ result, onAnother, openFactoryIssue }: {
-  result: Receipt;
+  result: CreatedReceipt;
   onAnother: () => void;
   openFactoryIssue: InteractableOverlayProps["openFactoryIssue"];
 }) {
   const saved = useSubmittedIssues();
-  const draft = result.mode === "prefill";
   return (
     <>
       <p role="status">
-        {draft ? "Draft not submitted. Posting uses your own GitHub account." : (
-          <>
-            {result.queued ? "Queued for AI triage" : "Issue created, not queued"}
-            {result.postedAs ? ` as @${result.postedAs}` : ""}
-            {saved.includes(result.number)
-              ? (openFactoryIssue ? "." : " — bookmarked on this browser.")
-              : " — bookmark failed, keep the GitHub link."}
-          </>
-        )}
+        {result.queued ? "Queued for AI triage" : "Issue created, not queued"}
+        {result.postedAs ? ` as @${result.postedAs}` : ""}
+        {saved.includes(result.number)
+          ? (openFactoryIssue ? "." : " — bookmarked on this browser.")
+          : " — bookmark failed, keep the GitHub link."}
       </p>
-      {draft && result.bodyToCopy && (
-        <label className="mt-3 block text-sm">
-          This idea is too long for a link. Copy this text into the GitHub issue description.
-          <textarea readOnly value={result.bodyToCopy} rows={4} onFocus={event => event.target.select()}
-            className="mt-2 block w-full rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base" />
-        </label>
-      )}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        {!draft && openFactoryIssue && (
+        {openFactoryIssue && (
           <button type="button" className="menu-key" onClick={() => openFactoryIssue(result.number)}>
             View in Factory
           </button>
         )}
         <a className="underline underline-offset-2" target="_blank" rel="noopener noreferrer"
-          href={draft ? result.fallbackUrl : result.issueUrl}>
-          {draft ? "Open GitHub draft" : "View issue #" + result.number} ↗
+          href={result.issueUrl}>
+          View issue #{result.number} ↗
         </a>
       </div>
-      {!draft && (
-        <MenuAction autoFocus className={`mt-4 ${actionLayout}`}
-          aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(onAnother)} onClick={onAnother}>
-          Submit another <ShortcutHint />
-        </MenuAction>
-      )}
+      <MenuAction autoFocus className={`mt-4 ${actionLayout}`}
+        aria-keyshortcuts={shortcuts} onKeyDown={onShortcut(onAnother)} onClick={onAnother}>
+        Submit another <ShortcutHint />
+      </MenuAction>
     </>
   );
 }
 
-const uncertain = "We couldn’t confirm your idea. Check GitHub Issues before trying again.";
+const uncertain = "We couldn’t confirm your idea. Check the World Feed before trying again.";
 
 function normalizeIdea(text: string) {
   return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
@@ -88,7 +76,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
   const [restoredDraft] = useState(() => (section === undefined ? consumeIdeaDraftForSignIn() : null));
   const [draft, setDraft] = useState(section ?? (restoredDraft?.prompt || undefined));
   const prompt = draft ?? "";
-  const [result, setResult] = useState<Receipt>();
+  const [result, setResult] = useState<CreatedReceipt>();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -144,11 +132,15 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
         image,
         onUploaded: value => { url = value; setScreenshotUrl(value); },
       });
+      if (receipt.mode === "prefill") {
+        setError("Idea not submitted. Copy your draft or try again later.");
+        return;
+      }
       setResult(receipt);
       setDraft(undefined);
       setImage(undefined);
       setScreenshotUrl(undefined);
-      if (receipt.mode === "created" && currentRoom.current === roomSlug) {
+      if (currentRoom.current === roomSlug) {
         // Give the queue pulse priority under the shared room event limit.
         if (!fromChat && roomSlug === "basement" && receipt.queued) {
           emit("pulse", { pulse: receipt.pulse });

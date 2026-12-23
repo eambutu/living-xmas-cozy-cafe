@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuSheet, paint, postGitHubComment, repoUrl,
+  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
@@ -305,7 +305,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   );
 }
 
-function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
+function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
   const bookmarks = useSubmittedIssues();
@@ -527,13 +527,11 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
         {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
-        <a className="menu-action grid place-items-center" href={repoUrl + "/issues/new"} target="_blank" rel="noopener noreferrer">
-          Propose an Idea ↗
-        </a>
+        {openIdeaIntake && <MenuAction onClick={openIdeaIntake}>Propose an Idea</MenuAction>}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          <span className="menu-note">Sign in to post issues and comment on open PRs as yourself</span>
+          <span className="menu-note">Sign in to submit ideas and comment on open PRs as yourself</span>
           <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
             Sign in with GitHub
           </button>

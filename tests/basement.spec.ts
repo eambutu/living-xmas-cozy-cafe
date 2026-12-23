@@ -160,7 +160,7 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   }
   await capture("feed");
   await expect(tabs.getByRole("combobox", { name: "View" })).toHaveValue("Group by stage");
-  await expect(wall.getByRole("link", { name: /Propose an Idea/ })).toHaveAttribute("href", repoUrl + "/issues/new");
+  await expect(wall.getByRole("button", { name: "Propose an Idea" })).toBeVisible();
   if (feed.issues.length) {
     await expect(wall.getByRole("heading", { name: feed.issues[0].area, exact: true })).toBeVisible();
   }
