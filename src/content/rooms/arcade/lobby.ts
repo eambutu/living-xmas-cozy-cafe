@@ -71,7 +71,7 @@ export interface PlayerInputEvent {
   turn?: "left" | "right" | "up" | "down";
 }
 
-interface SlotEvent {
+export interface SlotEvent {
   action: "join" | "leave" | "spectate";
   role: LobbyRole;
   member: LobbyMember;
@@ -202,7 +202,15 @@ function withMember(
     return { ...base, p1, p2: member, spectators };
   }
   if (target === "spectator") {
-    return { ...base, p1, p2, spectators: [...spectators.slice(-15), member] };
+    const nextPhase = !p1 ? "idle" : base.phase;
+    return {
+      ...base,
+      p1,
+      p2,
+      spectators: [...spectators.slice(-15), member],
+      phase: nextPhase,
+      waitUntil: nextPhase === "waiting" ? base.waitUntil : undefined,
+    };
   }
   const nextPhase = !p1 ? "idle" : base.phase;
   return {
@@ -213,6 +221,53 @@ function withMember(
     phase: nextPhase,
     waitUntil: nextPhase === "waiting" ? base.waitUntil : undefined,
   };
+}
+
+function memberTimestamp(lobby: CabinetLobby, id: string): number {
+  if (lobby.p1?.id === id) return lobby.p1.ts;
+  if (lobby.p2?.id === id) return lobby.p2.ts;
+  const spec = lobby.spectators.find(entry => entry.id === id);
+  return spec ? spec.ts : -Infinity;
+}
+
+export function reconcileLobby(
+  raw: unknown,
+  slots: Iterable<SlotEvent>,
+  now: number,
+  maxPlayers: 1 | 2,
+  connectedIds?: Set<string>,
+  selfId?: string,
+): CabinetLobby {
+  let merged = pruneLobby(raw, now, connectedIds, selfId);
+  for (const record of slots) {
+    const { action, role, member } = record;
+    if (!isMember(member)) continue;
+    if (now - member.ts > LOBBY_TTL_MS) continue;
+    if (connectedIds && connectedIds.size > 0 && member.id !== selfId && !connectedIds.has(member.id)) {
+      continue;
+    }
+    const existingTs = memberTimestamp(merged, member.id);
+    if (action === "leave") {
+      if (member.ts >= existingTs) {
+        merged = withMember(merged, member, "remove");
+      }
+      continue;
+    }
+    if (action === "join") {
+      if (member.ts < existingTs) continue;
+      if (role === "p1" && (!merged.p1 || merged.p1.id === member.id)) {
+        merged = withMember(merged, member, "p1");
+      } else if (role === "p2" && maxPlayers === 2 && (!merged.p2 || merged.p2.id === member.id)) {
+        merged = withMember(merged, member, "p2");
+      }
+      continue;
+    }
+    if (action === "spectate") {
+      if (member.ts < existingTs) continue;
+      merged = withMember(merged, member, "spectator");
+    }
+  }
+  return merged;
 }
 
 export function useCabinetPresence(slug: string) {
@@ -241,9 +296,11 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
   const emit = useEmitRoomEvent(slug);
   const { players, selfId, selfPlayer, connected } = useWorld();
   const [now, setNow] = useState(() => Date.now());
+  const [slotVersion, setSlotVersion] = useState(0);
 
   const selfName = selfPlayer?.name?.trim() || "Guest";
   const desiredRoleRef = useRef<LobbyRole>("spectator");
+  const slotEventsRef = useRef<Map<string, SlotEvent>>(new Map());
   const selfInfoRef = useRef({ id: selfId, name: selfName, connectedIds: undefined as Set<string> | undefined });
   const emitRef = useRef(emit);
   emitRef.current = emit;
@@ -253,22 +310,18 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     return new Set(Object.keys(players));
   }, [connected, players]);
 
-  const lobby = useMemo(
+  const rawPruned = useMemo(
     () => pruneLobby(rawLobby, now, connectedIds, selfId),
     [rawLobby, now, connectedIds, selfId],
   );
 
-  const lobbyRef = useRef<CabinetLobby>(lobby);
-  const lastRawRef = useRef<CabinetLobby>(rawLobby);
+  const lobby = useMemo(() => {
+    void slotVersion;
+    return reconcileLobby(rawLobby, slotEventsRef.current.values(), now, maxPlayers, connectedIds, selfId);
+  }, [rawLobby, slotVersion, now, maxPlayers, connectedIds, selfId]);
 
-  // Refresh lobbyRef whenever authoritative room state changes, without
-  // clobbering immediate slot events during local renders.
-  if (rawLobby !== lastRawRef.current) {
-    lastRawRef.current = rawLobby;
-    lobbyRef.current = lobby;
-  } else {
-    lobbyRef.current = pruneLobby(lobbyRef.current, now, connectedIds, selfId);
-  }
+  const lobbyRef = useRef<CabinetLobby>(lobby);
+  lobbyRef.current = lobby;
   selfInfoRef.current = { id: selfId, name: selfName, connectedIds };
 
   const role: LobbyRole = lobby.p1?.id === selfId
@@ -277,69 +330,99 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
       ? "p2"
       : "spectator";
 
+  const recordSlot = useCallback((event: SlotEvent, ts: number) => {
+    const map = slotEventsRef.current;
+    const prev = map.get(event.member.id);
+    if (prev && prev.member.ts > event.member.ts) return;
+    map.set(event.member.id, event);
+    if (map.size > 32) {
+      for (const [id, entry] of map) {
+        if (ts - entry.member.ts > LOBBY_TTL_MS) map.delete(id);
+      }
+      while (map.size > 64) {
+        const oldest = map.keys().next().value;
+        if (oldest === undefined) break;
+        map.delete(oldest);
+      }
+    }
+  }, []);
+
   const commit = useCallback((transform: (current: CabinetLobby, ts: number) => CabinetLobby) => {
     const ts = Date.now();
     const { id, connectedIds: ids } = selfInfoRef.current;
-    const fresh = pruneLobby(lobbyRef.current, ts, ids, id);
+    const fresh = reconcileLobby(lobbyRef.current, slotEventsRef.current.values(), ts, maxPlayers, ids, id);
     const next = transform(fresh, ts);
     lobbyRef.current = next;
     setNow(ts);
     setRawLobby(next);
-  }, [setRawLobby]);
+  }, [maxPlayers, setRawLobby]);
   const commitRef = useRef(commit);
   commitRef.current = commit;
 
-  // Merge slot events immediately so concurrent heartbeats never clobber another guest's join.
-  useRoomEvent<SlotEvent>(slug, "slot", (payload, meta) => {
-    if (meta.senderId === selfInfoRef.current.id || !payload || !isMember(payload.member)) return;
+  const announceRole = useCallback(() => {
     const ts = Date.now();
-    const fresh = pruneLobby(lobbyRef.current, ts, selfInfoRef.current.connectedIds, selfInfoRef.current.id);
-    if (payload.action === "leave") {
-      lobbyRef.current = withMember(fresh, payload.member, "remove");
-    } else if (payload.action === "join") {
-      if (payload.role === "p1" && (!fresh.p1 || fresh.p1.id === payload.member.id)) {
-        lobbyRef.current = withMember(fresh, payload.member, "p1");
-      } else if (payload.role === "p2" && maxPlayers === 2 && (!fresh.p2 || fresh.p2.id === payload.member.id)) {
-        lobbyRef.current = withMember(fresh, payload.member, "p2");
+    const { id, name } = selfInfoRef.current;
+    if (!id) return;
+    const member: LobbyMember = { id, name, ts };
+    const desired = desiredRoleRef.current;
+    let appliedRole: LobbyRole = "spectator";
+    commitRef.current(current => {
+      if (desired === "p1" && (!current.p1 || current.p1.id === id)) {
+        appliedRole = "p1";
+        return withMember(current, member, "p1");
       }
-    } else if (payload.action === "spectate") {
-      lobbyRef.current = withMember(fresh, payload.member, "spectator");
-    }
+      if (desired === "p2" && maxPlayers === 2 && (!current.p2 || current.p2.id === id)) {
+        appliedRole = "p2";
+        return withMember(current, member, "p2");
+      }
+      desiredRoleRef.current = "spectator";
+      appliedRole = "spectator";
+      return withMember(current, member, "spectator");
+    });
+    const event: SlotEvent = appliedRole === "spectator"
+      ? { action: "spectate", role: "spectator", member }
+      : { action: "join", role: appliedRole, member };
+    recordSlot(event, ts);
+    emitRef.current("slot", event);
+  }, [maxPlayers, recordSlot]);
+  const announceRoleRef = useRef(announceRole);
+  announceRoleRef.current = announceRole;
+
+  // Merge slot events immediately so concurrent heartbeats never clobber another guest's join or spectator presence.
+  useRoomEvent<SlotEvent>(slug, "slot", (payload, meta) => {
+    if (!meta.senderId || meta.senderId === selfInfoRef.current.id || !payload || !isMember(payload.member)) return;
+    if (payload.member.id !== meta.senderId) return;
+    const ts = Date.now();
+    recordSlot(payload, ts);
+    lobbyRef.current = reconcileLobby(
+      lobbyRef.current,
+      slotEventsRef.current.values(),
+      ts,
+      maxPlayers,
+      selfInfoRef.current.connectedIds,
+      selfInfoRef.current.id,
+    );
+    setSlotVersion(v => v + 1);
   });
 
-  // Join as spectator on mount, heartbeat periodically, and leave cleanly on unmount.
+  // Join as spectator on mount, heartbeat with jitter, and leave cleanly on unmount.
   useEffect(() => {
+    slotEventsRef.current.clear();
     desiredRoleRef.current = "spectator";
-    const joinAsSpectator = () => {
-      const { id, name } = selfInfoRef.current;
-      if (!id) return;
-      const member: LobbyMember = { id, name, ts: Date.now() };
-      commitRef.current(current => withMember(current, member, "spectator"));
-      emitRef.current("slot", { action: "spectate", role: "spectator", member } satisfies SlotEvent);
-    };
-    joinAsSpectator();
+    announceRoleRef.current();
 
-    const heartbeat = window.setInterval(() => {
-      const ts = Date.now();
-      setNow(ts);
-      const { id, name } = selfInfoRef.current;
-      if (!id) return;
-      const member: LobbyMember = { id, name, ts };
-      const desired = desiredRoleRef.current;
-      commitRef.current(current => {
-        if (desired === "p1" && (!current.p1 || current.p1.id === id)) {
-          return withMember(current, member, "p1");
-        }
-        if (desired === "p2" && maxPlayers === 2 && (!current.p2 || current.p2.id === id)) {
-          return withMember(current, member, "p2");
-        }
-        desiredRoleRef.current = "spectator";
-        return withMember(current, member, "spectator");
-      });
-    }, HEARTBEAT_MS);
+    let heartbeatTimer = 0;
+    const scheduleHeartbeat = () => {
+      const jitter = Math.floor(Math.random() * 450);
+      heartbeatTimer = window.setTimeout(() => {
+        announceRoleRef.current();
+        scheduleHeartbeat();
+      }, HEARTBEAT_MS + jitter);
+    };
+    scheduleHeartbeat();
 
     return () => {
-      window.clearInterval(heartbeat);
+      window.clearTimeout(heartbeatTimer);
       const { id, name } = selfInfoRef.current;
       if (!id) return;
       const wasActiveHost = lobbyRef.current.p1?.id === id &&
@@ -347,43 +430,42 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
       if (wasActiveHost) {
         emitRef.current("host-left", { id });
       }
-      const member: LobbyMember = { id, name, ts: Date.now() };
-      emitRef.current("slot", { action: "leave", role: desiredRoleRef.current, member } satisfies SlotEvent);
-      commitRef.current(current => withMember(current, member, "remove"));
-    };
-  }, [slug, maxPlayers]);
-
-  // Recover if a concurrent stale heartbeat temporarily dropped our claimed seat.
-  useEffect(() => {
-    const desired = desiredRoleRef.current;
-    if (desired === "spectator") return;
-    const { id, name } = selfInfoRef.current;
-    if (!id) return;
-    const droppedP1 = desired === "p1" && !lobby.p1;
-    const droppedP2 = desired === "p2" && maxPlayers === 2 && !lobby.p2 &&
-      lobby.phase !== "playing" && lobby.phase !== "paused";
-    if (!droppedP1 && !droppedP2) return;
-    const timer = window.setTimeout(() => {
       const ts = Date.now();
       const member: LobbyMember = { id, name, ts };
-      commitRef.current(current => {
-        if (desired === "p1" && (!current.p1 || current.p1.id === id)) {
-          return withMember(current, member, "p1");
-        }
-        if (desired === "p2" && maxPlayers === 2 && (!current.p2 || current.p2.id === id)) {
-          return withMember(current, member, "p2");
-        }
-        return current;
-      });
+      const leaveEvent: SlotEvent = { action: "leave", role: desiredRoleRef.current, member };
+      recordSlot(leaveEvent, ts);
+      emitRef.current("slot", leaveEvent);
+      commitRef.current(current => withMember(current, member, "remove"));
+    };
+  }, [slug, maxPlayers, recordSlot]);
+
+  // Re-announce immediately once PartyServer welcome assigns our real guest ID.
+  useEffect(() => {
+    if (!connected || !selfId || selfId === "local-guest") return;
+    announceRoleRef.current();
+  }, [slug, maxPlayers, connected, selfId]);
+
+  // Recover if a concurrent stale write temporarily dropped our claimed seat or spectator entry.
+  useEffect(() => {
+    const desired = desiredRoleRef.current;
+    const { id } = selfInfoRef.current;
+    if (!id) return;
+    const droppedP1 = desired === "p1" && !rawPruned.p1;
+    const droppedP2 = desired === "p2" && maxPlayers === 2 && !rawPruned.p2 &&
+      rawPruned.phase !== "playing" && rawPruned.phase !== "paused";
+    const droppedSpectator = desired === "spectator" && !rawPruned.spectators.some(entry => entry.id === id);
+    if (!droppedP1 && !droppedP2 && !droppedSpectator) return;
+    const timer = window.setTimeout(() => {
+      announceRoleRef.current();
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [lobby, maxPlayers]);
+  }, [rawPruned, maxPlayers, connected, selfId]);
 
   const joinSlot = useCallback((): LobbyRole | null => {
     const { id, name } = selfInfoRef.current;
     if (!id) return null;
     const ts = Date.now();
-    const fresh = pruneLobby(lobbyRef.current, ts, selfInfoRef.current.connectedIds, id);
+    const fresh = reconcileLobby(lobbyRef.current, slotEventsRef.current.values(), ts, maxPlayers, selfInfoRef.current.connectedIds, id);
     const locked = fresh.phase === "playing" || fresh.phase === "paused";
     let target: LobbyRole | null = null;
     if (!fresh.p1 || fresh.p1.id === id) {
@@ -394,10 +476,12 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
     if (!target) return null;
     desiredRoleRef.current = target;
     const member: LobbyMember = { id, name, ts };
+    const event: SlotEvent = { action: "join", role: target, member };
+    recordSlot(event, ts);
     commitRef.current(current => withMember(current, member, target!));
-    emitRef.current("slot", { action: "join", role: target, member } satisfies SlotEvent);
+    emitRef.current("slot", event);
     return target;
-  }, [maxPlayers]);
+  }, [maxPlayers, recordSlot]);
 
   const leaveSlot = useCallback(() => {
     const { id, name } = selfInfoRef.current;
@@ -408,16 +492,13 @@ export function useCabinetLobby(slug: string, maxPlayers: 1 | 2) {
       emit("host-left", { id });
     }
     desiredRoleRef.current = "spectator";
-    const member: LobbyMember = { id, name, ts: Date.now() };
-    commit(current => {
-      const next = withMember(current, member, "spectator");
-      if (!next.p1) {
-        return { ...next, phase: "idle", waitUntil: undefined };
-      }
-      return next;
-    });
-    emit("slot", { action: "spectate", role: "spectator", member } satisfies SlotEvent);
-  }, [commit, emit]);
+    const ts = Date.now();
+    const member: LobbyMember = { id, name, ts };
+    const event: SlotEvent = { action: "spectate", role: "spectator", member };
+    recordSlot(event, ts);
+    commit(current => withMember(current, member, "spectator"));
+    emit("slot", event);
+  }, [commit, emit, recordSlot]);
 
   const updatePhase = useCallback((
     phase: LobbyPhase,

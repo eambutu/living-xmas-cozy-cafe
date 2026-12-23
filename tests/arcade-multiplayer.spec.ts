@@ -4,7 +4,7 @@ import { createGame as createBreakout } from "../src/content/rooms/arcade/breako
 import { createGame as createCocoa } from "../src/content/rooms/arcade/cocoa";
 import { createGame as createLantern } from "../src/content/rooms/arcade/lantern";
 import { createGame as createSleigh } from "../src/content/rooms/arcade/sleigh";
-import { isCheerKind, pruneLobby, safeDisplayName } from "../src/content/rooms/arcade/lobby";
+import { isCheerKind, pruneLobby, reconcileLobby, safeDisplayName } from "../src/content/rooms/arcade/lobby";
 import { mergeWins, topFive, type WinEntry } from "../src/content/rooms/arcade/play";
 import { connectToParty } from "./world";
 
@@ -100,6 +100,46 @@ test.describe("arcade multiplayer engines and helpers", () => {
     expect(pruned.p2?.id).toBe("b");
     expect(pruned.spectators.map(s => s.id)).toEqual(["c"]);
     expect(pruned.phase).toBe("playing");
+
+    // Reconciling a stale lobby snapshot preserves a live spectator from slot events
+    // without demoting players who already have newer seat timestamps.
+    const reconciled = reconcileLobby(
+      {
+        p1: { id: "a", name: "Maple", ts: now - 500 },
+        p2: { id: "b", name: "Cedar", ts: now - 400 },
+        spectators: [],
+        phase: "playing",
+      },
+      [
+        { action: "spectate", role: "spectator", member: { id: "c", name: "Juniper", ts: now - 600 } },
+        { action: "spectate", role: "spectator", member: { id: "a", name: "Maple", ts: now - 900 } },
+      ],
+      now,
+      2,
+      new Set(["a", "b", "c"]),
+      "a",
+    );
+    expect(reconciled.p1?.id).toBe("a");
+    expect(reconciled.p2?.id).toBe("b");
+    expect(reconciled.spectators.map(s => s.id)).toEqual(["c"]);
+    expect(reconciled.phase).toBe("playing");
+
+    // A newer spectate/leave slot event moves P1 off the seat and resets phase to idle.
+    const p1SteppedDown = reconcileLobby(
+      reconciled,
+      [
+        { action: "spectate", role: "spectator", member: { id: "a", name: "Maple", ts: now - 100 } },
+        { action: "leave", role: "spectator", member: { id: "c", name: "Juniper", ts: now - 100 } },
+      ],
+      now,
+      2,
+      new Set(["a", "b", "c"]),
+      "b",
+    );
+    expect(p1SteppedDown.p1).toBeNull();
+    expect(p1SteppedDown.p2?.id).toBe("b");
+    expect(p1SteppedDown.spectators.map(s => s.id)).toEqual(["a"]);
+    expect(p1SteppedDown.phase).toBe("idle");
 
     expect(isCheerKind("nice")).toBe(true);
     expect(isCheerKind("invalid")).toBe(false);
