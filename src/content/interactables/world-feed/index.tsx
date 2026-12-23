@@ -452,6 +452,14 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
       <div className="factory-tools">
         <div className="factory-filters" role="group" aria-label="World feed">
           <div>
+            <label htmlFor="factory-view">View</label>
+            <div className="factory-select">
+              <select id="factory-view" value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
+                {tabs.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
             <label htmlFor="factory-contributor">Contributor</label>
             {unreadCount > 0 && (
               <span data-testid="my-tasks-unread" className="ml-1 rounded-full bg-[#912f27] px-1 text-[11px] text-[#fff4d9]">
@@ -469,14 +477,6 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
               </select>
               {/* Native selects can't wrap long names. Keep the picker as the only hit target. */}
               {person && <span aria-hidden="true">{personLabel ?? selection.label}</span>}
-            </div>
-          </div>
-          <div>
-            <label htmlFor="factory-view">View</label>
-            <div className="factory-select">
-              <select id="factory-view" value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
-                {tabs.map(name => <option key={name}>{name}</option>)}
-              </select>
             </div>
           </div>
         </div>

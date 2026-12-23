@@ -33,7 +33,7 @@
 
 .factory-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 236px;
+  grid-template-columns: 236px minmax(0, 1fr);
   gap: 12px;
   color: var(--pine);
   font-size: 13px;

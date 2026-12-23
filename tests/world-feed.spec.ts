@@ -807,6 +807,7 @@ for (const mobile of [false, true]) {
       const view = sheet.getByRole("combobox", { name: "View" });
       await expect(sheet.getByRole("article")).toHaveCount(4);
       const top = (await person.boundingBox())!.y;
+      const viewTop = (await view.boundingBox())!.y;
       if (mobile) {
         await view.tap();
         await view.selectOption("Sort by recent activity");
@@ -817,6 +818,7 @@ for (const mobile of [false, true]) {
       await person.selectOption("github:" + author);
       await expect(sheet.getByRole("article")).toHaveCount(1);
       expect((await person.boundingBox())!.y).toBeCloseTo(top, 0);
+      expect((await view.boundingBox())!.y).toBeCloseTo(viewTop, 0);
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
       const label = sheet.locator(".factory-select span");
       await expect(label).toHaveText("@" + author);
