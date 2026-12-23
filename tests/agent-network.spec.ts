@@ -108,7 +108,7 @@ const issues = Array.from({ length: 64 }, (_, i) => ({
   ...base, number: 101 + i, comments: i % 9,
   labels: ["roadmap", "area:" + ["rooms", "social", "factory", "infra-security", "cozy-gameplay"][i % 5]],
   body: intake(["Pine", "Maple", "Pine", "Guest", "Ash", "Maple", "Pine"][i % 7]) +
-    (i > 2 ? "\nDepends on #" + (i + 98) : ""),
+    (i === 0 ? "\nDepends on #201" : i > 2 ? "\nDepends on #" + (i + 98) : ""),
 }));
 const pulls = issues.slice(0, 48).map(({ number }) => ({
   ...merged, number: number + 100, body: "Closes #" + number, title: "Hang lanterns in the reading nook",
@@ -169,6 +169,7 @@ for (const mobile of [false, true]) {
       await (mobile ? node.tap() : node.click());
       await expect(node).toHaveAttribute("aria-pressed", "true");
       await expect(figure.locator(".network-detail")).toContainText("Linked PRs: #201");
+      await expect(figure.locator(".network-detail")).toContainText("Depends on: #201");
       await expect(svg.locator('[data-node="201"]')).toHaveAttribute("opacity", "1");
       const before = await node.locator("circle").last().getAttribute("fill");
       const toggle = figure.getByRole("button", { name: "By area" });

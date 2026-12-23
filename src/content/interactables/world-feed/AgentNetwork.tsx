@@ -52,12 +52,14 @@ export function AgentNetwork({ network, matches }: {
   });
   const current = selected[0];
   const person = network.humans.find(human => human.id === current?.human);
-  const links = network.edges.flatMap(edge => {
-    if (edge.kind !== "agent" || edge.relation !== "links") return [];
-    if (edge.to === current?.number) return [edge.from];
-    if (edge.from === current?.number) return [edge.to];
-    return [];
-  });
+  const links: number[] = [];
+  const prerequisites: number[] = [];
+  const dependents: number[] = [];
+  for (const edge of network.edges) {
+    if (edge.kind !== "agent" || edge.relation === "area") continue;
+    if (edge.from === current?.number) (edge.relation === "links" ? links : prerequisites).push(edge.to);
+    if (edge.to === current?.number) (edge.relation === "links" ? links : dependents).push(edge.from);
+  }
   const label = typeof active === "string" ? groups.find(group => group.id === active)?.name ?? active : undefined;
 
   function inspect(id: Target) {
@@ -139,11 +141,14 @@ export function AgentNetwork({ network, matches }: {
               <a href={repoUrl + (current.kind === "issue" ? "/issues/" : "/pull/") + current.number}
                 target="_blank" rel="noopener noreferrer">#{current.number} {cleanIdeaTitle(current.title)} ↗</a>
               <p>{current.stage} · {current.area} · {person?.name ?? shared}</p>
-              {!!links.length && <p>
-                {current.kind === "issue" ? "Linked PRs: " : "Linked issues: "}
-                {links.slice(0, 4).map(id => "#" + id).join(", ")}
-                {links.length > 4 && " +" + (links.length - 4)}
-              </p>}
+              {([
+                [current.kind === "issue" ? "Linked PRs" : "Linked issues", links],
+                ["Depends on", prerequisites], ["Required by", dependents],
+              ] as const).map(([name, ids]) => !!ids.length && (
+                <p key={name}>{name}: {ids.slice(0, 4).map(id => "#" + id).join(", ")}
+                  {ids.length > 4 && " +" + (ids.length - 4)}
+                </p>
+              ))}
             </> : <p>No matching tasks in the recent network.</p>}
           </div>
           <select aria-label="Inspect network task" value={typeof pinned === "number" ? pinned : ""}
