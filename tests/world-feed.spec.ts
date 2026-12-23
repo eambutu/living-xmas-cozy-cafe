@@ -668,8 +668,10 @@ async function expectTaskList(sheet: Locator, count: number) {
       icons: links.length > 0 && links.every(link => {
         const rect = link.getBoundingClientRect();
         const right = link.closest("article")!.getBoundingClientRect().right;
-        return rect.width >= 36 && rect.height >= 36 && right - rect.left <= 96 && rect.right <= right &&
-          !!link.querySelector("svg") && !!link.title && link.title === link.getAttribute("aria-label");
+        const kind = link.dataset.link === "issue" ? "Issue" : "PR";
+        return rect.width >= 44 && rect.height >= 44 && right - rect.left <= 96 && rect.right <= right &&
+          !!link.querySelector("svg") && link.getAttribute("aria-label")?.startsWith(kind + " #") &&
+          link.querySelector('[role="tooltip"]')?.textContent === kind;
       }),
     };
   });
@@ -815,13 +817,14 @@ for (const mobile of [false, true]) {
       const press = (button: Locator) => mobile ? button.tap() : button.click();
       const sheet = page.getByRole("dialog");
       const task = sheet.getByRole("article").filter({ hasText: title });
+      const issueLink = task.getByRole("link", { name: "Issue #101 · " + title, exact: true });
+      const prLink = task.getByRole("link", { name: "PR #201 · Checks failed", exact: true });
+      const summary = task.getByRole("button", { name: new RegExp(title) });
       async function checkLinked(count: number) {
-        const issueLink = task.getByRole("link", { name: /^Issue #101/ });
-        const prLink = task.getByRole("link", { name: /^PR #201/ });
         await expect(issueLink).toHaveAttribute("href", issue.url);
-        await expect(issueLink.getByText("Issue", { exact: true })).toBeVisible();
+        await expect(issueLink).toHaveText("", { useInnerText: true });
         await expect(prLink).toHaveAttribute("href", pull.url);
-        await expect(prLink.getByText("PR", { exact: true })).toBeVisible();
+        await expect(prLink).toHaveText("", { useInnerText: true });
         await expectTaskList(sheet, count);
       }
       await page.goto("/?open=world-feed");
@@ -832,12 +835,38 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);
       await expect(sheet.getByRole("article").filter({ hasText: "Hang stars" }).getByRole("link")).toHaveCount(1);
       await expect(sheet.getByRole("heading", { name: "Shipped · 1" })).toBeVisible();
-      if (mobile) await task.scrollIntoViewIfNeeded();
+      await task.scrollIntoViewIfNeeded();
       await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
+      // A touch-first device can also have a mouse.
+      const tooltip = task.getByRole("tooltip");
+      await issueLink.hover();
+      await expect(tooltip).toHaveText("Issue");
+      await expect(tooltip).toBeInViewport({ ratio: 1 });
+      expect(await tooltip.evaluate(el => {
+        const tip = el.getBoundingClientRect();
+        const link = el.closest("a")!.getBoundingClientRect();
+        return tip.top >= link.top && tip.bottom <= link.bottom && tip.left >= link.left && tip.right <= link.right;
+      })).toBe(true);
+      await tooltip.hover();
+      await expect(tooltip).toBeVisible();
+      if (!mobile) await page.screenshot({ path: "smoke-screenshots/task-issue-tooltip.png" });
+      await prLink.hover();
+      await expect(tooltip).toHaveText("PR");
+      await summary.hover();
+      await expect(tooltip).toBeHidden();
+      if (!mobile) {
+        await summary.press("Tab");
+        await expect(issueLink).toBeFocused();
+        await expect(tooltip).toHaveText("Issue");
+        await page.keyboard.press("Tab");
+        await expect(prLink).toBeFocused();
+        await expect(tooltip).toHaveText("PR");
+        await page.keyboard.press("Tab");
+        await expect(tooltip).toBeHidden();
+      }
       await press(sheet.getByRole("button", { name: /Polish the windows/ }));
       await expect(sheet.getByRole("link", { name: "Issue #98" })).toHaveAttribute("href", repoUrl + "/issues/98");
       await press(sheet.getByRole("button", { name: /Polish the windows/ }));
-      const summary = task.getByRole("button", { name: new RegExp(title) });
       await expect(summary).toHaveAttribute("title", title);
       await expect(summary.locator("strong")).toHaveCSS("text-overflow", "ellipsis");
       await press(summary);

@@ -37,11 +37,11 @@ export function TaskSection({ name, count, description, children }: {
 
 function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; label: string }) {
   return (
-    <a data-link={kind} href={url} aria-label={label} title={label} target="_blank" rel="noopener noreferrer">
-      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    <a data-link={kind} href={url} aria-label={label} target="_blank" rel="noopener noreferrer">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {kind === "issue" ? (
-          <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2" fill="currentColor" /></>
+          <path d="M6 3h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H10l-5 4v-4a4 4 0 0 1-3-4V7a4 4 0 0 1 4-4ZM12 7v4m0 3h.01" />
         ) : (
           <>
             <circle cx="6" cy="5" r="2.5" /><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="19" r="2.5" />
@@ -49,7 +49,7 @@ function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; l
           </>
         )}
       </svg>
-      <span>{kind === "issue" ? "Issue" : "PR"}</span>
+      <span role="tooltip">{kind === "issue" ? "Issue" : "PR"}</span>
     </a>
   );
 }
