@@ -126,7 +126,7 @@ export interface InteractableOverlayProps {
   /** Pass through to direct orders so the camera frames the selected station. */
   stationId?: string;
   /** Available to the Factory board when Idea Drop is enabled. */
-  openIdeaIntake?: () => void;
+  openIdeaIntake?: (hasCommentDrafts: boolean) => void;
   /** Available to Idea Drop when the Factory board is enabled. */
   openFactoryIssue?: (issueNumber: number) => void;
   /** Enter this interactable's workstation, or return to the last safe approach. */

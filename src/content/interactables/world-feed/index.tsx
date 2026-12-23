@@ -82,6 +82,16 @@ function CommentForms({ children }: { children: React.ReactNode }) {
   );
 }
 
+function ProposeIdea({ open }: { open: NonNullable<InteractableOverlayProps["openIdeaIntake"]> }) {
+  const { forms } = useContext(Forms)!;
+  const comments = Object.values(forms);
+  return (
+    <MenuAction disabled={comments.some(form => form.sending)} onClick={() => open(comments.some(form => !!form.body.trim()))}>
+      Propose an Idea
+    </MenuAction>
+  );
+}
+
 function CommentComposer({
   row,
   number,
@@ -527,7 +537,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
         {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
         </a>}
-        {openIdeaIntake && <MenuAction onClick={openIdeaIntake}>Propose an Idea</MenuAction>}
+        {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
@@ -537,7 +547,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
           </button>
         </div>
       )}
-      <CommentForms>{!showNetwork ? body : network?.nodes.length ? (
+      {!showNetwork ? body : network?.nodes.length ? (
         <AgentNetwork key={contributor} network={network} matches={contributor === "all" ? undefined : matches} />
       ) : (
         <p role="status" className="menu-aside mt-6">
@@ -545,7 +555,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
             ? "Agent network offline. Switch views to browse the World Feed archive."
             : "No recent factory activity yet."}
         </p>
-      )}</CommentForms>
+      )}
     </MenuSheet>
   );
 }
@@ -680,5 +690,5 @@ export default defineInteractable({
     return { x, z: radius - Math.sqrt(radius ** 2 - x ** 2) - 0.18, width: 0.95, depth: 0.98 };
   }),
   Component: Wall,
-  Overlay: FeedOverlay,
+  Overlay: props => <CommentForms><FeedOverlay {...props} /></CommentForms>,
 });

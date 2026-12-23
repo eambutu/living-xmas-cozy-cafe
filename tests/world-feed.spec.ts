@@ -706,13 +706,23 @@ for (const mobile of [false, true]) {
       if (mobile) await press(summary);
       await press(row.getByRole("button", { name: "Comment on PR #201" }));
       await row.getByLabel("Comment on #201").fill(reply.body);
+      const propose = page.getByRole("button", { name: "Propose an Idea" });
+      const warning = page.waitForEvent("dialog").then(async dialog => {
+        await dialog.dismiss();
+        return dialog.message();
+      });
+      await press(propose);
+      expect(await warning).toContain("Discard unsent comments");
+      await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       await press(row.getByRole("button", { name: "Post comment" }));
+      await expect(propose).toBeDisabled();
       if (!mobile) {
         await page.getByRole("dialog").getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
         await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       }
       confirm();
       await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(propose).toBeEnabled();
       const thread = row.getByRole("region", { name: "Comments on #201" });
       await expect(thread).toContainText(reply.body);
       await expect(thread).toContainText("first lantern");
