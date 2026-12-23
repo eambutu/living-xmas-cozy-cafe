@@ -403,12 +403,8 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   color: #fff6e4;
   font: 700 12px/1.2 var(--font-sans);
   white-space: nowrap;
-  pointer-events: none;
 }
-.factory-links a:focus-visible [role="tooltip"] { display: block; }
-@media (hover: hover) {
-  .factory-links a:hover [role="tooltip"] { display: block; }
-}
+.factory-links a:is(:hover, :focus-visible) [role="tooltip"] { display: block; }
 .factory-details {
   grid-column: 1 / -1;
   display: flex;

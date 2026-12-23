@@ -837,16 +837,19 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("heading", { name: "Shipped · 1" })).toBeVisible();
       await task.scrollIntoViewIfNeeded();
       await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
+      // A touch-first device can also have a mouse.
+      const tooltip = task.getByRole("tooltip");
+      await issueLink.hover();
+      await expect(tooltip).toHaveText("Issue");
+      await expect(tooltip).toBeInViewport({ ratio: 1 });
+      await tooltip.hover();
+      await expect(tooltip).toBeVisible();
+      if (!mobile) await page.screenshot({ path: "smoke-screenshots/task-issue-tooltip.png" });
+      await prLink.hover();
+      await expect(tooltip).toHaveText("PR");
+      await summary.hover();
+      await expect(tooltip).toBeHidden();
       if (!mobile) {
-        const tooltip = task.getByRole("tooltip");
-        await issueLink.hover();
-        await expect(tooltip).toHaveText("Issue");
-        await expect(tooltip).toBeInViewport({ ratio: 1 });
-        await page.screenshot({ path: "smoke-screenshots/task-issue-tooltip.png" });
-        await prLink.hover();
-        await expect(tooltip).toHaveText("PR");
-        await summary.hover();
-        await expect(tooltip).toBeHidden();
         await summary.press("Tab");
         await expect(issueLink).toBeFocused();
         await expect(tooltip).toHaveText("Issue");
