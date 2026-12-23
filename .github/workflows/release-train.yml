@@ -238,7 +238,7 @@ jobs:
 
   rerun-failed-shards:
     needs: [check, build, triage-failures]
-    if: needs.triage-failures.result == 'success' && needs.triage-failures.outputs.has_failed_shards == 'true'
+    if: always() && !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' && needs.triage-failures.result == 'success' && needs.triage-failures.outputs.has_failed_shards == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

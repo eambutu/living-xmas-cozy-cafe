@@ -168,6 +168,7 @@ test("one hearth follows distance and visibility, seats and doors release their 
   // Isolate distance attenuation from the five-minute decay.
   await page.addInitScript((time) => { Date.now = () => time; }, Date.now());
   const { trace, errors, profile, toggle, arcade } = await visit(page);
+  await page.waitForFunction(() => !!window.cafeScene);
   expect(await trace()).toMatchObject({ loops: 0, active: 0 });
   await page.keyboard.press("Shift");
   await expect.poll(trace).toMatchObject({ loops: 1, active: 1 });
@@ -194,6 +195,7 @@ test("one hearth follows distance and visibility, seats and doors release their 
   await expect.poll(trace).toMatchObject({ loops: 3, active: 1 });
   await openRooms(page);
   await arcade.click();
+  await expect(page.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect.poll(trace).toMatchObject({ loops: 3, tones: 5, bursts: 4, active: 0 });
   expect(errors).toEqual([]);
 });
@@ -266,7 +268,7 @@ test("pastry service skips the steam and a bite has a short flaky crunch", async
 });
 
 test("my seated activities sound locally, except while scrolling or muted", async ({ page }) => {
-  const { trace, errors, profile, toggle, prompt } = await visit(page, (socket) => {
+  const { trace, errors, profile, toggle } = await visit(page, (socket) => {
     socket.send(JSON.stringify({ type: "welcome", selfId: "me", players: {}, recentChat: [], roomState: {} }));
     socket.onMessage((raw) => {
       const msg = JSON.parse(String(raw));
@@ -275,7 +277,9 @@ test("my seated activities sound locally, except while scrolling or muted", asyn
       }
     });
   }, false);
-  await prompt.click();
+  await page.keyboard.press("Shift");
+  await expect.poll(trace).toMatchObject({ loops: 1, active: 1 });
+  await page.keyboard.press("e");
   await expect.poll(trace).toMatchObject({ tones: 1, bursts: 1 });
   const trigger = page.getByRole("button", { name: "Choose seated activity" });
   const choices = page.getByRole("region", { name: "Activity choices" });
