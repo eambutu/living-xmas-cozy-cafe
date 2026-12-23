@@ -48,11 +48,19 @@ function useSnowballs() {
       const remaining = SNOWBALL_COOLDOWN_MS - Math.max(0, serverNow() - ball.at);
       if (remaining <= 0) return;
       setThrows((prev) => [...prev, ball]);
-      const timer = window.setTimeout(() => {
-        timers.delete(timer);
-        setThrows((prev) => prev.filter((item) => item !== ball));
-      }, remaining);
-      timers.add(timer);
+      const schedule = (delay: number) => {
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          const left = SNOWBALL_COOLDOWN_MS - Math.max(0, serverNow() - ball.at);
+          if (left > 0) {
+            schedule(left);
+            return;
+          }
+          setThrows((prev) => prev.filter((item) => item !== ball));
+        }, delay);
+        timers.add(timer);
+      };
+      schedule(remaining);
     });
     return () => {
       unsubscribe();
@@ -72,12 +80,16 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   const meltsAt = selfPlayer.snowball ? selfPlayer.snowballMeltsAt : undefined;
   useEffect(() => {
     if (meltsAt === undefined) return;
-    const remaining = meltsAt - serverNow();
-    if (remaining <= 0) {
-      setExpiredMeltsAt(meltsAt);
-      return;
-    }
-    const timer = window.setTimeout(() => setExpiredMeltsAt(meltsAt), remaining);
+    let timer = 0;
+    const check = () => {
+      const remaining = meltsAt - serverNow();
+      if (remaining <= 0) {
+        setExpiredMeltsAt(meltsAt);
+        return;
+      }
+      timer = window.setTimeout(check, remaining);
+    };
+    check();
     return () => window.clearTimeout(timer);
   }, [meltsAt, serverNow]);
   const activeSnowball =
