@@ -23,7 +23,7 @@ const merged = { ...base, labels: [], state: "closed", merged_at: base.updated_a
 test("network screens public data, attributes humans once and links only visible work", () => {
   const first = { ...base, number: 1, body: intake("Pine") };
   const graph = parseFactoryNetwork([
-    first, first, { ...base, number: 2, user: { login: "Maple" }, body: "Depends on #1, #3, #2" },
+    first, first, { ...base, number: 2, user: { login: "Maple" }, body: "Depends on #1, #3, #2, #6" },
     { ...base, number: 3, title: "Free crypto now!" }, { ...base, number: 4, body: intake("Buy followers") },
     { ...base, number: 5, body: intake("Guest") }, { ...base, number: 6, pull_request: {} },
     { ...base, number: 7, user: { login: "Robotics", type: "Bot" } },
@@ -38,10 +38,11 @@ test("network screens public data, attributes humans once and links only visible
   }] });
   expect(graph.humans.map(person => person.name).sort()).toEqual(["Guests", "Maple", "Pine"]);
   expect(JSON.stringify(graph)).not.toMatch(/crypto|private-handle|abcd1234|Do not echo|followers/i);
-  expect(graph.totals).toEqual({ nodes: 8, human: 3, agent: 12, infra: 2 });
+  expect(graph.totals).toEqual({ nodes: 8, human: 3, agent: 13, infra: 2 });
   expect(graph.edges).toEqual(expect.arrayContaining([
     { kind: "human", from: "visitor:pine", to: 1 }, { kind: "human", from: "github:maple", to: 2 },
     { kind: "agent", from: 2, to: 1, relation: "depends" },
+    { kind: "agent", from: 2, to: 6, relation: "depends" },
     { kind: "agent", from: 6, to: 1, relation: "links" },
     { kind: "agent", from: 6, to: 2, relation: "links" },
     { kind: "agent", from: 6, to: "Rooms", relation: "area" },

@@ -781,7 +781,7 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
     let count = 0;
     for (const id of targets.get(node.number) ?? []) {
       const target = nodes.get(id);
-      if (target?.kind !== "issue") continue;
+      if (!target || (node.kind === "pull" && target.kind !== "issue")) continue;
       edges.push({ kind: "agent", relation: node.kind === "issue" ? "depends" : "links", from: node.number, to: id });
       target.weight++;
       node.weight++;
