@@ -1,6 +1,6 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseDispatchStatus, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
 import { loadIntakeSafety } from "./intakeSafety";
 import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
@@ -160,6 +160,8 @@ async function roadmap(token: string | null) {
     const requesterOpen: RoadmapItem[] = [];
     const proposals: RoadmapItem[] = [];
     const decisions: RoadmapItem[] = [];
+    const queuedPriority: RoadmapItem[] = [];
+    const queuedOther: RoadmapItem[] = [];
     for (const item of items.values()) {
       const count = commentCounts.get(item.number);
       if (!count) continue;
@@ -173,15 +175,34 @@ async function roadmap(token: string | null) {
       else if (isTriage(item)) proposals.push(item);
       else if (item.requester || item.status === "intake") requesterOpen.push(item);
       else if (item.labels.some(label => /^(intake|roadmap)$/i.test(label))) decisions.push(item);
+      if (item.state === "open" && item.status === "Queued") {
+        if (item.labels.some(label => /^(queue:sequenced|duplicate)$/i.test(label))) queuedPriority.push(item);
+        else queuedOther.push(item);
+      }
     }
-    const candidates = [...labeled, ...requesterOpen, ...proposals, ...decisions].slice(0, 8);
+    const primary = [...labeled, ...requesterOpen, ...proposals, ...decisions].slice(0, 8);
+    const seenCandidates = new Set(primary.map(item => item.number));
+    const queuedCandidates = [...queuedPriority, ...queuedOther]
+      .filter(item => !seenCandidates.has(item.number))
+      .slice(0, 8);
+    const candidates = [...primary, ...queuedCandidates];
     const questions = candidates.map(async item => {
       const count = commentCounts.get(item.number) ?? 1;
-      const lastPage = Math.max(1, Math.ceil(count / 30));
-      const commentsPath = `issues/${item.number}/comments?per_page=30&page=${lastPage}`;
+      const lastPage = Math.max(1, Math.ceil(count / 100));
+      const commentsPath = `issues/${item.number}/comments?per_page=100&page=${lastPage}`;
       const comments = await github(commentsPath, signal, undefined, activeToken).then(res => res.data).catch(() => null);
+      if (item.state === "open" && (item.status === "Queued" || item.status === "In Progress")) {
+        let dispatch = parseDispatchStatus(comments);
+        if (!dispatch && lastPage > 1) {
+          const firstPage = await github(`issues/${item.number}/comments?per_page=100&page=1`, signal, undefined, activeToken)
+            .then(res => res.data)
+            .catch(() => null);
+          dispatch = parseDispatchStatus(firstPage);
+        }
+        if (dispatch) item.dispatchStatus = dispatch;
+      }
       item.triageNote = parseDecisionNote(comments, item);
-      if (decisions.includes(item)) return;
+      if (decisions.includes(item) || queuedCandidates.includes(item)) return;
       const question = parseTrustedQuestion(comments, !labeled.includes(item));
       if (question) item.attentionQuestion = question;
     });

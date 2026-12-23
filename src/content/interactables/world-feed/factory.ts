@@ -171,6 +171,39 @@ export function factory(
   return { lanes, dependencies, linkedPulls, hasHolds, activeCount, missing: [...missing] };
 }
 
+export function dispatchSummary(item: RoadmapItem): {
+  kind: "sequenced" | "skipped" | "paused";
+  short: string;
+  summary: string;
+  behindIssue?: number;
+} | undefined {
+  if (item.state !== "open" || item.status !== "Queued") return undefined;
+  const status = item.dispatchStatus;
+  if (status) {
+    if (status.kind === "building") return undefined;
+    const short =
+      status.kind === "sequenced"
+        ? (status.behindIssue ? `Sequenced behind #${status.behindIssue}` : "Sequenced")
+        : status.kind === "skipped"
+          ? "Skipped"
+          : "Dispatch paused";
+    return {
+      kind: status.kind,
+      short,
+      summary: status.summary,
+      ...(status.behindIssue !== undefined ? { behindIssue: status.behindIssue } : {}),
+    };
+  }
+  const labels = item.labels.map(label => label.toLowerCase());
+  if (labels.includes("queue:sequenced")) {
+    return { kind: "sequenced", short: "Sequenced", summary: "Sequenced behind active work on the same area" };
+  }
+  if (labels.includes("duplicate")) {
+    return { kind: "skipped", short: "Skipped (duplicate)", summary: "Skipped — carries duplicate label" };
+  }
+  return undefined;
+}
+
 export function recentActivity(
   lanes: ReturnType<typeof factory>["lanes"],
   linkedPulls: Map<number, Change[]>,
