@@ -28,16 +28,18 @@ test("network screens public data, attributes humans once and links only visible
     { ...base, number: 5, body: intake("Guest") }, { ...base, number: 6, pull_request: {} },
     { ...base, number: 7, user: { login: "Robotics", type: "Bot" } },
     { ...base, number: 8, labels: ["invalid", "roadmap"] },
+    { ...base, number: 11, title: "Use our coupon at checkout" },
   ], [
     { ...merged, number: 6, body: "Closes #1, Part of #2. Fixes other/repo#7 <!-- Closes #4 -->" },
     { ...base, number: 9, head: { sha: "abc" }, body: "Part of #1" },
     { ...base, number: 10, head: { sha: "def" } },
+    { ...merged, number: 12, title: "Sponsored by a shop" },
   ], { workflow_runs: [{
     head_sha: "abc", status: "completed", conclusion: "success", updated_at: new Date().toISOString(),
     pull_requests: [{ number: 9 }, { number: 10 }],
   }] });
   expect(graph.humans.map(person => person.name).sort()).toEqual(["Guests", "Maple", "Pine"]);
-  expect(JSON.stringify(graph)).not.toMatch(/crypto|private-handle|abcd1234|Do not echo|followers/i);
+  expect(JSON.stringify(graph)).not.toMatch(/crypto|private-handle|abcd1234|Do not echo|followers|coupon|sponsored/i);
   expect(graph.totals).toEqual({ nodes: 8, human: 3, agent: 13, infra: 2 });
   expect(graph.edges).toEqual(expect.arrayContaining([
     { kind: "human", from: "visitor:pine", to: 1 }, { kind: "human", from: "github:maple", to: 2 },

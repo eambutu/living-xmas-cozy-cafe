@@ -750,6 +750,7 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
   for (const { row, item } of rows) {
     if (nodes.size >= 160) break;
     if (!record(row) || nodes.has(item.number) || unsafePublicText(item.title) ||
+        promotionalDecisionText(item.title) || couponOffer.test(fold(item.title)) ||
         item.labels.some(label => label.toLowerCase() === "invalid")) continue;
     const issue = "area" in item ? item : undefined;
     targets.set(item.number, issue?.dependsOn ?? item.linkedIssues ?? []);
