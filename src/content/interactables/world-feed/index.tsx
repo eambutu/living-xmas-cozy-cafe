@@ -296,10 +296,15 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
-  const [contributor, setContributor] = useState(section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all");
+  const [selection, setSelection] = useState({
+    value: section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all",
+    label: "",
+  });
+  const contributor = selection.value;
   const mine = contributor === "mine";
   const people = contributors(feed);
   const person = mine || contributor === "all" ? undefined : contributor;
+  const personLabel = people.find(([key]) => key === person)?.[1];
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
@@ -364,7 +369,7 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           ref={searchRef}
           type="search"
           aria-label="Search factory tasks"
-          placeholder="Search issues and PRs by title, #number or author…"
+          placeholder="Title, #number or author…"
           value={query}
           autoComplete="off"
           autoCapitalize="off"
@@ -406,13 +411,12 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
           <p className="menu-aside">No matching tasks</p>
           <button type="button" className="menu-key" onClick={clearSearch}>Clear search</button>
         </div>
+      ) : !totalAcrossStages ? (
+        <p className="menu-aside mt-4">{mine && !saved.length && !area
+          ? "No tasks yet. Send /change <idea> in chat or use the Basement Idea Drop."
+          : "No tasks match these filters."}</p>
       ) : (
         <>
-          {!totalAcrossStages && (mine || person || area) && (
-            <p className="menu-aside mt-4">{mine && !saved.length && !area
-              ? "No tasks yet. Send /change &lt;idea&gt; in chat or use the Basement Idea Drop."
-              : "No tasks match these filters."}</p>
-          )}
           {mine && !focus && !!filteredMissing.length && (
             <TaskSection name={resolving ? "Checking status…" : "Status unknown · not in the current feed"} count={filteredMissing.length}>
               {filteredMissing.map(id => (
@@ -454,18 +458,27 @@ function FeedOverlay({ onClose, section }: InteractableOverlayProps) {
                 {unreadCount}<span className="sr-only"> unread updates in Mine</span>
               </span>
             )}
-            <select id="factory-contributor" value={contributor} onChange={event => setContributor(event.target.value)}>
-              <option value="all">All contributors</option>
-              <option value="mine">Mine ({activeCount} active)</option>
-              {person && !people.some(([key]) => key === person) && <option value={contributor}>{person}</option>}
-              {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-            </select>
+            <div className="factory-select">
+              <select id="factory-contributor" value={contributor} onChange={({ currentTarget }) => {
+                setSelection({ value: currentTarget.value, label: currentTarget.selectedOptions[0].label });
+              }}>
+                <option value="all">All contributors</option>
+                <option value="mine">Mine ({activeCount} active)</option>
+                {person && !personLabel && <option value={person}>{selection.label}</option>}
+                {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              </select>
+              {/* Native selects can't wrap long names. Keep the picker as the only hit target. */}
+              {person && <span aria-hidden="true">{personLabel ?? selection.label}</span>}
+            </div>
           </div>
-          <label>View
-            <select value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
-              {tabs.map(name => <option key={name}>{name}</option>)}
-            </select>
-          </label>
+          <div>
+            <label htmlFor="factory-view">View</label>
+            <div className="factory-select">
+              <select id="factory-view" value={tab} onChange={event => select(tabs[event.target.selectedIndex])}>
+                {tabs.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </div>
+          </div>
         </div>
         {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
           {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
