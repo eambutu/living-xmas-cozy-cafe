@@ -1,10 +1,11 @@
-import type { CommentPage, Prompter, RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
+import type { CommentPage, FactoryNetwork, Prompter, RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
 
 // Next can bundle the two routes separately on the same server.
 export type CachedIssue = { until: number; background: boolean; result: Promise<RoadmapItem | null> };
 type FeedCache = {
   until: number;
   result?: Promise<WorldFeed>;
+  network?: { until: number; result: Promise<FactoryNetwork | null> };
   prompters?: { until: number; result: Promise<Prompter[] | null> };
   issues: Map<number, CachedIssue>;
   comments: Map<string, { until: number; result: Promise<CommentPage | null> }>;
