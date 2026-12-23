@@ -142,6 +142,7 @@ for (const mobile of [false, true]) {
       }
       await expect(svg).toContainText("CI Guardrails");
       await expect(svg).toContainText("Merge Train");
+      await expect(figure).toContainText("Human prompts & authorship");
       const legend = figure.getByRole("group", { name: "Network legend" });
       await expect(legend).toContainText("Shared / Factory");
       if (mobile) await figure.scrollIntoViewIfNeeded();

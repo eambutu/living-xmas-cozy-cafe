@@ -160,7 +160,7 @@ export function AgentNetwork({ network, matches }: {
             ))}
           </div>
           <div className="network-lines">
-            <p>Human-to-agent prompts &amp; reviews</p>
+            <p>Human prompts &amp; authorship</p>
             <p>Agent &amp; Factory interactions</p>
           </div>
         </div>
