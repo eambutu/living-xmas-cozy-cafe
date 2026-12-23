@@ -1,7 +1,22 @@
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { repoUrl, type Change, type RoadmapItem } from "@sdk";
 import { pullLabel } from "./factory";
-import { Discussion, ShowThread } from "./Discussion";
+import { Discussion } from "./Discussion";
+
+type RowState = { expanded: boolean; selected: number };
+const Rows = createContext<{
+  rows: Record<number, RowState>;
+  update: (number: number, state: RowState) => void;
+} | null>(null);
+
+// Keep the visible discussion with its draft when the feed regroups rows.
+export function TaskRowStates({ children }: { children: ReactNode }) {
+  const [rows, setRows] = useState<Record<number, RowState>>({});
+  function update(number: number, state: RowState) {
+    setRows(current => ({ ...current, [number]: state }));
+  }
+  return <Rows.Provider value={{ rows, update }}>{children}</Rows.Provider>;
+}
 
 export function TaskSection({ name, count, description, children }: {
   name: string;
@@ -39,17 +54,20 @@ function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; l
   );
 }
 
-export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, metadata, children }: {
+export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, metadata, renderComposer, children }: {
   item: Change | RoadmapItem | { number: number; title: string; missing: true };
   title?: string;
   linkedPulls?: Change[];
   sample?: boolean;
   stage?: string;
   metadata?: ReactNode;
+  renderComposer?: (number: number) => ReactNode;
   children?: ReactNode;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [selected, setSelected] = useState(item.number);
+  const feed = useContext(Rows);
+  const [local, setLocal] = useState({ expanded: false, selected: item.number });
+  const { expanded, selected } = feed?.rows[item.number] ?? local;
+  const update = feed ? (state: RowState) => feed.update(item.number, state) : setLocal;
   const missing = "missing" in item;
   const pull = !missing && !("area" in item);
   const issues = pull ? item.linkedIssues ?? [] : sample ? [] : [item.number];
@@ -60,7 +78,7 @@ export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, 
     <article className="factory-ticket" data-stage={stage} data-expanded={expanded}>
       {missing ? <strong className="pl-4">{title}</strong> : (
         <button className="factory-summary" type="button" aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)} title={title}>
+          onClick={() => update({ expanded: !expanded, selected })} title={title}>
           <strong>{title}</strong>
           <span className="factory-meta menu-note">
             <b>#{item.number}</b> <span className="factory-badge">{stage ?? badge}</span>
@@ -85,14 +103,10 @@ export function TaskRow({ item, title = item.title, linkedPulls, sample, stage, 
           ))}
         </div>
       )}
-      <ShowThread.Provider value={number => {
-        setExpanded(true);
-        setSelected(number);
-      }}>
-        {children}
-      </ShowThread.Provider>
+      {children}
       {expanded && !sample && !missing && (
-        <Discussion issues={issues} pulls={prs.map(pr => pr.number)} selected={selected} onSelect={setSelected} />
+        <Discussion issues={issues} pulls={prs.map(pr => pr.number)} selected={selected}
+          onSelect={number => update({ expanded, selected: number })} renderComposer={renderComposer} />
       )}
     </article>
   );

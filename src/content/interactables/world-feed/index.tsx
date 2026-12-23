@@ -14,9 +14,9 @@ import {
 import { AgentNetwork } from "./AgentNetwork";
 import { DeclineReasonLine } from "./DeclineReason";
 import { wallActivity, type ActivityStage } from "./activity";
-import { PostedComments, ShowThread } from "./Discussion";
+import { PostedComments } from "./Discussion";
 import { clipTitle } from "./SideMonitor";
-import { TaskRow, TaskSection } from "./TaskList";
+import { TaskRow, TaskRowStates, TaskSection } from "./TaskList";
 import "./board.css";
 
 // Remember the guest's menu view between visits, independently of the TV.
@@ -49,7 +49,7 @@ const descriptions: Record<Stage, string> = {
   Declined: "Closed in triage, including duplicates",
 };
 
-const emptyForm = { open: false, body: "", sending: false, error: "", postedUrl: "" };
+const emptyForm = { body: "", sending: false, error: "", postedUrl: "" };
 type CommentForm = typeof emptyForm;
 const Forms = createContext<{
   forms: Record<string, CommentForm>;
@@ -77,7 +77,9 @@ function CommentForms({ children }: { children: React.ReactNode }) {
   }
   return (
     <Forms.Provider value={{ forms, update, addComment }}>
-      <PostedComments.Provider value={{ posted, acknowledge }}>{children}</PostedComments.Provider>
+      <PostedComments.Provider value={{ posted, acknowledge }}>
+        <TaskRowStates>{children}</TaskRowStates>
+      </PostedComments.Provider>
     </Forms.Provider>
   );
 }
@@ -92,40 +94,20 @@ function ProposeIdea({ open }: { open: NonNullable<InteractableOverlayProps["ope
   );
 }
 
-function CommentComposer({
-  row,
-  number,
-  label = "Comment",
-  showSignIn,
-  signedIn,
-  signingOut,
-  onSignIn,
-}: {
+function CommentComposer({ row, number, auth }: {
   row: number;
   number: number;
-  label?: string;
-  showSignIn: boolean;
-  signedIn: boolean;
-  signingOut?: boolean;
-  onSignIn: () => void;
+  auth: ReturnType<typeof useGitHubAuth>;
 }) {
   const { forms, update, addComment } = useContext(Forms)!;
-  const showThread = useContext(ShowThread);
   const key = row + ":" + number;
-  const { open, body, sending, error, postedUrl } = forms[key] ?? emptyForm;
-  // The submitting row may have unmounted while the guest switched tabs.
-  const wasSending = useRef(sending);
-  useEffect(() => {
-    if (wasSending.current && !sending && !open && postedUrl) showThread(number);
-    wasSending.current = sending;
-  }, [sending, open, postedUrl, showThread, number]);
+  const { body, sending, error, postedUrl } = forms[key] ?? emptyForm;
   const trimmed = body.trim();
   const valid = trimmed.length >= 2 && body.length <= MAX_GITHUB_COMMENT_LENGTH;
-  if (!open && !signedIn && !showSignIn) return null;
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (sending || !valid || !signedIn || signingOut) return;
+    if (sending || !valid || !auth.signedIn || auth.signingOut) return;
     update(key, { sending: true, error: "" });
     try {
       const result = await postGitHubComment(number, trimmed);
@@ -137,65 +119,36 @@ function CommentComposer({
   }
 
   return (
-    <div className="factory-comment">
-      {!open ? (
-        <div className="factory-comment-actions">
-          <button
-            type="button"
-            className="factory-comment-trigger"
-            aria-label={signedIn ? label : "Sign in with GitHub to comment"}
-            title={signedIn ? label : "Sign in with GitHub to comment"}
-            onClick={signedIn ? () => update(key, { open: true, error: "" }) : onSignIn}
-          >
-            {signedIn ? (
-              <>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z" />
-                </svg>
-                {label !== "Comment" ? "#" + number : <span className="factory-verb">Comment</span>}
-              </>
-            ) : "Sign in"}
-          </button>
-          {postedUrl && (
-            <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
-              Comment posted ↗
-            </a>
-          )}
-        </div>
-      ) : (
-        <form onSubmit={onSubmit}>
-          <textarea
-            aria-label={"Comment on #" + number}
-            rows={2}
-            maxLength={MAX_GITHUB_COMMENT_LENGTH}
-            disabled={sending}
-            placeholder="Your comment…"
-            value={body}
-            onChange={event => update(key, { body: event.target.value, error: "" })}
-          />
-          {error && <p role="alert" className="menu-note mt-1 text-[#912f27]">{error}</p>}
-          <div className="factory-comment-actions">
-            {signedIn ? (
-              <button type="submit" className="menu-key" disabled={sending || signingOut || !valid}>
-                {sending ? "Posting…" : "Post comment"}
-              </button>
-            ) : (
-              <button type="button" className="menu-key" onClick={onSignIn}>
-                Sign in with GitHub
-              </button>
-            )}
-            <button
-              type="button"
-              className="menu-key"
-              disabled={sending}
-              onClick={() => update(key, { open: false, error: "" })}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+    <form className="factory-comment" onSubmit={onSubmit}>
+      {(auth.signedIn || body) && (
+        <textarea
+          aria-label={"Comment on #" + number}
+          rows={2}
+          maxLength={MAX_GITHUB_COMMENT_LENGTH}
+          disabled={sending}
+          placeholder="Add a comment…"
+          value={body}
+          onChange={event => update(key, { body: event.target.value, error: "" })}
+        />
       )}
-    </div>
+      {error && <p role="alert" className="menu-note text-[#912f27]">{error}</p>}
+      <div className="factory-comment-actions">
+        {auth.signedIn ? (
+          <MenuAction type="submit" disabled={sending || auth.signingOut || !valid}>
+            {sending ? "Posting…" : "Post comment"}
+          </MenuAction>
+        ) : (
+          <button type="button" className="menu-key" onClick={() => auth.signIn("/?open=world-feed")}>
+            {body ? "Sign in with GitHub" : "Sign in with GitHub to comment"}
+          </button>
+        )}
+        {postedUrl && (
+          <a href={postedUrl} target="_blank" rel="noopener noreferrer" className="menu-note underline">
+            Comment posted ↗
+          </a>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -237,7 +190,10 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
     </>
   );
   return (
-    <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}>
+    <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}
+      renderComposer={number => commentTargets.some(target => target.number === number) && (
+        <CommentComposer row={item.number} number={number} auth={auth} />
+      )}>
       <div className="factory-details menu-note">
         {pulls.filter(pr => !pr.merged).map(pr => (
           <a key={pr.number} className="underline" href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">
@@ -293,22 +249,6 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
           {item.triageNote && item.triageNote.url !== item.url && (
             <a href={item.triageNote.url} target="_blank" rel="noopener noreferrer">View closing note ↗</a>
           )}
-        </div>
-      )}
-      {!!commentTargets.length && (
-        <div className="factory-comments">
-          {commentTargets.map((target, index) => (
-            <CommentComposer
-              key={target.number}
-              row={item.number}
-              showSignIn={index === 0}
-              number={target.number}
-              label={prs.length ? "Comment on " + ("area" in target ? "issue" : "PR") + " #" + target.number : undefined}
-              signedIn={auth.signedIn}
-              signingOut={auth.signingOut}
-              onSignIn={() => auth.signIn("/?open=world-feed")}
-            />
-          ))}
         </div>
       )}
     </TaskRow>
@@ -541,7 +481,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          <span className="menu-note">Sign in to submit ideas and comment on open PRs as yourself</span>
+          <span className="menu-note">Sign in to submit ideas and comment on open issues and PRs as yourself</span>
           <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
             Sign in with GitHub
           </button>
