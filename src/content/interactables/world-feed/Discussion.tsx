@@ -1,10 +1,11 @@
-import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { readFeedComments, type FeedComment } from "@sdk";
 
 export const PostedComments = createContext<{
   posted: Record<number, FeedComment[]>;
   acknowledge: (number: number, comments: FeedComment[]) => void;
 }>({ posted: {}, acknowledge: () => {} });
+export const ShowThread = createContext<(number: number) => void>(() => {});
 
 function Thread({ number }: { number: number }) {
   const { posted, acknowledge } = useContext(PostedComments);
@@ -60,12 +61,11 @@ function Thread({ number }: { number: number }) {
   );
 }
 
-export function Discussion({ issues, pulls, selected, onSelect, renderComposer }: {
+export function Discussion({ issues, pulls, selected, onSelect }: {
   issues: number[];
   pulls: number[];
   selected: number;
   onSelect: (number: number) => void;
-  renderComposer?: (number: number) => ReactNode;
 }) {
   const targets = [...issues, ...pulls];
   const current = targets.includes(selected) ? selected : targets[0];
@@ -79,10 +79,7 @@ export function Discussion({ issues, pulls, selected, onSelect, renderComposer }
           </button>
         ))}
       </header>
-      <Fragment key={current}>
-        <Thread number={current} />
-        {renderComposer?.(current)}
-      </Fragment>
+      <Thread key={current} number={current} />
     </section>
   );
 }
