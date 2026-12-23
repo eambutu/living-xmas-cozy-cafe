@@ -141,6 +141,22 @@ test.describe("arcade multiplayer engines and helpers", () => {
     expect(p1SteppedDown.spectators.map(s => s.id)).toEqual(["a"]);
     expect(p1SteppedDown.phase).toBe("idle");
 
+    // Seat handoffs replay chronologically even when the replacement claim precedes
+    // the former player's departure in iteration order.
+    const handedOff = reconcileLobby(
+      reconciled,
+      [
+        { action: "join", role: "p1", member: { id: "c", name: "Juniper", ts: now - 50 } },
+        { action: "leave", role: "p1", member: { id: "a", name: "Maple", ts: now - 100 } },
+      ],
+      now,
+      2,
+      new Set(["a", "b", "c"]),
+      "b",
+    );
+    expect(handedOff.p1?.id).toBe("c");
+    expect(handedOff.p2?.id).toBe("b");
+
     expect(isCheerKind("nice")).toBe(true);
     expect(isCheerKind("invalid")).toBe(false);
     expect(safeDisplayName("https://spam.example")).toBe("Guest");
