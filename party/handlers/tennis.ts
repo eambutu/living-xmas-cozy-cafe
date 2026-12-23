@@ -9,6 +9,9 @@ const storageKey = "tennis-match";
 export function createTennisHandler(hooks: NamespaceHookRegistrar): RoomFeatureHandler {
   let match: Tennis | null = null;
 
+  // Advertise the running referee's capabilities, not the version that saved the match.
+  const snapshot = () => match && { ...match, supportsShotTypes: true };
+
   function update(ctx: RoomContext, next: Tennis | null) {
     if (next === match) return;
     match = next;
@@ -16,7 +19,7 @@ export function createTennisHandler(hooks: NamespaceHookRegistrar): RoomFeatureH
     else void ctx.storage.delete(storageKey);
     ctx.syncAlarms();
     ctx.broadcast({
-      type: "ns_state_updated", namespace, key, value: match,
+      type: "ns_state_updated", namespace, key, value: snapshot(),
       senderId: "server", serverTime: Date.now(),
     });
   }
@@ -59,7 +62,7 @@ export function createTennisHandler(hooks: NamespaceHookRegistrar): RoomFeatureH
       update(ctx, next && tennisTick(next, now));
     },
     onWelcome(ctx, _, welcome) {
-      if (ctx.roomName === namespace) welcome.roomState.tennis = { ...welcome.roomState.tennis, match };
+      if (ctx.roomName === namespace) welcome.roomState.tennis = { ...welcome.roomState.tennis, match: snapshot() };
     },
     onClose(ctx, id) {
       if (ctx.roomName !== namespace) return;

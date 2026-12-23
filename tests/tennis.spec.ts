@@ -429,13 +429,15 @@ for (const touch of [false, true]) test.describe(touch ? "touch shots" : "mouse 
       await page.clock.fastForward(16);
       return dock.getByTestId("tennis-cue").textContent();
     }).toContain(cue);
-    for (const legacy of [false, true]) {
+    for (const version of ["typed", "scoring", "classic"]) {
+      const legacy = version !== "typed";
       for (const action of ["slice", "drop"]) {
         const now = await page.evaluate(() => Date.now());
         const flight = serve.shot!.bounce - serve.shot!.start;
         const incoming = drive({ ...game, first: "east", deadline: now + 1000 }, east, now + 100 - flight);
         const value = legacy ? {
-          ...incoming, served: undefined, sets: undefined, games: undefined,
+          ...incoming,
+          ...(version === "classic" ? { served: undefined, sets: undefined, games: undefined } : {}),
           shot: { ...incoming.shot, type: undefined },
         } : incoming;
         room!.send(JSON.stringify({ type: "ns_state_updated", namespace: "tennis", key: "match", value }));
@@ -593,6 +595,7 @@ test("touch guests can learn, start free play, rally with Maple and release the 
     await expect(dock.getByRole("status")).toHaveText("Free play · Rally 0");
     await expectSinglesGear(phone);
     await expect(dock.getByRole("button", { name: "Slice" })).toBeEnabled();
+    await expect(dock).not.toContainText("Slice and Drop play as drives");
     await expect(dock.getByRole("button", { name: "Drop" })).toBeDisabled();
     await tips.tap();
     await expect(guide).toBeVisible();

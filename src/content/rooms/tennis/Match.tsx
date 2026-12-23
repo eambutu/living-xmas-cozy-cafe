@@ -83,8 +83,8 @@ export function Match() {
   const server = game && !waiting ? tennisServer(game) : "";
   const turn = game && active ? tennisTurn(game) : null;
   const canSwing = connected && !!team && team === standing && active && team === turn && (!serving || server === selfId);
-  // Pre-scoring referees only understand drive and wide during a rolling deploy.
-  const legacy = game && game.served === undefined;
+  // The first shot-aware referee sent typed balls but no capability flag.
+  const legacy = game && !game.supportsShotTypes && !game.shot?.type;
 
   const input = useGameInput({
     directions: "none", enabled: canSwing, actionKeys: { h: "drive", j: "wide", k: "slice", l: "drop" },
@@ -180,7 +180,7 @@ export function Match() {
     emit("play", { action: "join", size, freePlay });
   }
   const inPlay = game && !waiting;
-  const court = game && !game.freePlay && !legacy && serving ? (tennisServeCourt(game) === "deuce" ? "Deuce" : "Ad") : "";
+  const court = game && !game.freePlay && game.served !== undefined && serving ? (tennisServeCourt(game) === "deuce" ? "Deuce" : "Ad") : "";
   const status = !game ? "Frost Pine Tennis" :
     game.freePlay ? "Free play · Rally " + (game.shot?.rally ?? 0) :
     waiting ? "West " + game.teams.west.length + "/" + game.size + " · East " + game.teams.east.length + "/" + game.size :

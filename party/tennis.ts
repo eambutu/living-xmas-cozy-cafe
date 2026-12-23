@@ -42,6 +42,7 @@ interface Shot {
 export type ServeCourt = "deuce" | "ad";
 
 export interface Tennis {
+  supportsShotTypes?: boolean;
   size: 1 | 2;
   freePlay?: boolean;
   teams: Record<Side, string[]>;
