@@ -241,7 +241,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText(retry);
   await submit.click();
-  await expect(dialog.getByRole("alert")).toContainText("Check the World Feed before trying again");
+  await expect(dialog.getByRole("alert")).toContainText("It may have been submitted. Please don’t resend it yet.");
   await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
   expect(requests).toHaveLength(3);
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
@@ -341,7 +341,7 @@ for (const entry of ["chat", "Basement"]) {
     await expect(dialog.getByRole("button", { name: "Sending…" })).toBeDisabled();
     release();
     if (entry === "chat") {
-      await expect(dialog.getByRole("alert")).toContainText("Check the World Feed before trying again");
+      await expect(dialog.getByRole("alert")).toContainText("It may have been submitted. Please don’t resend it yet.");
       await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
     } else {
       await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");

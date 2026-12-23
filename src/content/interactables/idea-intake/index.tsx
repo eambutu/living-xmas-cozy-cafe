@@ -65,7 +65,7 @@ function Confirmation({ result, onAnother, openFactoryIssue }: {
   );
 }
 
-const uncertain = "We couldn’t confirm your idea. Check the World Feed before trying again.";
+const uncertain = "We couldn’t confirm your idea. It may have been submitted. Please don’t resend it yet.";
 
 function normalizeIdea(text: string) {
   return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
