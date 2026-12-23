@@ -750,9 +750,11 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
   for (const { row, item } of rows) {
     if (nodes.size >= 160) break;
     if (!record(row) || nodes.has(item.number) || unsafePublicText(item.title) ||
-        promotionalDecisionText(item.title) || couponOffer.test(fold(item.title)) ||
         item.labels.some(label => label.toLowerCase() === "invalid")) continue;
     const issue = "area" in item ? item : undefined;
+    // A moderation task can mention an offer. Hide the wording, not its relationships.
+    const title = promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))
+      ? (issue ? "Issue" : "Pull request") : truncateSnippet(item.title, 140);
     targets.set(item.number, issue?.dependsOn ?? item.linkedIssues ?? []);
     const visitor = issue?.requester?.split(" · ")[0].trim().replace(/\s+/gu, " ").normalize();
     const login = prompterGithubFallback(row);
@@ -770,7 +772,7 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
     const area = issue?.area ?? item.labels.map(label => groups.get(label.toLowerCase())).find(Boolean) ?? "Other";
     nodes.set(item.number, {
       number: item.number, kind: issue ? "issue" : "pull", area, human,
-      title: truncateSnippet(item.title, 140),
+      title,
       author: item.author !== "ghost" && !unsafePublicText(item.author) ? "github:" + item.author.toLowerCase() : undefined,
       stage: issue?.status ?? (item.merged ? "Merged" : item.draft ? "Draft" : verified ? "Checks passed" : "Open PR"),
       weight: 1 + (typeof row.comments === "number" && Number.isSafeInteger(row.comments)

@@ -28,12 +28,10 @@ test("network screens public data, attributes humans once and links only visible
     { ...base, number: 5, body: intake("Guest") }, { ...base, number: 6, pull_request: {} },
     { ...base, number: 7, user: { login: "Robotics", type: "Bot" } },
     { ...base, number: 8, labels: ["invalid", "roadmap"] },
-    { ...base, number: 11, title: "Use our coupon at checkout" },
   ], [
     { ...merged, number: 6, body: "Closes #1, Part of #2. Fixes other/repo#7 <!-- Closes #4 -->" },
     { ...base, number: 9, head: { sha: "abc" }, body: "Part of #1" },
     { ...base, number: 10, head: { sha: "def" } },
-    { ...merged, number: 12, title: "Sponsored by a shop" },
   ], { workflow_runs: [{
     head_sha: "abc", status: "completed", conclusion: "success", updated_at: new Date().toISOString(),
     pull_requests: [{ number: 9 }, { number: 10 }],
@@ -50,6 +48,15 @@ test("network screens public data, attributes humans once and links only visible
     { kind: "agent", from: 6, to: "Rooms", relation: "area" },
     { kind: "infra", from: 6, to: "ci" }, { kind: "infra", from: 9, to: "ci" },
   ]));
+});
+
+test("screening offers hides the wording without deleting moderation work or its links", () => {
+  const graph = parseFactoryNetwork([
+    { ...base, number: 11, title: "Use our coupon at checkout" },
+    { ...base, number: 12, title: "Block coupon code spam" },
+  ], [{ ...merged, number: 13, title: "Sponsored by a shop", body: "Closes #12" }]);
+  expect(graph.nodes.map(node => node.title)).toEqual(["Pull request", "Issue", "Issue"]);
+  expect(graph.edges).toContainEqual({ kind: "agent", relation: "links", from: 13, to: 12 });
 });
 
 test("paginated reads coalesce, expire, and only a verified pulse busts the cache", async () => {
