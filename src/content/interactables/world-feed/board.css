@@ -155,6 +155,8 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .factory-flow span { height: 8px; display: block; border-radius: 2px; }
 .factory-flow span span { background: var(--ink); }
 .factory-flow b { text-align: right; font-family: var(--font-mono); }
+.factory-safety { row-gap: 12px; }
+.factory-safety .factory-flow { grid-template-columns: 110px minmax(0, 1fr) 4ch; }
 .factory-health a { color: var(--pine); }
 .factory-health a:hover strong { text-decoration: underline; }
 

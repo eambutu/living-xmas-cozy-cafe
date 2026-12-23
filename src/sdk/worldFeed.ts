@@ -1,6 +1,12 @@
 import type { DeclineReason } from "./declineReason";
 
 export const repository = "eambutu/living-xmas-cozy-cafe";
+export const REPOSITORY_OWNER = repository.split("/")[0].trim().toLowerCase();
+
+export function isRepositoryOwner(login: string | null | undefined): boolean {
+  return typeof login === "string" && login.trim().toLowerCase() === REPOSITORY_OWNER;
+}
+
 export const repoUrl = "https://github.com/" + repository;
 export const areas = ["AI Triage", "Rooms", "Social", "Cozy Gameplay", "Infra & Security", "Factory", "Other"] as const;
 
@@ -76,7 +82,15 @@ export interface Prompter {
   shipped: Pick<Change, "number" | "title">[];
 }
 
+export interface IntakeSafetyWindow {
+  allow: number;
+  review: number;
+  block: number;
+  topBlockReasons: { reasonCode: string; count: number }[];
+}
+
 export interface WorldFeed {
+  intakeSafety?: Record<"24h" | "7d", IntakeSafetyWindow> | null;
   health?: {
     queueMinutes: number | null;
     mergeMinutes?: number;

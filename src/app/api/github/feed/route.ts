@@ -2,6 +2,7 @@ import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedIssue } from "./cache";
+import { loadIntakeSafety } from "./intakeSafety";
 import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
 
@@ -246,14 +247,16 @@ async function pullWindow(token: string | null) {
 
 async function load(): Promise<WorldFeed> {
   const token = await resolveFeedToken();
-  const [pullData, { issues, health, events }] = await Promise.all([
+  const [pullData, { issues, health, events }, intakeSafety] = await Promise.all([
     pullWindow(token).catch(() => null),
     roadmap(token),
+    loadIntakeSafety().catch(() => null),
   ]);
   const pulls = pullData?.pulls;
   addStageChanges(issues ?? [], pulls ?? [], events);
   return {
     health,
+    intakeSafety,
     ...(pullData?.recentCi ? { recentCi: pullData.recentCi } : {}),
     pulls: pulls?.length ? pulls : sampleFeed.pulls,
     issues: issues ?? sampleFeed.issues,

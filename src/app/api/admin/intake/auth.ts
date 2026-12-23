@@ -1,4 +1,4 @@
-import { repository } from "@/sdk/worldFeed";
+import { isRepositoryOwner } from "@/sdk/worldFeed";
 import {
   clearSessionCookie,
   isSameOriginRequest,
@@ -6,11 +6,7 @@ import {
   type GitHubSessionUser,
 } from "@/app/api/auth/github/session";
 
-export const REPOSITORY_OWNER = repository.split("/")[0].trim().toLowerCase();
-
-export function isRepositoryOwner(login: string | null | undefined): boolean {
-  return typeof login === "string" && login.trim().toLowerCase() === REPOSITORY_OWNER;
-}
+export { isRepositoryOwner, REPOSITORY_OWNER } from "@/sdk/worldFeed";
 
 function adminJsonError(status: number, error: string, headers?: Headers): Response {
   const nextHeaders = headers ?? new Headers();
