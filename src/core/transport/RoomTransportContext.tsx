@@ -553,7 +553,7 @@ function RoomTransportSession({
             const received = performance.now();
             if (msg.player.id === selfIdRef.current && received - joinStarted < 1000) {
               syncServerTime(msg.player.joinedAt, (joinStarted + received) / 2);
-            } else {
+            } else if (serverOrigin.current !== undefined) {
               syncServerTime(msg.player.joinedAt, received);
             }
           }
