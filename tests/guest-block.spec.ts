@@ -414,10 +414,13 @@ test.describe("spatial chat Block", () => {
 
   test.beforeEach(async ({ page }) => {
     await seedJoinedGuest(page, "Aoi");
-    await page.clock.setFixedTime(Date.now());
 
     await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
       const mossPlayer = makePlayer({ id: "moss-1", visitorId: "vis-moss", name: "Moss", position: [0.6, 0, 2.5] });
+      // Keep mocked bubbles/rows inside the 8s/9s recency window on slow software WebGL runners
+      // without `page.clock.setFixedTime`, whose fake-timer catch-up loop starves `setTimeout`
+      // behind queued 16ms WebGL `requestAnimationFrame` callbacks.
+      const keepAliveNow = Date.now() + 120_000;
       socket.send(
         JSON.stringify({
           type: "welcome",
@@ -434,7 +437,7 @@ test.describe("spatial chat Block", () => {
               senderName: "Moss",
               text: "waves hello",
               position: mossPlayer.position,
-              timestamp: Date.now() - 500,
+              timestamp: keepAliveNow - 500,
             },
             {
               id: "msg-moss-1",
@@ -444,7 +447,7 @@ test.describe("spatial chat Block", () => {
               text: "Anyone for cocoa?",
               reactions: Object.fromEntries(Array.from({ length: MAX_CHAT_REACTIONS }, (_, i) => [`guest-${i}`, "☕"])),
               position: mossPlayer.position,
-              timestamp: Date.now() - 200,
+              timestamp: keepAliveNow - 200,
             },
           ],
           roomState: {},
