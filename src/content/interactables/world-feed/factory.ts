@@ -179,7 +179,8 @@ export function dispatchSummary(item: RoadmapItem): {
 } | undefined {
   if (item.state !== "open" || item.status !== "Queued") return undefined;
   const status = item.dispatchStatus;
-  if (status && status.kind !== "building") {
+  if (status) {
+    if (status.kind === "building") return undefined;
     const short =
       status.kind === "sequenced"
         ? (status.behindIssue ? `Sequenced behind #${status.behindIssue}` : "Sequenced")

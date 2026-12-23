@@ -202,7 +202,8 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   const commentTargets = auth.configured && !(issue ? sample : feed.samplePulls)
     ? [item, ...prs].filter(target => target.state === "open") : [];
   const pulls = issue ? prs : [item];
-  const dispatch = issue && !sample && !prs.length ? dispatchSummary(item) : undefined;
+  const hasOpenPr = prs.some(pr => pr.state === "open");
+  const dispatch = issue && !sample && !hasOpenPr ? dispatchSummary(item) : undefined;
   const metadata = (
     <>
       {activity && activity.updatedAt > 0 && <> · <time dateTime={new Date(activity.updatedAt).toISOString()}>

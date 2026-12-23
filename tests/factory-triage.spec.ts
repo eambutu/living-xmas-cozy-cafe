@@ -23,9 +23,23 @@ test("Factory triage parses trusted dispatch status comments and falls back to q
     behindIssue: 707,
     summary: "Sequenced behind #707 (shared hotspot: world-feed/*)",
   });
-  // Dispatch status markers must not hijack decision notes or attention questions.
+  // Dispatch status markers must not hijack decision notes or attention questions,
+  // while ordinary maintainer replies mentioning the marker tag remain visible.
   expect(parseDecisionNote(comments, item)).toBeUndefined();
   expect(parseTrustedQuestion(comments, false)).toBeUndefined();
+  const maintainerMention = {
+    user: { login: "eambutu", type: "User" },
+    author_association: "OWNER",
+    updated_at: "2026-12-23T20:22:00Z",
+    body: "Should we also log <!-- factory-dispatch-status --> updates in Factory Health?",
+  };
+  expect(parseDecisionNote([maintainerMention], item)?.snippet).toContain("updates in Factory Health?");
+  expect(parseTrustedQuestion([maintainerMention], true)?.snippet).toContain("updates in Factory Health?");
+
+  // Voucher offers in trusted dispatch summaries are rejected.
+  expect(parseDispatchStatus([
+    { ...bot, updated_at: "2026-12-23T20:23:00Z", body: "<!-- factory-dispatch-status -->\n**Factory status:** Paused — redeem our voucher for 20 dollars off" },
+  ])).toBeUndefined();
 
   expect(dispatchSummary({ ...item, dispatchStatus: parsed })).toMatchObject({
     kind: "sequenced",
@@ -40,7 +54,11 @@ test("Factory triage parses trusted dispatch status comments and falls back to q
     kind: "skipped",
     short: "Skipped (duplicate)",
   });
-  expect(dispatchSummary({ ...item, dispatchStatus: { kind: "building", summary: "Building — builder session launched", updatedAt: "2026-12-23T20:25:00Z" } })).toBeUndefined();
+  expect(dispatchSummary({
+    ...item,
+    labels: ["roadmap", "status:ready", "queue:sequenced", "duplicate"],
+    dispatchStatus: { kind: "building", summary: "Building — builder session launched", updatedAt: "2026-12-23T20:25:00Z" },
+  })).toBeUndefined();
 });
 
 test("Factory health uses recent CI and report buckets even when 30 open PRs fill the board", () => {
