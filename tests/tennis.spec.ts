@@ -674,16 +674,20 @@ test("map travel, keyboard serve, touch serve and shared scores over PartyServer
     }
     // Same server stays on for the rest of game 1, alternating Ad (z < 0) / Deuce (z > 0) courts.
     const moveWestToHalf = async (z: number) => {
-      const spot = await hoverPoint(page, [-4, 0, z]);
-      await page.mouse.dblclick(spot.x, spot.y);
-      await page.waitForFunction(
-        target => {
-          const p = window.cafeScene?.getObjectByName("local-player")?.position;
-          return !!p && p.x > -4.4 && (target < 0 ? p.z < -0.15 : p.z > 0.15);
-        },
-        z,
-        { timeout: 15000 },
-      );
+      const key = z < 0 ? "KeyW" : "KeyS";
+      await page.keyboard.down(key);
+      try {
+        await page.waitForFunction(
+          target => {
+            const p = window.cafeScene?.getObjectByName("local-player")?.position;
+            return !!p && p.x > -4.4 && (target < 0 ? p.z < -0.25 : p.z > 0.25);
+          },
+          z,
+          { timeout: 15000 },
+        );
+      } finally {
+        await page.keyboard.up(key);
+      }
     };
     await moveWestToHalf(-0.6);
     await expect(dock.getByTestId("tennis-cue")).toHaveText("Serve · Ad", { timeout: 15000 });
