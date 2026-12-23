@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MenuRule, MenuTabs } from "@sdk";
+import { isRepositoryOwner, MenuRule, MenuTabs, publicBlockReason, useGitHubAuth } from "@sdk";
 import { TriagePanel } from "./TriagePanel";
 import { factory, type Feed } from "./factory";
 import { TaskRow, TaskSection } from "./TaskList";
@@ -47,6 +47,53 @@ export function HealthPanel({ feed }: { feed: Feed }) {
   );
 }
 
+const intakeTiers = [
+  ["allow", "Auto-through", "var(--pine)"],
+  ["review", "Needs review", "#92510a"],
+  ["block", "Blocked", "var(--berry)"],
+] as const;
+
+function IntakeSafety({ feed }: { feed: Feed }) {
+  const auth = useGitHubAuth();
+  const day = feed.intakeSafety?.["24h"];
+  const total = day ? day.allow + day.review + day.block : 0;
+  return (
+    <section aria-label="Intake safety" className="factory-health-columns factory-safety">
+      <div>
+        <MenuRule>Intake Safety (24h)</MenuRule>
+        {day ? intakeTiers.map(([key, label, color]) => (
+          <div key={key} className="factory-flow" style={{ color }}>
+            {label}
+            <span aria-hidden="true">
+              <span style={{ background: color, width: day[key] / Math.max(total, 1) * 100 + "%" }} />
+            </span>
+            <b>{day[key]}</b>
+          </div>
+        )) : <p className="menu-aside">Intake metrics unavailable.</p>}
+        {day && <p className="menu-note mt-1">Logged decisions only. During bursts, some blocks go unrecorded.</p>}
+        {auth.signedIn && !auth.signingOut && isRepositoryOwner(auth.user?.login) && (
+          <a className="menu-note inline-flex items-center min-h-11 underline" href="/admin/intake"
+            target="_blank" rel="noopener noreferrer">View intake audit ↗</a>
+        )}
+      </div>
+      {day && (
+        <div>
+          <MenuRule>Top block reasons (24h)</MenuRule>
+          {day.topBlockReasons.length ? (
+            <ul>
+              {day.topBlockReasons.map(({ reasonCode, count }) => (
+                <li key={reasonCode} className="flex items-center justify-between gap-2 text-[13px] leading-6">
+                  {publicBlockReason(reasonCode)} <b className="font-mono">{count}</b>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="menu-aside">No blocks recorded.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Metrics({ feed }: { feed: Feed }) {
   const h = factoryHealth(feed);
   const { linkedPulls } = factory(feed);
@@ -77,6 +124,7 @@ function Metrics({ feed }: { feed: Feed }) {
           </div>
         ))}
       </dl>
+      <IntakeSafety feed={feed} />
       <div className="factory-health-columns">
         <section>
           <MenuRule>Throughput · 20 min intervals</MenuRule>

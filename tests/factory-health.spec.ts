@@ -1,9 +1,120 @@
 import { expect, test } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { feedCache } from "../src/app/api/github/feed/cache";
+import { summarizeIntake } from "../src/app/api/github/feed/intakeSafety";
+import { GET } from "../src/app/api/github/feed/route";
+import {
+  clearMemoryAuditEvents, MAX_SUMMARY_ROWS, readSafetyRows, seedMemoryAuditEvent,
+} from "../src/app/api/github/intake/audit";
 import { parseHealth, parseRecentCi } from "../src/app/api/github/feed/parse";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { repoUrl, type Change, type WorldFeed } from "../src/sdk/worldFeed";
 
 const NOW = Date.parse("2026-12-21T18:00:00Z");
+const privateText = "private blocked submission";
+
+test("intake windows include the cutoff, count only block reasons and cap the top three", () => {
+  const row = (hours: number, reason_code: string, verdict: "block" | "review" | "allow" = "block") => ({
+    verdict, reason_code, created_at: new Date(NOW - hours * 3600000).toISOString(),
+  });
+  const summary = summarizeIntake([
+    row(0, "spam"), row(24, "spam"), row(24, "link"), row(23, "prompt-injection"),
+    row(2, "spam", "review"), row(25, "benign", "allow"), row(168, "griefing"),
+    row(169, "spam"), row(-1, "spam"),
+  ], NOW);
+  expect(summary["24h"]).toEqual({
+    allow: 0, review: 1, block: 4, topBlockReasons: [
+      { reasonCode: "spam", count: 2 }, { reasonCode: "link", count: 1 },
+      { reasonCode: "prompt-injection", count: 1 },
+    ],
+  });
+  expect(summary["7d"]).toEqual({
+    allow: 1, review: 1, block: 5, topBlockReasons: [
+      { reasonCode: "spam", count: 2 }, { reasonCode: "griefing", count: 1 },
+      { reasonCode: "link", count: 1 },
+    ],
+  });
+});
+
+test("safety reads project only metrics, page through server caps and reject incomplete counts", async () => {
+  const queries: URL[] = [];
+  let total = 2;
+  const client = createClient("https://storage.test", "test-only", {
+    global: { fetch: async input => {
+      const url = new URL(String(input));
+      queries.push(url);
+      if (!total) return Response.json({ message: privateText }, { status: 403 });
+      const offset = url.searchParams.get("offset");
+      return Response.json([{ verdict: "block", reason_code: "spam", created_at: new Date(NOW).toISOString() }], {
+        headers: { "Content-Range": `${offset}-${offset}/${total}` },
+      });
+    } },
+  });
+  expect(await readSafetyRows(NOW, client)).toHaveLength(2);
+  expect(queries.map(url => url.searchParams.get("offset"))).toEqual(["0", "1"]);
+  for (const url of queries) {
+    expect(url.pathname).toBe("/rest/v1/intake_audit_events");
+    expect(url.searchParams.get("select")).toBe("created_at,verdict,reason_code");
+    expect(url.searchParams.getAll("created_at")).toEqual(["gte.2026-12-14T18:00:00.000Z", "lte.2026-12-21T18:00:00.000Z"]);
+  }
+  total = MAX_SUMMARY_ROWS + 1;
+  expect(await readSafetyRows(NOW, client)).toBeNull();
+  total = 0;
+  expect(await readSafetyRows(NOW, client)).toBeNull();
+});
+
+test("public feed caches only aggregate counts and never publishes audit fields or arbitrary codes", async () => {
+  const originalFetch = globalThis.fetch;
+  const env = process.env;
+  const cached = { until: feedCache.until, result: feedCache.result };
+  const read = async () => (await GET(new Request("http://localhost/api/github/feed"))).json();
+  try {
+    process.env = { ...env, NODE_ENV: "test", SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "" };
+    globalThis.fetch = async () => Response.json([]);
+    clearMemoryAuditEvents();
+    feedCache.until = 0;
+    expect((await read()).intakeSafety).toBeNull();
+    const sensitive = { snippet: privateText, github_user: "private-guest", ip_hash: "a".repeat(64), signals: ["private-signal"] };
+    seedMemoryAuditEvent({ ...sensitive, verdict: "block", reason_code: "private-guest" });
+    seedMemoryAuditEvent({ ...sensitive, verdict: "allow", reason_code: "benign" });
+    seedMemoryAuditEvent({ ...sensitive, verdict: "review", reason_code: "borderline-risk" });
+    feedCache.until = 0;
+    const feed = await read();
+    const counts = { allow: 1, review: 1, block: 1, topBlockReasons: [{ reasonCode: "other", count: 1 }] };
+    expect(feed.intakeSafety).toEqual({ "24h": counts, "7d": counts });
+    for (const value of Object.values(sensitive).flat()) expect(JSON.stringify(feed)).not.toContain(value);
+    clearMemoryAuditEvents();
+    expect((await read()).intakeSafety).toEqual(feed.intakeSafety);
+
+    // A feed read before configuration must not permanently disable storage.
+    process.env.SUPABASE_URL = "https://storage.test";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "test-only";
+    let available = true;
+    globalThis.fetch = async input => {
+      if (!String(input).includes("/rest/v1/intake_audit_events")) return Response.json([]);
+      if (!available) return Response.json({ message: privateText }, { status: 403 });
+      return Response.json([{
+        ...sensitive, created_at: new Date(Date.now() - 60000).toISOString(), verdict: "block", reason_code: "spam",
+      }], { headers: { "Content-Range": "0-0/1" } });
+    };
+    feedCache.until = 0;
+    const live = await read();
+    expect(live.intakeSafety["24h"]).toEqual({
+      allow: 0, review: 0, block: 1, topBlockReasons: [{ reasonCode: "spam", count: 1 }],
+    });
+    expect(JSON.stringify(live)).not.toContain(privateText);
+    available = false;
+    feedCache.until = 0;
+    const offline = await read();
+    expect(offline.intakeSafety).toBeNull();
+    expect(JSON.stringify(offline)).not.toContain(privateText);
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env = env;
+    Object.assign(feedCache, cached);
+    clearMemoryAuditEvents();
+  }
+});
 
 function pr(number: number, overrides: Partial<Change> = {}): Change {
   return {
@@ -253,6 +364,15 @@ test("Main red, Needs Attention, Busy, Healthy, and Unavailable state transition
   expect(unavailable.status).toBe("Unavailable");
 });
 
+test("Factory Health shows an unavailable state without an audit link for signed-out guests", async ({ page }) => {
+  await page.route("**/api/auth/github/session", route => route.fulfill({ json: { configured: true, signedIn: false } }));
+  await page.route("**/api/github/feed", route => route.fulfill({ json: baseFeed({ intakeSafety: null }) }));
+  await page.goto("/?open=factory-health");
+  const safety = page.getByRole("region", { name: "Intake safety" });
+  await expect(safety).toContainText("Intake metrics unavailable.");
+  await expect(safety.getByRole("link")).toHaveCount(0);
+});
+
 for (const mobile of [false, true]) {
   const device = mobile ? "mobile" : "desktop";
   test.describe("Factory Health UI on " + device, () => {
@@ -262,7 +382,7 @@ for (const mobile of [false, true]) {
       viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
     });
 
-    test("renders recentCi precedence, 2h throughput buckets, stale age, and Needs Attention state", async ({ page }) => {
+    test("renders intake safety, recentCi precedence, 2h throughput buckets, stale age, and Needs Attention state", async ({ page }) => {
       const staleAt = new Date(Date.now() - 90 * 60_000).toISOString();
       const feed: WorldFeed = {
         samplePulls: false,
@@ -281,6 +401,18 @@ for (const mobile of [false, true]) {
         },
       };
 
+      const day = {
+        allow: 32, review: 6, block: 8,
+        snippet: privateText, // Even if a private field sneaks in, never render it.
+        topBlockReasons: [
+          { reasonCode: "prompt-injection", count: 4 }, { reasonCode: "spam", count: 3 },
+          { reasonCode: "locked-path-bypass", count: 1 },
+        ],
+      };
+      feed.intakeSafety = { "24h": day, "7d": { ...day, allow: 170 } };
+      await page.route("**/api/auth/github/session", route => route.fulfill({ json: {
+        configured: true, signedIn: true, user: { login: mobile ? "EAMbutu" : "guest" },
+      } }));
       await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
       await page.goto("/?open=factory-health");
       const sheet = page.getByRole("dialog", { name: "Factory Health" });
@@ -292,12 +424,28 @@ for (const mobile of [false, true]) {
       await expect(panel).toContainText("95%");
       await expect(panel).toContainText("19 of 20 recent runs");
       await expect(panel).toContainText("Last 2h · 1h ago");
+      const safety = panel.getByRole("region", { name: "Intake safety" });
+      await expect(safety.getByRole("heading", { name: "Intake Safety (24h)" })).toBeVisible();
+      await expect(safety).toContainText("Logged decisions only. During bursts, some blocks go unrecorded.");
+      await expect(safety).toContainText(/Auto-through\s*32\s*Needs review\s*6\s*Blocked\s*8/);
+      await expect(safety.getByRole("listitem")).toHaveText(["prompt-injection 4", "spam 3", "locked-path-bypass 1"]);
+      await expect(sheet).not.toContainText(privateText);
+      const auditLink = safety.getByRole("link", { name: /View intake audit/ });
+      if (mobile) {
+        await expect(auditLink).toHaveAttribute("href", "/admin/intake");
+        const [audit] = await Promise.all([page.waitForEvent("popup"), auditLink.tap()]);
+        await expect(audit).toHaveURL(/\/admin\/intake$/);
+        await audit.close();
+      } else {
+        await expect(auditLink).toHaveCount(0);
+      }
       await expect(panel).toContainText("Snapshot · 1h ago");
       await expect(
         panel.getByRole("img", { name: /Merged PRs per 20 minutes, oldest first: 2, 4, 5, 3, 6, 4/ }),
       ).toBeVisible();
 
       if (mobile) await page.setViewportSize({ width: 320, height: 640 });
+      expect(await safety.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await expect(panel.getByRole("heading", { name: "Recent Factory optimizations · 6" })).toBeVisible();
       await expect(panel.getByRole("article")).toHaveCount(5);
       const more = panel.locator("summary").filter({ hasText: "Show 1 more" });

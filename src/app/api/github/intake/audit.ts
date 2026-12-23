@@ -394,6 +394,39 @@ function normalizeRow(row: Record<string, unknown>): IntakeAuditEvent {
   };
 }
 
+export type SafetyRow = Pick<IntakeAuditEvent, "created_at" | "verdict" | "reason_code">;
+
+// Never load private columns for the public feed. PostgREST can cap a page
+// below our row budget, so check the exact total before publishing counts.
+export async function readSafetyRows(nowMs: number, supabase = getSupabaseAdmin()): Promise<SafetyRow[] | null> {
+  const since = nowMs - windowToMs("7d");
+  if (!supabase) {
+    // Process-local events are useful in development, not a deployment-wide total.
+    if (process.env.NODE_ENV === "production" || !memoryEvents.length || memoryEvents.length >= MAX_MEMORY_AUDIT_EVENTS) return null;
+    return memoryEvents.map(({ created_at, verdict, reason_code }) => ({ created_at, verdict, reason_code }));
+  }
+  const signal = AbortSignal.timeout(2500);
+  const rows: SafetyRow[] = [];
+  const pageSize = 1000;
+  let expected: number | undefined;
+  for (let page = 0; page < MAX_SUMMARY_ROWS / pageSize; page++) {
+    const { data, error, count } = await supabase.from("intake_audit_events")
+      .select("created_at,verdict,reason_code", { count: "exact" })
+      .gte("created_at", new Date(since).toISOString())
+      .lte("created_at", new Date(nowMs).toISOString())
+      .order("created_at", { ascending: false }).order("id")
+      .range(rows.length, rows.length + pageSize - 1)
+      .abortSignal(signal);
+    if (error || !data || count === null || count > MAX_SUMMARY_ROWS) return null;
+    expected ??= count;
+    if (count !== expected) return null;
+    rows.push(...data);
+    if (rows.length === count) return rows;
+    if (!data.length) return null;
+  }
+  return null;
+}
+
 export async function queryIntakeAuditEvents(
   params: QueryIntakeAuditParams = {},
 ): Promise<QueryIntakeAuditResult> {

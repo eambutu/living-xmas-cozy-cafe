@@ -1,21 +1,21 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-let cachedClient: SupabaseClient | null | undefined;
+let cached: { url: string; key: string; client: SupabaseClient } | undefined;
 
 export function getSupabaseAdmin(): SupabaseClient | null {
-  if (cachedClient !== undefined) return cachedClient;
-
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
-    cachedClient = null;
+    cached = undefined;
     return null;
   }
+  if (cached?.url === url && cached.key === key) return cached.client;
 
-  cachedClient = createClient(url, key, {
+  const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  return cachedClient;
+  cached = { url, key, client };
+  return client;
 }
 
 /** New keys beyond this per-namespace budget return HTTP 507 in both storage modes. */
