@@ -256,6 +256,17 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
   );
 }
 
+// Background percentages include the reserved scrollbar gutter; clientWidth excludes it.
+function sizeFeedBacking(activity: HTMLDivElement | null) {
+  const sheet = activity?.closest<HTMLElement>(".menu-sheet");
+  if (!sheet) return;
+  const observer = new ResizeObserver(() => {
+    sheet.style.setProperty("--feed-width", sheet.clientWidth + "px");
+  });
+  observer.observe(sheet);
+  return () => observer.disconnect();
+}
+
 function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const githubAuth = useGitHubAuth();
@@ -418,7 +429,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
     </>
   );
   const activity = (
-    <div hidden={showMap}>
+    <div ref={sizeFeedBacking} hidden={showMap}>
       <div className="factory-tools">
         <div className="factory-filters" role="group" aria-label="World feed">
           <div>

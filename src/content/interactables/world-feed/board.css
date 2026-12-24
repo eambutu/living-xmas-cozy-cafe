@@ -6,7 +6,7 @@
 
 [data-overlay="world-feed"] .menu-sheet {
   /* Paint the scrollport itself: bounce can clip everything above the origin. */
-  background: var(--grain), linear-gradient(var(--pine) 50%, #f5e2c3 50%);
+  background: var(--grain), linear-gradient(var(--pine) 0 0) left top / var(--feed-width, 100%) 50% no-repeat, #f5e2c3;
   isolation: isolate;
   scrollbar-gutter: stable;
   /* Keep the sheet composited when switching from a scrolling feed to a short map. */

@@ -678,7 +678,7 @@ for (const [device, width, height] of [
           [data-overlay="world-feed"] .menu-masthead { overflow: clip; }
         `,
       });
-      const { gap, margin } = await page.evaluate(async png => {
+      const { gap, margins } = await page.evaluate(async png => {
         const image = new Image();
         image.src = "data:image/png;base64," + png;
         await image.decode();
@@ -689,11 +689,12 @@ for (const [device, width, height] of [
         const pixel = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
         return {
           gap: [0.1, 0.5, 0.9].flatMap(x => [24, 80].map(y => pixel(image.width * x, y))),
-          margin: pixel(6, image.height * 0.4),
+          margins: [6, image.width - 7].map(x => pixel(x, image.height * 0.4)),
         };
       }, pull.toString("base64"));
       for (const [red, green] of gap) expect(green).toBeGreaterThan(red + 15);
-      expect(margin[0]).toBeGreaterThan(margin[1]); // Parchment still reaches the binding.
+      // The binding and the reserved scrollbar gutter both stay parchment.
+      for (const [red, green] of margins) expect(red).toBeGreaterThan(green);
     });
 
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
