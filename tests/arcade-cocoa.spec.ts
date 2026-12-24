@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { arcadeServingSpots } from "../party/arcade-layout";
 import { initialSettings, transfer } from "../party/servings";
-import type { PlayerState } from "../party/protocol";
+import type { PlayerState, ServerMessage } from "../party/protocol";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, project, waitForParty } from "./world";
 
@@ -74,6 +74,19 @@ test("a friend can pick up the same partly sipped mug from the lounge table", as
     await friend.getByRole("button", { name: "Sip Hot Cocoa, 2 sips left" }).click();
     await friend.getByRole("button", { name: "Sip Hot Cocoa, 1 sip left" }).click();
     await expect.poll(() => saucers(friend)).toEqual({ front: false, back: true, held: false });
+
+    // A third guest has their welcome but hasn't sent join when the lounge empties.
+    const arriving = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/arcade`);
+    try {
+      const frames: ServerMessage[] = [];
+      arriving.addEventListener("message", event => frames.push(JSON.parse(event.data)));
+      await expect.poll(() => frames.find(frame => frame.type === "welcome")?.settings?.["arcade-front"]).toBeNull();
+      await Promise.all([page.close(), friend.close()]);
+      await expect.poll(() => frames.find(frame => frame.type === "serving_changed")?.settings["arcade-front"]?.item)
+        .toBe("Hot Cocoa");
+    } finally {
+      arriving.close();
+    }
   } finally {
     await worker.stop();
   }

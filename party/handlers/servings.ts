@@ -351,8 +351,14 @@ export function createServingsHandler(): ServingsHandler {
       const leaving = ctx.players.get(connId);
       // Top up empty places for the next group, keeping any shared partial cups.
       if (ctx.roomName === "arcade" && leaving && ctx.players.size === 1) {
-        for (const [slot, drink] of Object.entries(initialSettings("arcade"))) settings[slot] ??= drink;
-        void saveInventory(ctx);
+        const empty = Object.keys(settings).filter(slot => settings[slot] === null);
+        if (empty.length) {
+          const fresh = initialSettings("arcade");
+          for (const slot of empty) settings[slot] = fresh[slot];
+          void saveInventory(ctx);
+          // A socket may already have its welcome but not yet have sent join.
+          ctx.broadcast({ type: "serving_changed", settings });
+        }
       }
       const order = readyOrder(leaving?.order);
       if (leaving?.heldItem && isMenuItem(leaving.heldItem) && !carried.has(connId)) {
