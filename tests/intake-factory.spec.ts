@@ -673,7 +673,7 @@ test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped sna
 
   const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "{}"), bookmarkSnapshotKey);
   expect(Object.keys(cached)).toEqual(["260"]);
-  expect(cached["260"]).toMatchObject({ number: 260, title: "Add fireplace poker", status: "Shipped", area: "Rooms" });
+  expect(cached["260"]).toMatchObject({ number: 260, title: "Add fireplace poker", status: "Shipped", area: "Rooms", hideAuthor: false });
 
   // After reload with lookup unavailable, the cached Shipped snapshot stays resolved without re-querying #260.
   lookupAvailable = false;
@@ -682,6 +682,7 @@ test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped sna
   await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
   await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
   await expect(board.getByRole("link", { name: /#260.*Add fireplace poker/ })).toBeVisible();
+  await expect(board).toContainText("Requested by: eambutu");
   await expect(board.getByRole("link", { name: /Issue #262/ })).toBeVisible();
   await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
   expect(requestedIds).toEqual(["262,999"]);

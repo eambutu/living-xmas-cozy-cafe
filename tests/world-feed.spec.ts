@@ -1,7 +1,8 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { addCheckHistory, addStageChanges, parseIssue, parsePrompters, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
-import { contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { contributorName, contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { project } from "./world";
@@ -118,6 +119,15 @@ test("Factory and the prompt leaderboard normalize the same names and screen uns
   expect(options).toEqual([["name:café pine", "Café Pine"], ["name:ivy", "Ivy"]]);
   const { lanes } = factory(feed);
   expect(filterLanes(lanes, { contributor: "name:café pine" }).Queued).toEqual(feed.issues.slice(0, 2));
+});
+
+test("old shipped bookmarks keep requester names but require screening for author fallback", () => {
+  const shipped = { ...garden, url: repoUrl + "/issues/101", status: "Shipped", state: "closed", author: "Automation" };
+  const read = (fields: object) => parseBookmarkSnapshots(JSON.stringify({ 101: { ...shipped, ...fields } })).get(101)!;
+  expect(contributorName(read({}))).toBeUndefined();
+  expect(contributorName(read({ requester: contributorFeed.issues[0].requester }))).toBe("Pine");
+  expect(contributorName(read({ hideAuthor: true }))).toBeUndefined();
+  expect(contributorName(read({ hideAuthor: false, author: "Ivy" }))).toBe("Ivy");
 });
 
 test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
