@@ -151,7 +151,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "command",
       "slash",
     ],
-    related: ["voice", "privacy-guests"],
+    related: ["voice", "privacy-guests", "emotes-seats"],
   },
   {
     id: "voice",
@@ -268,13 +268,11 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "seated activity",
       "play an emote",
       "emote menu",
-      "emoji menu",
       "how to wave",
       "how to dance",
     ],
     keywords: [
       "emote",
-      "emoji",
       "wave",
       "laugh",
       "dance",
