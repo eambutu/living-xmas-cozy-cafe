@@ -8,7 +8,7 @@
   /* Paint the scrollport itself: bounce can clip everything above the origin. */
   background: var(--grain), linear-gradient(var(--pine) 50%, #f5e2c3 50%);
   isolation: isolate;
-  overflow-y: scroll;
+  scrollbar-gutter: stable;
   /* Keep the sheet composited when switching from a scrolling feed to a short map. */
   will-change: scroll-position;
 }
