@@ -16,7 +16,7 @@ import {
   type PlayerState,
 } from "@sdk";
 import { CoffeeBar, EspressoMachine, PastryCupboard } from "./CoffeeBar";
-import { machineAngle, obstacles, pickup, position, seats, workstation } from "./layout";
+import { cupboard, machineAngle, obstacles, pickup, position, seats, workstation } from "./layout";
 import { MenuIllustration } from "./MenuIllustration";
 import { prepTime, Serving } from "./Serving";
 import { drinks, menu, pastries, type Recipe } from "./Treats";
@@ -314,9 +314,8 @@ export default defineInteractable({
     },
     {
       id: "pastry-cupboard", section: "cupboard", label: "Take pastry", Component: PastryCupboard,
-      position: [1.516, 1.22, 0],
-      // Keep the barista behind the counter and guests clear of the glass door.
-      approach: [1.516, 0, 1.8], staffApproach: [1.516, 0, workstation.z],
+      position: cupboard,
+      approach: [cupboard[0], 0, 1.8], staffApproach: [cupboard[0], 0, workstation.z],
       cue: { anchor: [0, 1.65, 0], radii: [1.36, 0.73], height: 0.02 },
       preparation: { kind: "food", label: "Taking", viewAngle: -0.82 },
     },

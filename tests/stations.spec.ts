@@ -13,7 +13,7 @@ import {
   traySlots,
 } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { clickPoint, haloOpacity, observeWorld, project, watchRender, openRooms } from "./world";
+import { clickPoint, haloOpacity, observeWorld, project, pauseBeforeWalking, openRooms } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
 
@@ -160,8 +160,10 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
   await expect(menu).toBeVisible();
 });
 
-test("the glass case opens on click and swings out to hand over a pastry", async ({ page }) => {
-  await visit(page, [5.01, 0, -2.15], recordMoves([]));
+test("the selected pastry leaves through the back and rounds the glass into the guest's paw", async ({ page }) => {
+  test.setTimeout(75_000);
+  await page.clock.install();
+  await visit(page, [5.01, 0, -2.15], socket => socket.close());
   await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "bar-counter.pastry-cupboard")).toBe(1);
   await clickPoint(page, cupboardPoint);
@@ -169,19 +171,143 @@ test("the glass case opens on click and swings out to hand over a pastry", async
   await expect(menu.getByRole("button", { name: "Matcha Scone" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "Chestnut Mont Blanc" })).toBeVisible();
   await page.screenshot({ path: "smoke-screenshots/cupboard-menu.png" });
-  // Let the main thread finish the screenshot before starting the brief prep timer.
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
-  // Latch inside onAfterRender before clicking so brief pastry prep cannot
-  // finish between Playwright polling ticks under slow software WebGL.
-  const sawOpen = await watchRender(page, "cupboard-open", (scene) => {
-    const door = scene.getObjectByName("cupboard-door");
-    return Boolean(door && door.rotation.x < -0.7);
-  });
+  // Step the offline prep timer and rendered path together, even on slow WebGL.
+  await pauseBeforeWalking(page);
   await menu.getByRole("button", { name: "Butter Croissant" }).click();
-  await sawOpen(15_000);
+  await expect(page.getByRole("button", { name: "Taking · Butter Croissant" })).toBeAttached();
+  await page.mouse.move(1, 1);
+  await page.clock.fastForward(32);
+  const plate = () => page.evaluate(() => window.cafeScene.getObjectByName("pastry-pickup")!.position.toArray());
+  expect(await plate()).toEqual([-0.78, 0.117, 0.11]);
+  await page.clock.fastForward(380);
+  expect((await plate())[1]).toBeGreaterThan(0.13);
+  await page.clock.fastForward(500);
+  const door = await page.evaluate(() => {
+    const rear = window.cafeScene.getObjectByName("cupboard-door")!;
+    return { z: rear.position.z, height: rear.scale.y };
+  });
+  expect(door.z).toBeLessThan(0);
+  expect(door.height).toBeLessThan(0.1);
+  expect((await plate())[2]).toBeLessThan(door.z - 0.22);
+  await page.clock.fastForward(560);
+  expect((await plate())[0]).toBeLessThan(-1.45);
   await page.screenshot({ path: "smoke-screenshots/cupboard-open.png" });
+  await page.clock.fastForward(330);
+  expect((await plate())[2]).toBeGreaterThan(0.8);
+  await page.screenshot({ path: "smoke-screenshots/cupboard-offer.png" });
+  await page.clock.fastForward(400);
+  const [x, y, z] = await plate();
+  expect(x).toBeCloseTo(-0.325);
+  expect(y).toBeLessThan(0);
+  expect(z).toBeCloseTo(1.28);
+  await page.clock.fastForward(400);
   await expect(page.getByRole("button", { name: /^Eat Butter Croissant/ })).toBeVisible();
-  await page.waitForFunction(() => window.cafeScene.getObjectByName("cupboard-door")!.rotation.x === 0, undefined, { timeout: 15_000 });
+  await page.clock.fastForward(600);
+  expect(await page.evaluate(() => window.cafeScene.getObjectByName("cupboard-door")!.scale.y)).toBe(1);
+  expect(await page.evaluate(() => ({
+    moving: window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length,
+    held: window.cafeScene.getObjectByName("local-player")!.getObjectsByProperty("name", "saucer").length,
+  }))).toEqual({ moving: 0, held: 1 });
+});
+
+test("a pastry waits in the case until a full counter has a serving spot", async ({ page }) => {
+  const guests: PlayerState[] = Array.from({ length: 7 }, (_, i) => ({
+    id: "guest" + i, name: "Guest " + i, color: "#387779", hatColor: "#97435a",
+    role: null, heldItem: null, position: [i, 0, 0], rotationY: 0, joinedAt: i,
+    order: { id: "ticket" + i, source: "bar-counter", item: i < 6 ? "Espresso" : "Butter Croissant",
+      phase: i < 6 ? "ready" : "preparing" },
+  }));
+  let room: WebSocketRoute;
+  await visit(page, [3.43, 0, -4.99], socket => {
+    socket.onMessage(raw => {
+      if (JSON.parse(String(raw)).type !== "join") return;
+      room = socket;
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: "maple", players: Object.fromEntries(guests.map(g => [g.id, g])),
+        roomState: {}, recentChat: [], settings: initialSettings(),
+      }));
+    });
+  });
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("pickup:guest5:ticket5"));
+  const display = () => page.evaluate(() => ({
+    shutter: window.cafeScene.getObjectByName("cupboard-door")!.scale.y,
+    moving: window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length,
+  }));
+  expect(await display()).toEqual({ shutter: 1, moving: 0 });
+  room!.send(JSON.stringify({ type: "player_updated", player: { ...guests[0], order: null } }));
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("pickup:guest6:ticket6"));
+  await expect.poll(display).toEqual({ shutter: 0, moving: 1 });
+});
+
+test("simultaneous croissants use both shelves before taking staff-side stock", async ({ page }) => {
+  await page.clock.install();
+  let room: WebSocketRoute;
+  await visit(page, [5.01, 0, -2.15], socket => {
+    room = socket;
+    recordMoves([])(socket);
+  });
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("cupboard-door"));
+  await pauseBeforeWalking(page);
+  for (const id of ["jun", "pip", "ivy"]) {
+    const player: PlayerState = {
+      id, name: id, color: "#387779", hatColor: "#97435a", role: null,
+      position: [5, 0, -2], rotationY: Math.PI, heldItem: null, joinedAt: 0,
+      order: { id, source: "bar-counter", phase: "preparing", item: "Butter Croissant", direct: id === "jun" },
+    };
+    room!.send(JSON.stringify({ type: "player_updated", player }));
+  }
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length)).toBe(3);
+  await page.clock.fastForward(32);
+  const plates = await page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").map(dish => dish.position.toArray()));
+  expect(plates).toContainEqual([-0.78, 0.117, 0.11]);
+  expect(plates).toContainEqual([0.78, 0.599, 0.11]);
+  expect(plates.filter(([, , z]) => z < -0.46)).toHaveLength(1);
+  // Jun leaves during the lift. Pip must not jump to Jun's vacated shelf.
+  room!.send(JSON.stringify({ type: "player_left", id: "jun" }));
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length)).toBe(2);
+  await page.clock.fastForward(350);
+  const remaining = await page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").map(dish => dish.position.toArray()));
+  expect(remaining.find(([, , z]) => z > -0.46)?.[0]).toBeCloseTo(0.78);
+  expect(remaining.filter(([, , z]) => z < -0.46)).toHaveLength(1);
+});
+
+test.describe("touch counter service", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("the top-shelf cake travels to the tray before collection", async ({ page }) => {
+    await page.clock.install();
+    await visit(page, [3.43, 0, -4.99], recordMoves([]));
+    await page.getByRole("button", { name: "Order", exact: true }).tap();
+    const menu = page.getByRole("dialog", { name: "Winter menu" });
+    await menu.getByRole("button", { name: "Pastries" }).tap();
+    await pauseBeforeWalking(page);
+    await menu.getByRole("button", { name: "Strawberry Shortcake" }).tap();
+    await expect(page.getByRole("button", { name: "Plating · Strawberry Shortcake" })).toBeAttached();
+    await page.clock.fastForward(32);
+    await page.clock.fastForward(800);
+    const cake = () => page.evaluate(() => {
+      const plate = window.cafeScene.getObjectByName("pastry-pickup")!;
+      return plate.getWorldPosition(plate.position.clone()).toArray();
+    });
+    const [x, y, z] = await cake();
+    expect(x).toBeCloseTo(4.676);
+    expect(y).toBeGreaterThan(1.8);
+    expect(z).toBeLessThan(-4.16);
+    await page.clock.fastForward(1400);
+    const [tx, ty, tz] = await cake();
+    expect(tx).toBeCloseTo(2.99);
+    expect(ty).toBeCloseTo(1.298);
+    expect(tz).toBeCloseTo(-3.585);
+    await page.clock.fastForward(400);
+    await expect(page.getByRole("button", { name: "Pick up Strawberry Shortcake" })).toBeEnabled();
+    expect(await page.evaluate(() => {
+      const tray = window.cafeScene.getObjectByName("pickup:bar-counter")!;
+      return { moving: !!window.cafeScene.getObjectByName("pastry-pickup"), plates: tray.getObjectsByProperty("name", "saucer").length };
+    })).toEqual({ moving: false, plates: 1 });
+  });
 });
 
 for (const { name, position, verb, portion, slot } of [

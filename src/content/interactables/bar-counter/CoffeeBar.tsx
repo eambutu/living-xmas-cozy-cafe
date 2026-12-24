@@ -1,11 +1,12 @@
-import { useEffect, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, type Group } from "three";
-import { useWorld } from "@sdk";
+import { usePreparingServings, useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { sprig, wreath } from "../../rooms/tavern/decor";
 import { counterWidth, machineAngle, pickup } from "./layout";
+import { PastryPickup, shelves } from "./PastryPickup";
 import { drinks, pastries, Steam } from "./Treats";
 
 const enamel = "#d4e1c8",
@@ -33,24 +34,13 @@ function espresso(m: Model) {
 function pastryCase(m: Model) {
   for (const y of [0.33, 0.84])
     m.add("haze", "#ff923b", [0, y, 0.45], [3.45, 1.1, 1], [-0.395, 0, 0]);
-  m.add("box", steel, [0, 0.56, -0.332], [2.23, 1.082, 0.093]);
   for (const y of [0.074, 0.556, 1.049]) {
     m.add("box", walnut, [0, y, 0], [2.306, 0.082, 0.878]);
     m.add("box", brass, [0, y, 0.439], [2.306, 0.026, 0.012]);
     m.add("bulb", "#ffebb2", [0, y - 0.058, 0.338], [1.092, 0.018, 0.036]);
   }
   for (const x of [-1.117, 1.117]) m.add("box", brass, [x, 0.551, 0.382], [0.055, 1.048, 0.06]);
-  for (let i = 0; i < 4; i++) {
-    const x = (i - 1.5) * 0.52;
-    for (const row of [0, 1]) {
-      const pastry = pastries[(i * 2 + row) % pastries.length];
-      const shelf = 0.134 + row * 0.482;
-      m.add("drum", cream, [x, shelf, 0.112], [0.24, 0.034, 0.24]);
-      m.group([x, shelf + 0.017 + pastry.height * 0.8, 0.11], i % 2 ? -0.15 : 0.1, () => {
-        pastry.build(m, pastry.portions);
-      }, 0.8);
-    }
-  }
+  for (const x of [-1.117, 1.117]) m.add("box", walnut, [x, 0.551, -0.4], [0.055, 1.048, 0.06]);
 }
 
 function shelving(m: Model) {
@@ -220,23 +210,69 @@ export function EspressoMachine() {
 
 export function PastryCupboard() {
   const { players } = useWorld();
-  const opening = Object.values(players).some(({ order }) =>
-    order?.source === "bar-counter" && order.phase === "preparing" &&
-    pastries.some((pastry) => pastry.name === order.item),
-  );
+  const counter = usePreparingServings(pastries);
+  const direct = Object.values(players).flatMap(guest => {
+    const { order } = guest;
+    if (order?.source !== "bar-counter" || !order.direct || order.phase !== "preparing") return [];
+    const recipe = pastries.find(pastry => pastry.name === order.item);
+    return recipe ? [{ id: "direct:" + guest.id + ":" + order.id, recipe, guest }] : [];
+  });
+  const preparing = [...direct, ...counter];
+  // Keep the starting slot and time together for the life of the flight.
+  // Only its destination may change when another ticket leaves the tray.
+  const clock = useThree(state => state.clock);
+  const [starts, setStarts] = useState<Map<string, { slot: number; time: number }>>(() => new Map());
+  if (starts.size !== preparing.length || preparing.some(ticket => !starts.has(ticket.id))) {
+    const next = new Map(starts);
+    for (const id of starts.keys()) {
+      if (!preparing.some(ticket => ticket.id === id)) next.delete(id);
+    }
+    const occupied = new Set(Array.from(next.values(), start => start.slot));
+    let reserve = shelves.length;
+    for (const ticket of preparing) {
+      if (next.has(ticket.id)) continue;
+      let slot = shelves.findIndex(({ recipe }, i) => recipe === ticket.recipe && !occupied.has(i));
+      if (slot < 0) {
+        while (occupied.has(reserve)) reserve++;
+        slot = reserve++;
+      }
+      occupied.add(slot);
+      next.set(ticket.id, { slot, time: clock.elapsedTime });
+    }
+    setStarts(next);
+  }
+  let taken = 0;
+  for (const { slot } of starts.values()) {
+    if (slot < shelves.length) taken |= 1 << slot;
+  }
+  const display = useCallback((m: Model) => {
+    shelves.forEach(({ recipe, x, y, yaw, scale }, i) => {
+      if (taken & (1 << i)) return;
+      m.group([x, y, 0.11], yaw, () => {
+        m.add("drum", cream, [0, 0.02, 0], [0.315, 0.04, 0.315]);
+        m.add("ring", brass, [0, 0.041, 0], [0.285, 0.285, 0.035], [Math.PI / 2, 0, 0]);
+        m.group([0, 0.04 + recipe.height, 0], 0, () => recipe.build(m, recipe.portions));
+      }, scale);
+    });
+  }, [taken]);
   const door = useRef<Group>(null);
-  // Keep the glass raised until the last overlapping grab finishes.
+  // The rear shutter rolls up into the trim, leaving the staff aisle clear.
   useFrame((_, delta) => {
     if (!door.current) return;
-    const target = opening ? -0.96 : 0;
-    const angle = MathUtils.damp(door.current.rotation.x, target, 10, delta);
-    door.current.rotation.x = Math.abs(angle - target) < 0.001 ? target : angle;
+    const target = taken ? 0 : 1;
+    const height = MathUtils.damp(door.current.scale.y, target, 14, delta);
+    door.current.scale.y = Math.abs(height - target) < 0.001 ? target : height;
   });
 
   return (
     <group>
       <Scenery build={pastryCase} />
-      <group ref={door} name="cupboard-door" position={[0, 1.045, 0.46]}>
+      <Scenery build={display} />
+      {preparing.map(ticket => {
+        const start = starts.get(ticket.id);
+        return start && <PastryPickup key={ticket.id} {...ticket} {...start} />;
+      })}
+      <group name="cupboard-glass" position={[0, 1.045, 0.46]}>
         <mesh position={[0, -0.49, 0]}>
           <planeGeometry args={[2.202, 0.975]} />
           <meshBasicMaterial transparent opacity={0.105} depthWrite={false} color="#fffadb" />
@@ -247,11 +283,17 @@ export function PastryCupboard() {
             <meshBasicMaterial transparent opacity={0.23} depthWrite={false} color="#fffadb" />
           </mesh>
         ))}
-        <mesh position={[0, -0.96, 0]}>
+      </group>
+      <group ref={door} name="cupboard-door" position={[0, 1.01, -0.46]}>
+        <mesh position={[0, -0.45, 0]}>
+          <boxGeometry args={[2.21, 0.9, 0.035]} />
+          <meshStandardMaterial color={steel} />
+        </mesh>
+        <mesh position={[0, -0.88, 0]}>
           <boxGeometry args={[2.23, 0.052, 0.044]} />
           <meshStandardMaterial color={brass} />
         </mesh>
-        <mesh position={[0, -0.92, 0.07]}>
+        <mesh position={[0, -0.83, -0.07]}>
           <boxGeometry args={[0.42, 0.09, 0.12]} />
           <meshStandardMaterial color={walnut} />
         </mesh>
