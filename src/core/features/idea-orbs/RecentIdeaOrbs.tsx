@@ -1,4 +1,5 @@
 import { Html } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AdditiveBlending, Vector3, type Camera, type Group, type Object3D } from "three";
 import { falloff } from "@/sdk/model";
@@ -103,8 +104,9 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   }), [localPlayer]);
 
   const now = Math.max(nowTick, local[0]?.created ?? 0);
-  const spots = useMemo(() => placeIdeas(recentIdeas(feed, local, now), floor, anchor),
-    [feed, local, now, floor, anchor]);
+  const phone = useThree(state => state.size.width < 640);
+  const spots = useMemo(() => placeIdeas(recentIdeas(feed, local, now), floor, anchor, phone),
+    [feed, local, now, floor, anchor, phone]);
   const landing = spots.find(({ idea }) => idea.number === local[0]?.number);
   return (
     <>

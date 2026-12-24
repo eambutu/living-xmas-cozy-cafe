@@ -110,6 +110,28 @@ test("guests can hover and focus a public idea without exposing contact or recei
 
 test.describe("touch idea inspection", () => {
   test.use({ hasTouch: true });
+  test("all four public ideas can be tapped without hitting the walk stick", async ({ page }) => {
+    const now = Date.now();
+    const issues = [1, 2, 3, 4].map(n => visitor(n, now - n * 60_000, "A tiny paper crane " + n));
+    await page.route("**/api/github/feed", route =>
+      route.fulfill({ json: { ...sampleFeed, sampleIssues: false, issues } }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+    const card = page.getByRole("tooltip");
+    for (const n of [2, 1, 3, 4]) {
+      const orb = page.getByRole("button", { name: "Inspect idea #" + n + " by Guest" });
+      await orb.tap();
+      await expect(card).toContainText("A tiny paper crane " + n);
+      await expect(card).toBeInViewport({ ratio: 1 });
+      await orb.tap();
+      await expect(card).toBeHidden();
+    }
+    await page.setViewportSize({ width: 390, height: 650 });
+    await page.getByRole("button", { name: "Inspect idea #2 by Guest" }).tap();
+    await expect(card).toContainText("A tiny paper crane 2");
+  });
+
   test("a confirmed drop outlasts its wisp and can be read before the feed catches up", async ({ page }) => {
     await observeWorld(page);
     await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));

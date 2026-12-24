@@ -52,11 +52,16 @@ for (const radius of [1, 1.6, 2.2, 2.8, 3.4]) {
   }
 }
 
-export function placeIdeas(ideas: RecentIdea[], floor: Floor, anchor: Vec3) {
+// On phones the lower left is the walk stick's drag area, including the clear
+// space above the ring. Prefer the aisle behind the guest instead.
+const phoneOffsets = [offsets[0], [-1.26, -3.3], [1.15, -1.4], [1, -3.1], ...offsets];
+
+export function placeIdeas(ideas: RecentIdea[], floor: Floor, anchor: Vec3, phone = false) {
+  const candidates = phone ? phoneOffsets : offsets;
   const spots: { idea: RecentIdea; position: Vec3 }[] = [];
   for (const idea of ideas) {
     for (const [x, , z] of idea.origin ? [idea.origin, anchor] : [anchor]) {
-      const offset = offsets.find(([dx, dz]) => canStand([x + dx, anchor[1], z + dz], floor) &&
+      const offset = candidates.find(([dx, dz]) => canStand([x + dx, anchor[1], z + dz], floor) &&
         spots.every(({ position: [a, , b] }) => Math.hypot(x + dx - a, z + dz - b) >= 0.8));
       if (offset) {
         spots.push({ idea, position: [x + offset[0], anchor[1] + 0.045, z + offset[1]] });
