@@ -200,17 +200,21 @@ export function dispatchSummary(item: RoadmapItem): {
   return undefined;
 }
 
+function latestUpdate(item: Change, linkedPulls?: Map<number, Change[]>) {
+  const pulls = "area" in item ? linkedPulls?.get(item.number) : undefined;
+  let latest = Date.parse(item.updatedAt) || 0;
+  for (const pull of pulls ?? []) latest = Math.max(latest, Date.parse(pull.updatedAt) || 0);
+  return latest;
+}
+
 export function recentActivity(
   lanes: ReturnType<typeof factory>["lanes"],
   linkedPulls: Map<number, Change[]>,
   shown: readonly Stage[] = stages,
 ) {
-  return shown.flatMap(stage => lanes[stage].map(item => {
-    const pulls = "area" in item ? linkedPulls.get(item.number) ?? [] : [];
-    const updatedAt = [item, ...pulls].reduce((latest, change) =>
-      Math.max(latest, Date.parse(change.updatedAt) || 0), 0);
-    return { stage, item, updatedAt };
-  })).sort((a, b) => b.updatedAt - a.updatedAt || b.item.number - a.item.number);
+  return shown.flatMap(stage => lanes[stage].map(item => ({
+    stage, item, updatedAt: latestUpdate(item, linkedPulls),
+  }))).sort((a, b) => b.updatedAt - a.updatedAt || b.item.number - a.item.number);
 }
 
 export function searchTokens(query: string): string[] {
@@ -257,22 +261,28 @@ export function matchesMissingIssue(id: number, query: string): boolean {
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
   options: {
-    query?: string; linkedPulls?: Map<number, Change[]>;
+    query?: string; linkedPulls?: Map<number, Change[]>; hours?: number;
     receiptNumber?: number; contributor?: string; sampleIssues?: boolean;
   } = {},
+  now = Date.now(),
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", linkedPulls } = options;
+  const since = options.hours ? now - options.hours * 3_600_000 : undefined;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
-    filtered[stage] = lanes[stage].filter(item =>
-      (!options.contributor || (
+    filtered[stage] = lanes[stage].filter(item => {
+      if (since !== undefined) {
+        const updatedAt = latestUpdate(item, linkedPulls);
+        if (updatedAt < since || updatedAt > now) return false;
+      }
+      return (!options.contributor || (
         !(options.sampleIssues && "area" in item) && matchesTask(item, linkedPulls, change => {
           const name = contributorName(change);
           return !!name && prompterKey(name) === options.contributor;
         })
       ))
-      && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
-    );
+        && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls));
+    });
   }
   return filtered;
 }

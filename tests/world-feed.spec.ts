@@ -43,6 +43,25 @@ test("contributors credit the requester first and include linked builders withou
   }
 });
 
+test("time ranges include the cutoff and use the latest issue or PR update", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const pull = { ...contributorFeed.pulls[0], number: 202, linkedIssues: [], updatedAt: "2026-12-22T11:00:00Z" };
+  const { lanes, linkedPulls } = factory({
+    ...contributorFeed,
+    issues: [...contributorFeed.issues, { ...garden, number: 104, updatedAt: "" }],
+    pulls: [...contributorFeed.pulls, pull],
+  });
+  function numbers(hours: number, at = now) {
+    const filtered = filterLanes(lanes, { hours, linkedPulls }, at);
+    return recentActivity(filtered, linkedPulls).map(row => row.item.number);
+  }
+  expect(numbers(0)).toEqual([101, 202, 102, 103, 104]);
+  expect(numbers(24)).toEqual([101, 202, 102]);
+  expect(numbers(24, now + 1)).toEqual([101, 202]);
+  expect(numbers(1)).toEqual([101, 202]);
+  expect(numbers(1, now + 1)).toEqual([101]);
+});
+
 test("a real contributor named sample never inherits the fictional roadmap", () => {
   const pull = { ...contributorFeed.pulls[0], author: "sample" };
   const feed = { ...sampleFeed, samplePulls: false, pulls: [pull] };
@@ -934,6 +953,45 @@ for (const mobile of [false, true]) {
       await press(summary);
       await expect(task.locator(".factory-next-step")).toHaveText("Waiting on a maintainer. Paused until a maintainer lifts the hold.");
       await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
+    });
+
+    test("time range filters stage counts and recent activity alongside other filters", async ({ page }) => {
+      await page.clock.install({ time: new Date("2026-12-22T12:30:00Z") });
+      const issues = contributorFeed.issues.map(item => item.number === 102
+        ? { ...item, updatedAt: "2026-12-22T06:00:00Z" } : item);
+      await page.route("**/api/github/feed", route => route.fulfill({ json: { ...contributorFeed, issues } }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const range = sheet.getByRole("combobox", { name: "Time range" });
+      const rows = sheet.getByRole("article");
+      await expect(rows).toHaveCount(3);
+      await expect(range.locator("option:checked")).toHaveText("All time");
+      expect((await range.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      if (mobile) {
+        await range.selectOption({ label: "Last 24 hours" });
+        await range.tap();
+      } else {
+        await range.press("ArrowDown");
+      }
+      await expect(range.locator("option:checked")).toHaveText("Last 24 hours");
+      await expect(rows).toHaveCount(2);
+      await expect(sheet.getByRole("button", { name: "1 Queued", exact: true })).toBeVisible();
+      await expect(sheet.getByRole("button", { name: "1 Open PR", exact: true })).toBeVisible();
+      await page.screenshot({ path: "smoke-screenshots/time-range-" + device + ".png" });
+      await sheet.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
+      await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("name:pine");
+      await sheet.getByRole("searchbox").fill("lanterns");
+      await expect(rows).toHaveCount(2);
+      await range.selectOption({ label: "Last hour" });
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Garden lanterns");
+      await expect(sheet.getByRole("button", { name: "0 Queued", exact: true })).toBeVisible();
+      await page.clock.fastForward(3_600_000);
+      await expect(rows).toHaveCount(0);
+      await expect(sheet).toContainText("No matching tasks");
+      await range.selectOption({ label: "All time" });
+      await expect(rows).toHaveCount(2);
+      await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
     });
 
     test("factory dropdowns stay put and show full names as results change", async ({ page }) => {

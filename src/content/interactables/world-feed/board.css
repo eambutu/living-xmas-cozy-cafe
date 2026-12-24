@@ -138,6 +138,7 @@
 
 .factory-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 16px;
 }
@@ -145,10 +146,12 @@
 .factory-tools > .menu-action { min-height: 44px; }
 
 .factory-filters {
-  flex: 1;
+  flex: 1 1 620px;
   min-width: 0;
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 168px;
   gap: 12px;
   color: var(--pine);
   font-size: 13px;
@@ -303,7 +306,7 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
 .factory-health a:hover strong { text-decoration: underline; }
 
 @container (width < 940px) {
-  .factory-tools { flex-wrap: wrap; gap: 8px; }
+  .factory-tools { gap: 8px; }
   .factory-filters { flex-basis: 100%; }
   .factory-tools > .menu-action { margin-left: auto; }
   .factory-tools .factory-save-status { flex: 1; font-size: 12px; }
@@ -315,8 +318,8 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   .factory-health-columns { grid-template-columns: 1fr; }
   .factory-health dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@container (width < 560px) {
-  .factory-filters { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@container (width < 680px) {
+  .factory-filters { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; gap: 8px; }
 }
 
 .factory-save-status {

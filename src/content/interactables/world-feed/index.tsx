@@ -263,6 +263,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const receipt = section?.startsWith("#") ? Number(section.slice(1)) : 0;
   const issue = Number.isSafeInteger(receipt) && receipt > 0 ? receipt : 0;
   const [query, setQuery] = useState(issue ? `#${issue}` : "");
+  const [hours, setHours] = useState(0);
   const [selection, setSelection] = useState({
     value: section === "mine" || section === "my-tasks" || issue > 0 ? "mine" : "all",
     label: "",
@@ -296,9 +297,9 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const hasQuery = searchTokens(query).length > 0;
   const filteredLanes = filterLanes(lanes, {
-    query, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
+    query, hours, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
   });
-  const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
+  const filteredMissing = hours ? [] : missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
   const totalVisible = shownCount + shownMissingCount;
@@ -381,7 +382,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
           <button type="button" className="menu-key" onClick={clearSearch}>Clear search</button>
         </div>
       ) : !totalAcrossStages ? (
-        <p className="menu-aside mt-4">{mine && !saved.length
+        <p className="menu-aside mt-4">{mine && !saved.length && !hours
           ? "No tasks yet. Send /change <idea> in chat or use the Basement Idea Drop."
           : "No tasks match these filters."}</p>
       ) : (
@@ -446,6 +447,18 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
               {person && <span aria-hidden="true">{personLabel ?? selection.label}</span>}
             </div>
           </div>
+          {!showNetwork && (
+            <div>
+              <label htmlFor="factory-time-range">Time range</label>
+              <div className="factory-select">
+                <select id="factory-time-range" value={hours} onChange={event => setHours(Number(event.currentTarget.value))}>
+                  <option value={0}>All time</option>
+                  <option value={24}>Last 24 hours</option>
+                  <option value={1}>Last hour</option>
+                </select>
+              </div>
+            </div>
+          )}
         </div>
         {mine && (
           <span className="factory-save-status">
