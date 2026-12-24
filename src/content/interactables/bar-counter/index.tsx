@@ -6,6 +6,7 @@ import {
   MenuSheet,
   MenuTabs,
   MenuRule,
+  useCounterSpace,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -146,7 +147,8 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking, visitStati
     order.phase === "queued" && (!station || (machine && recipe.kind === "drink")));
   const takingOrders = onDuty && queue.length > 0;
   const brewing = tickets.some(({ order }) => order.phase === "preparing" && order.handoff?.baristaId === selfId);
-  const busy = brewing || !!heldItem || !!order?.direct;
+  const counterSpace = useCounterSpace();
+  const busy = brewing || !!heldItem || !!order?.direct || !counterSpace;
   const useMachine = (
     <button className="menu-action shrink-0" type="button" onClick={() => visitStation?.("espresso-machine")}>
       Use espresso machine
@@ -205,6 +207,9 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking, visitStati
         <span className="shrink-0 font-mono">{stats.value.totalServed} served</span>
       </div>
 
+      {machine && onDuty && !counterSpace && (
+        <p className="menu-note">Clear a spot on the counter before brewing.</p>
+      )}
       {takingOrders && (
         <div>
           <MenuRule>Order tickets</MenuRule>
@@ -279,6 +284,7 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking, visitStati
                 key={item.name}
                 type="button"
                 aria-label={item.name}
+                disabled={onDuty && machine && busy}
                 onClick={() => placeOrder(item)}
                 className="menu-row group"
               >

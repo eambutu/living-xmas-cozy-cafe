@@ -270,7 +270,7 @@ export function createServingsHandler(): ServingsHandler {
           // Accepted tickets still work after a kill switch removes the machine.
           const next = counterClosed
             ? { ...order, phase: "preparing" as const }
-            : startStaffOrder(order, ctx.players.get(sender.id)!, ticket.stationId, ctx.players.values());
+            : startStaffOrder(order, ctx.players.get(sender.id)!, ticket.stationId, [...ctx.players.values()], settings);
           if (!next) return "drop";
           setOrder(ctx, guest, next);
           ctx.broadcast({ type: "player_updated", player: guest });

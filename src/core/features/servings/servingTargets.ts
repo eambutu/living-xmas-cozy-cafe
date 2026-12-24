@@ -42,10 +42,16 @@ export function servingTargets(
   // tickets along the clear section of the worktop behind the tray.
   const freeSpots = trayPositions.filter((_, i) => !shared || !settings[traySlots[i]]);
   const ticketSpots = atCounter ? [...freeSpots, ...worktop.map(point => toWorld(item.position, point))] : [];
+  const tickets = [player, ...others].filter(({ order }) =>
+    order?.source === item.slug && !order.direct && order.phase !== "queued");
+  // A dish can arrive after brewing starts. Keep the moving cup visible.
+  if (shared && tickets.length > ticketSpots.length) {
+    const inHand = ({ order }: PlayerState) => Number(order?.phase === "preparing" && !!order.handoff);
+    tickets.sort((a, b) => inHand(b) - inHand(a));
+  }
   let index = 0;
-  for (const guest of [player, ...others]) {
-    const { order } = guest;
-    if (order?.source !== item.slug || order.direct || order.phase === "queued") continue;
+  for (const guest of tickets) {
+    const order = guest.order!;
     const recipe = menu.find((recipe) => recipe.name === order.item);
     if (!recipe) continue;
     const spot = ticketSpots[index++];

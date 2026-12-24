@@ -12,6 +12,7 @@ import {
   initialSettings,
   requestOrder,
   sharedCounter,
+  startStaffOrder,
   traySlots,
 } from "../party/servings";
 import { reconcileAuthoritativePlayer } from "../src/core/reconcilePlayer";
@@ -74,6 +75,24 @@ test("orders only advance through the room", () => {
   });
   expect(requestOrder(queued, null, "jun", { counterClosed: true })).toBeNull();
   expect(requestOrder(pip, ticket, undefined, { counterClosed: false })).toEqual({ ...ticket, phase: "preparing" });
+});
+
+test("staff brews wait for a counter spot, counting both placed dishes and tickets", () => {
+  const brewer = guest("pip", [2.182, 0, -5.01]);
+  const ticket = { id: "new", source: sharedCounter, item: "Espresso", phase: "queued", stationId: "espresso-machine" } as const;
+  const settings = initialSettings();
+  settings.tray = { id: "dish", item: "Butter Croissant" };
+  const players: PlayerState[] = Array.from({ length: 5 }, (_, i) => ({
+    ...guest(String(i)), order: { ...ticket, id: String(i), phase: i === 0 ? "preparing" : "ready" },
+  }));
+  players.push({ ...guest("jun"), order: ticket });
+  const personal = () => requestOrder(brewer, ticket, brewer.id, { settings, players });
+  const forGuest = () => startStaffOrder(ticket, brewer, ticket.stationId, players, settings);
+  expect(personal()).toBeUndefined();
+  expect(forGuest()).toBeUndefined();
+  settings.tray = null;
+  expect(personal()?.handoff?.baristaId).toBe(brewer.id);
+  expect(forGuest()?.handoff?.baristaId).toBe(brewer.id);
 });
 
 test("client reconciliation adopts authoritative order and held item without rewinding bites or handoffs", () => {

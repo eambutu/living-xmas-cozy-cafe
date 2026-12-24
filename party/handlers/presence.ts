@@ -286,7 +286,7 @@ export function createPresenceHandler(deps: {
               const current = ctx.players.get(sender.id);
               if (!current) return;
               const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), {
-                counterClosed, players: ctx.players.values(),
+                counterClosed, players: [...ctx.players.values()], settings: servings.getSettings(),
               });
               if (order !== undefined) {
                 servings.setOrder(ctx, current, order);
