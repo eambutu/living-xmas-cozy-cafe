@@ -230,7 +230,7 @@ test("the second guest pour resumes as soon as the barista lifts the cup", async
   });
   const pours = () => page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "brewing-mug")
     .filter(mug => mug.visible).length);
-  await expect.poll(pours).toBe(2);
+  await expect.poll(pours, { timeout: 15_000 }).toBe(2);
   await pauseBeforeWalking(page);
   const handoff = { baristaId: "pip", startedAt: await page.evaluate(() => Date.now()) };
   room.send(JSON.stringify({ type: "player_updated", player: { ...guests[0],

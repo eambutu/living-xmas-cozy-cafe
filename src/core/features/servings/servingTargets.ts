@@ -44,10 +44,10 @@ export function servingTargets(
   const ticketSpots = atCounter ? [...freeSpots, ...worktop.map(point => toWorld(item.position, point))] : [];
   const tickets = [player, ...others].filter(({ order }) =>
     order?.source === item.slug && !order.direct && order.phase !== "queued");
-  // A dish can arrive after brewing starts. Keep the moving cup visible.
+  // A dish can arrive mid-pour. Reserve the latest handoff's spot through pickup.
   if (shared && tickets.length > ticketSpots.length) {
-    const inHand = ({ order }: PlayerState) => Number(order?.phase === "preparing" && !!order.handoff);
-    tickets.sort((a, b) => inHand(b) - inHand(a));
+    const startedAt = ({ order }: PlayerState) => order?.handoff?.startedAt ?? -1;
+    tickets.sort((a, b) => startedAt(b) - startedAt(a));
   }
   let index = 0;
   for (const guest of tickets) {

@@ -463,12 +463,19 @@ test("leaving the machine detaches the paw without restarting the pour on the tr
   const earlier: PlayerState[] = Array.from({ length: 5 }, (_, i) => ({
     ...player, id: String(i), order: { ...player.order!, id: String(i), handoff: undefined, phase: "ready" },
   }));
-  const full = servingTargets(counter, tavern, jun, [...earlier, player], {
+  const crowded = (owner: PlayerState) => servingTargets(counter, tavern, jun, [...earlier, owner], {
     tray: { id: "late-dish", item: "Butter Croissant" },
   }, false, false);
-  expect(full.find(target => target.id === "pickup:pip:ticket")?.handoff).toEqual(handoff);
+  const full = crowded(player);
+  const moving = full.find(target => target.id === "pickup:pip:ticket");
+  expect(moving?.handoff).toEqual(handoff);
   expect(full.filter(target => target.id.startsWith("pickup:"))).toHaveLength(5);
   expect(full.find(target => target.dishId === "late-dish")).toBeDefined();
+  const ready = crowded({ ...player, order: { ...player.order!, phase: "ready" } });
+  expect(ready.find(target => target.id === moving?.id)).toMatchObject({
+    position: moving?.position, preparing: false,
+    action: { type: "take_order", owner: "pip", id: "ticket" },
+  });
 });
 
 test("a second counter stages personal tickets independently of the shared saucers", () => {
