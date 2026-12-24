@@ -770,6 +770,8 @@ export function Play({
       }
     }
 
+    let drewOver = false;
+
     function animate(now: number) {
       if (roleRef.current !== "p1") {
         last = now;
@@ -797,8 +799,13 @@ export function Play({
       stepHost(now);
       if (state === "waiting" || state === "ready") {
         attract(c, now / 1000);
-      } else {
+        drewOver = false;
+      } else if (state === "playing" || state === "paused") {
         game.draw(c, elapsed);
+        drewOver = false;
+      } else if (!drewOver) {
+        game.draw(c, elapsed);
+        drewOver = true;
       }
       frame = requestAnimationFrame(animate);
     }
