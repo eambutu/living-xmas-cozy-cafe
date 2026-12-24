@@ -87,6 +87,10 @@ function BarCounterMesh() {
 
   // Only the current barista can start a queued ticket.
   useRoomEvent<{ guestId: string; orderId: string }>(NAMESPACE, "order_served", (ticket, meta) => {
+    // The room only echoes accepted tickets, even if a spot filled after the tap.
+    if (meta.senderId === selfId) {
+      void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
+    }
     if (meta.senderId !== barista?.id || ticket?.guestId !== selfId) return;
     if (order?.phase === "queued" && ticket.orderId === order.id) {
       updateProfile({ order: { ...order, phase: "preparing" } });
@@ -191,7 +195,6 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking, visitStati
   function serve(guest: PlayerState, order: Order) {
     if (!onDuty || order.phase !== "queued") return;
     emit("order_served", { guestId: guest.id, orderId: order.id, item: order.item, stationId });
-    countServing();
     onClose();
   }
 

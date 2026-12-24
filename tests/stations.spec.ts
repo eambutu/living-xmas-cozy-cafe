@@ -334,6 +334,11 @@ test.describe("touch counter service", () => {
         if (msg.type === "take_order" || (msg.type === "ns_event" && msg.event === "order_served")) actions.push(msg);
       });
     });
+    const counts: number[] = [];
+    await page.route("**/api/state/bar-counter/stats", route => {
+      if (route.request().method() === "PUT") counts.push(route.request().postDataJSON().value.totalServed);
+      return route.fulfill({ json: { value: { totalServed: counts.at(-1) ?? 0 } } });
+    });
     await page.getByRole("button", { name: "Order", exact: true }).tap();
     const menu = page.getByRole("dialog", { name: "Winter menu" });
     await menu.getByRole("button", { name: "Work the counter" }).tap();
@@ -361,6 +366,9 @@ test.describe("touch counter service", () => {
     }));
     update({ ...order, phase: "preparing", stationId: "espresso-machine", handoff });
     await expect(page.getByRole("button", { name: "Brewing · Hot Cocoa" })).toBeAttached();
+    expect(counts).toEqual([]);
+    room.send(JSON.stringify({ ...actions[0], senderId: "maple", timestamp: handoff.startedAt }));
+    await expect.poll(() => counts).toEqual([1]);
     const pose = () => page.evaluate(() => {
       const cup = window.cafeScene.getObjectByName("barista-handoff")!;
       const actor = window.cafeScene.getObjectByName("local-player")!;
