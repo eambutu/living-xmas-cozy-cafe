@@ -44,17 +44,24 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
 // Try the wisp's usual landing spots first; keep repeated drops distinct.
 const offsets = [[1.08, 0.22], [-1.08, 0.22], [0.5, 1.62], [-0.5, 1.62],
   [1.1, -1.2], [-1.1, -1.2], [1.9, 0.55], [-1.9, 0.55]];
+// Seats can be inside furniture colliders. Search the surrounding aisles too.
+for (const radius of [1, 1.6, 2.2, 2.8, 3.4]) {
+  for (let i = 0; i < 16; i++) {
+    const angle = i * Math.PI / 8;
+    offsets.push([radius * Math.sin(angle), radius * Math.cos(angle)]);
+  }
+}
 
 export function placeIdeas(ideas: RecentIdea[], floor: Floor, anchor: Vec3) {
   const spots: { idea: RecentIdea; position: Vec3 }[] = [];
   for (const idea of ideas) {
-    const [x, y, z] = idea.origin ?? anchor;
-    for (const [dx, dz] of offsets) {
-      const position: Vec3 = [x + dx, y + 0.045, z + dz];
-      if (!canStand(position, floor) || spots.some(({ position: [a, , b] }) =>
-        Math.hypot(position[0] - a, position[2] - b) < 0.8)) continue;
-      spots.push({ idea, position });
-      break;
+    for (const [x, , z] of idea.origin ? [idea.origin, anchor] : [anchor]) {
+      const offset = offsets.find(([dx, dz]) => canStand([x + dx, anchor[1], z + dz], floor) &&
+        spots.every(({ position: [a, , b] }) => Math.hypot(x + dx - a, z + dz - b) >= 0.8));
+      if (offset) {
+        spots.push({ idea, position: [x + offset[0], anchor[1] + 0.045, z + offset[1]] });
+        break;
+      }
     }
   }
   return spots;

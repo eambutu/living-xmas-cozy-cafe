@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
-import { recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { buildFloor, canStand } from "../src/core/floor";
+import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { issue, openChat, prompt, wisp } from "./intake-helpers";
 import { observeWorld, watchRender } from "./world";
@@ -35,6 +37,19 @@ test("only the four newest public ideas linger, measured from submission rather 
   expect(signedIn).toMatchObject({ number: 42, by: "maple" });
   expect(recentIdeas({ ...feed, sampleIssues: true }, [], now)).toEqual([]);
   expect(recentIdeas(feed, local, now + 3_600_000)).toEqual([]);
+});
+
+test("a seated drop finds open floor even between the reading sofa and coffee table", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "tavern")!;
+  const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));
+  const seat = floor.seats.find(seat => seat.id === "reading-center")!;
+  const spots = placeIdeas([{
+    number: 123, text: prompt, by: "Guest", created: Date.now(), origin: [seat.x, 0, seat.z],
+  }], floor, room.spawnPosition);
+  expect(spots).toHaveLength(1);
+  const [{ position }] = spots;
+  expect(canStand(position, floor)).toBe(true);
+  expect(Math.hypot(position[0] - seat.x, position[2] - seat.z)).toBeLessThan(3);
 });
 
 test("guests can hover and focus a public idea without exposing contact or receipt details", async ({ page }) => {
