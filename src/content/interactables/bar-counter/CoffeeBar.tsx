@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, type Group } from "three";
 import { usePreparingServings, useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
@@ -217,14 +217,34 @@ export function PastryCupboard() {
     const recipe = pastries.find(pastry => pastry.name === order.item);
     return recipe ? [{ id: "direct:" + guest.id + ":" + order.id, recipe, guest }] : [];
   });
-  // Claim each displayed saucer once. Extra portions come from the staff side.
+  const preparing = [...direct, ...counter];
+  // Keep the starting slot and time together for the life of the flight.
+  // Only its destination may change when another ticket leaves the tray.
+  const clock = useThree(state => state.clock);
+  const [starts, setStarts] = useState<Map<string, { slot: number; time: number }>>(() => new Map());
+  if (starts.size !== preparing.length || preparing.some(ticket => !starts.has(ticket.id))) {
+    const next = new Map(starts);
+    for (const id of starts.keys()) {
+      if (!preparing.some(ticket => ticket.id === id)) next.delete(id);
+    }
+    const occupied = new Set(Array.from(next.values(), start => start.slot));
+    let reserve = shelves.length;
+    for (const ticket of preparing) {
+      if (next.has(ticket.id)) continue;
+      let slot = shelves.findIndex(({ recipe }, i) => recipe === ticket.recipe && !occupied.has(i));
+      if (slot < 0) {
+        while (occupied.has(reserve)) reserve++;
+        slot = reserve++;
+      }
+      occupied.add(slot);
+      next.set(ticket.id, { slot, time: clock.elapsedTime });
+    }
+    setStarts(next);
+  }
   let taken = 0;
-  let reserve = 0;
-  const preparing = [...direct, ...counter].map(ticket => {
-    const slot = shelves.findIndex(({ recipe }, i) => recipe === ticket.recipe && !(taken & (1 << i)));
-    if (slot >= 0) taken |= 1 << slot;
-    return <PastryPickup key={ticket.id} {...ticket} slot={slot >= 0 ? slot : shelves.length + reserve++} />;
-  });
+  for (const { slot } of starts.values()) {
+    if (slot < shelves.length) taken |= 1 << slot;
+  }
   const display = useCallback((m: Model) => {
     shelves.forEach(({ recipe, x, y, yaw, scale }, i) => {
       if (taken & (1 << i)) return;
@@ -248,7 +268,10 @@ export function PastryCupboard() {
     <group>
       <Scenery build={pastryCase} />
       <Scenery build={display} />
-      {preparing}
+      {preparing.map(ticket => {
+        const start = starts.get(ticket.id);
+        return start && <PastryPickup key={ticket.id} {...ticket} {...start} />;
+      })}
       <group name="cupboard-glass" position={[0, 1.045, 0.46]}>
         <mesh position={[0, -0.49, 0]}>
           <planeGeometry args={[2.202, 0.975]} />

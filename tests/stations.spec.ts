@@ -219,9 +219,10 @@ test("a pastry waits in the case until a full counter has a serving spot", async
   }));
   let room: WebSocketRoute;
   await visit(page, [3.43, 0, -4.99], socket => {
-    room = socket;
     socket.onMessage(raw => {
-      if (JSON.parse(String(raw)).type === "join") socket.send(JSON.stringify({
+      if (JSON.parse(String(raw)).type !== "join") return;
+      room = socket;
+      socket.send(JSON.stringify({
         type: "welcome", selfId: "maple", players: Object.fromEntries(guests.map(g => [g.id, g])),
         roomState: {}, recentChat: [], settings: initialSettings(),
       }));
@@ -234,6 +235,7 @@ test("a pastry waits in the case until a full counter has a serving spot", async
   }));
   expect(await display()).toEqual({ shutter: 1, moving: 0 });
   room!.send(JSON.stringify({ type: "player_updated", player: { ...guests[0], order: null } }));
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("pickup:guest6:ticket6"));
   await expect.poll(display).toEqual({ shutter: 0, moving: 1 });
 });
 
@@ -262,6 +264,15 @@ test("simultaneous croissants use both shelves before taking staff-side stock", 
   expect(plates).toContainEqual([-0.78, 0.117, 0.11]);
   expect(plates).toContainEqual([0.78, 0.599, 0.11]);
   expect(plates.filter(([, , z]) => z < -0.46)).toHaveLength(1);
+  // Jun leaves during the lift. Pip must not jump to Jun's vacated shelf.
+  room!.send(JSON.stringify({ type: "player_left", id: "jun" }));
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length)).toBe(2);
+  await page.clock.fastForward(350);
+  const remaining = await page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").map(dish => dish.position.toArray()));
+  expect(remaining.find(([, , z]) => z > -0.46)?.[0]).toBeCloseTo(0.78);
+  expect(remaining.filter(([, , z]) => z < -0.46)).toHaveLength(1);
 });
 
 test.describe("touch counter service", () => {

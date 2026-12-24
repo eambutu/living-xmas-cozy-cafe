@@ -25,14 +25,13 @@ function server(m: Model) {
 const caseOrigin = new Vector3(...position).add(new Vector3(...cupboard));
 const { smoothstep, lerp } = MathUtils;
 
-type Pickup = { recipe: Recipe; slot: number } & ({ guest: PlayerState } | { position: Vec3 });
+type Pickup = { recipe: Recipe; slot: number; time: number } & ({ guest: PlayerState } | { position: Vec3 });
 
 export function PastryPickup(ticket: Pickup) {
   const { recipe, slot } = ticket;
   const guest = "guest" in ticket ? ticket.guest : undefined;
   const plate = useRef<Group>(null);
   const paddle = useRef<Group>(null);
-  const start = useRef<number | null>(null);
   const destination = useMemo(() => new Vector3(), []);
   const shelf = shelves[slot % shelves.length];
   const staffSide = slot >= shelves.length;
@@ -41,10 +40,9 @@ export function PastryPickup(ticket: Pickup) {
     const dish = plate.current;
     const tool = paddle.current;
     if (!dish || !tool) return;
-    start.current ??= clock.elapsedTime;
     // The room can finish a ticket 250 ms early. Settle before it swaps
     // the moving saucer for the held or ready one.
-    const t = (clock.elapsedTime - start.current) * 1000 / (pastryPrepMs - 400);
+    const t = (clock.elapsedTime - ticket.time) * 1000 / (pastryPrepMs - 400);
     const lift = smoothstep(t, 0.08, 0.17);
     const pull = smoothstep(t, 0.16, 0.4);
     const turn = smoothstep(t, 0.38, 0.62);
