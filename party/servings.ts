@@ -3,7 +3,7 @@ import type { Activity, Order, PlayerState } from "./protocol";
 
 // Profiles may still carry legacy props. Only actual café recipes may
 // enter the shared pool, where everyone needs a model and a taste action.
-const drinks = new Set(["Hot Cocoa", "Matcha Latte", "Espresso", "Mulled Cider"]);
+const drinks = new Set(["Hot Cocoa", "Matcha Latte", "Espresso", "Mulled Cider", "Iced Lavender Latte"]);
 const menu = new Set([
   ...drinks,
   "Butter Croissant", "Strawberry Shortcake", "Matcha Scone",

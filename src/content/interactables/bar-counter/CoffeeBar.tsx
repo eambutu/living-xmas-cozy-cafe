@@ -147,7 +147,7 @@ function drawChalkboard(c: CanvasRenderingContext2D) {
   c.font = fonts.item;
   c.fillStyle = "#fff8dc";
   drinks.forEach((item, i) =>
-    c.fillText(item.name, 384, 244 + i * 76),
+    c.fillText(item.name, 384, 232 + i * 66),
   );
   for (const x of [89, 679]) {
     for (const y of [276, 402]) {
@@ -211,7 +211,7 @@ export function EspressoMachine() {
             <cylinderGeometry args={[0.019, 0.025, 0.18, 8]} />
             <meshStandardMaterial color={recipe.liquid} />
           </mesh>
-          <group position={[0.09, 0.11, 0.27]} scale={1.65}><Steam /></group>
+          {!recipe.iced && <group position={[0.09, 0.11, 0.27]} scale={1.65}><Steam /></group>}
         </group>
       ))}
     </group>
