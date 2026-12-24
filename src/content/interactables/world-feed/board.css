@@ -296,18 +296,6 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   color: #fff9e7;
 }
 
-.factory-areas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.factory-areas button {
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid var(--brass);
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: bold;
-}
-.factory-areas button:hover { background: #fffae6; }
-.factory-areas button[aria-pressed="true"] { color: white; background: var(--pine); }
-
 .factory-section {
   width: 100%;
   min-width: 0;
