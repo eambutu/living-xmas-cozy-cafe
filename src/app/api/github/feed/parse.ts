@@ -724,12 +724,15 @@ function needsIdeaReview(title: string, body: unknown) {
     text && visitorReviewSignals(visitorVariants(fold(text))).length > 0);
 }
 
+const cryptoPitch = /\b(?:bitcoin|btc|ethereum|eth|altcoins?|cryptocurrenc(?:y|ies)|nfts?|memecoins?)\b/;
+
 // The task board can discuss promotions without advertising them in the room.
 export function ideaPreviewPolicy(title: string, credit?: string, needsReview = false) {
   const hide = needsReview || [title, credit].some(text => {
     if (!text) return false;
     const normalized = fold(text.replace(/\p{Cf}/gu, ""));
     return unsafePublicText(text) || promotionalDecisionText(text) ||
+      visitorVariants(normalized).some(value => cryptoPitch.test(value)) ||
       couponOffer.test(normalized) || realMoneyPrice.test(normalized) || poundOffer.test(normalized);
   });
   return hide ? { hideIdeaPreview: true } : {};

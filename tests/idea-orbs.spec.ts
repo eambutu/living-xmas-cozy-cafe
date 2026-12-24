@@ -41,13 +41,15 @@ test("only the four newest public ideas linger, measured from submission rather 
 
 test("edited intake titles cannot promote crypto on the floor, even after triage", () => {
   const now = Date.now();
-  const issues = [["intake"], ["intake", "roadmap"]].flatMap((labels, i) => parseIssue({
-    ...issue, number: i + 1, labels, created_at: new Date(now).toISOString(),
-    title: "Visitor idea (general) — Join our crypto trading group",
-    user: { login: "maple", type: "User" },
-  }));
-  expect(issues).toHaveLength(2);
-  expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)).toEqual([]);
+  for (const pitch of ["crypto", "Bitcoin", "BTC", "Ethereum", "B.i.t.c.o.i.n"]) {
+    const issues = [["intake"], ["intake", "roadmap"]].flatMap((labels, i) => parseIssue({
+      ...issue, number: i + 1, labels, created_at: new Date(now).toISOString(),
+      title: "Visitor idea (general) — Join our " + pitch + " trading group",
+      user: { login: "maple", type: "User" },
+    }));
+    expect(issues).toHaveLength(2);
+    expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)).toEqual([]);
+  }
 });
 
 test("price offers stay off the floor without hiding in-game purchases or weights", () => {
