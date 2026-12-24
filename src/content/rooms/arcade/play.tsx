@@ -719,11 +719,60 @@ export function Play({
       if (roleRef.current === "p2" && !fourWay) sendP2Axis();
     });
 
-    function animate(now: number) {
-      let dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    function stepHost(now: number) {
+      let dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
       last = now;
 
+      if (roleRef.current !== "p1") return;
+
+      if (state === "waiting") {
+        const remaining = waitDeadline - Date.now();
+        if (lobbyRef.current.p2 || remaining <= 0) {
+          launchRound();
+        } else {
+          setWaitSecs(Math.max(1, Math.ceil(remaining / 1000)));
+        }
+        return;
+      }
+      if (state === "paused") {
+        if (now - lastSnapSent >= 1500) {
+          broadcastSnap("paused");
+        }
+        return;
+      }
+      if (state !== "playing") return;
+
+      const { score, status, lives } = game;
+      const axis = input.current.x;
+      while (remoteTurnRef.current.length > 0) {
+        const turn = remoteTurnRef.current.shift()!;
+        game.turnP2?.(turn);
+      }
+      const axis2 = activePlayers === 2 ? remoteAxisRef.current : 0;
+      // Substep fast collisions even on slow displays.
+      while (dt > 0 && !game.finished) {
+        const step = Math.min(1 / 120, dt);
+        game.step(step, axis || (nudgeTime > 0 ? nudge : 0), axis2);
+        nudgeTime -= step;
+        elapsed += step;
+        dt -= step;
+      }
+      if (game.score > score) feedback.current.sfx.playSoftChime();
+      if (lives !== game.lives || game.finished) feedback.current.sfx.playWoodTap();
+      if (score !== game.score || status !== game.status || lives !== game.lives) publish();
+      if (game.finished) {
+        change("over");
+        broadcastSnap("over");
+        feedback.current.updatePhase("over", { score: game.score, status: game.status });
+        feedback.current.finish(game, activePlayers, roundP1Name, roundP2Name);
+      } else if (now - lastSnapSent >= SNAP_INTERVAL_MS) {
+        broadcastSnap("playing");
+      }
+    }
+
+    function animate(now: number) {
       if (roleRef.current !== "p1") {
+        last = now;
         // Spectator or P2 mirrors the host's live snapshots.
         const snap = mirrorSnapRef.current;
         const snapAge = now - mirrorSnapAtRef.current;
@@ -745,52 +794,23 @@ export function Play({
       }
 
       // Host (P1) simulation & waiting countdown.
-      if (state === "waiting") {
+      stepHost(now);
+      if (state === "waiting" || state === "ready") {
         attract(c, now / 1000);
-        const remaining = waitDeadline - Date.now();
-        if (lobbyRef.current.p2 || remaining <= 0) {
-          launchRound();
-        } else {
-          setWaitSecs(Math.max(1, Math.ceil(remaining / 1000)));
-        }
-      } else if (state === "ready") {
-        attract(c, now / 1000);
-      } else if (state === "paused") {
+      } else {
         game.draw(c, elapsed);
-        if (now - lastSnapSent >= 1500) {
-          broadcastSnap("paused");
-        }
-      } else if (state === "playing") {
-        const { score, status, lives } = game;
-        const axis = input.current.x;
-        while (remoteTurnRef.current.length > 0) {
-          const turn = remoteTurnRef.current.shift()!;
-          game.turnP2?.(turn);
-        }
-        const axis2 = activePlayers === 2 ? remoteAxisRef.current : 0;
-        // Substep fast collisions even on slow displays.
-        while (dt > 0 && !game.finished) {
-          const step = Math.min(1 / 120, dt);
-          game.step(step, axis || (nudgeTime > 0 ? nudge : 0), axis2);
-          nudgeTime -= step;
-          elapsed += step;
-          dt -= step;
-        }
-        game.draw(c, elapsed);
-        if (game.score > score) feedback.current.sfx.playSoftChime();
-        if (lives !== game.lives || game.finished) feedback.current.sfx.playWoodTap();
-        if (score !== game.score || status !== game.status || lives !== game.lives) publish();
-        if (game.finished) {
-          change("over");
-          broadcastSnap("over");
-          feedback.current.updatePhase("over", { score: game.score, status: game.status });
-          feedback.current.finish(game, activePlayers, roundP1Name, roundP2Name);
-        } else if (now - lastSnapSent >= SNAP_INTERVAL_MS) {
-          broadcastSnap("playing");
-        }
       }
       frame = requestAnimationFrame(animate);
     }
+
+    // Keep host simulation and snapshots progressing when WebGL slows rAF below 10 FPS.
+    const fallbackTick = window.setInterval(() => {
+      if (document.hidden || roleRef.current !== "p1") return;
+      if (state !== "playing" && state !== "waiting" && state !== "paused") return;
+      const now = performance.now();
+      if (now - last < 100) return;
+      stepHost(now);
+    }, 100);
 
     publish();
     frame = requestAnimationFrame(animate);
@@ -798,6 +818,7 @@ export function Play({
       handlers.current = null;
       unsubscribeP2Axis();
       cancelAnimationFrame(frame);
+      window.clearInterval(fallbackTick);
       if (pendingAxisTimer !== null) window.clearTimeout(pendingAxisTimer);
       if (pendingTurnTimer !== null) window.clearTimeout(pendingTurnTimer);
       input.clear();
