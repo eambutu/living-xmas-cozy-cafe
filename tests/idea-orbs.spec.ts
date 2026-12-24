@@ -1,0 +1,108 @@
+import { expect, test } from "@playwright/test";
+import { parseIssue } from "../src/app/api/github/feed/parse";
+import { recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { sampleFeed } from "../src/sdk/worldFeed";
+import { issue, openChat, prompt, wisp } from "./intake-helpers";
+import { observeWorld, watchRender } from "./world";
+
+function visitor(number: number, at: number, text = prompt) {
+  return parseIssue({
+    ...issue, number, title: "Visitor idea (cozy) — " + text, created_at: new Date(at).toISOString(),
+    user: { login: "factory", type: "Bot" },
+  })[0];
+}
+
+test("only the four newest public ideas linger, measured from submission rather than edits", () => {
+  const now = Date.now();
+  const feed = { ...sampleFeed, sampleIssues: false, issues: [
+    ...[5, 3, 4, 1, 2].map(n => visitor(n, now - n * 60_000)),
+    { ...visitor(6, now), labels: ["roadmap"] },
+    { ...visitor(7, now), labels: ["intake", "review:needed"] },
+    { ...visitor(8, now), status: "Declined" as const },
+    { ...visitor(9, now), createdAt: undefined },
+    { ...visitor(10, now), title: "Reworded roadmap task" },
+    { ...visitor(11, now - 3_600_000), updatedAt: new Date(now).toISOString() },
+  ] };
+  const local = [{ number: 1, text: "Receipt", created: now, by: "Guest" }];
+  const ideas = recentIdeas(feed, local, now);
+  expect(ideas.map(idea => idea.number)).toEqual([1, 2, 3, 4]);
+  expect(ideas[0]).toMatchObject({ text: prompt, by: "Guest" });
+  const [signedIn] = recentIdeas({ ...feed, issues: [
+    { ...visitor(42, now), author: "maple", hideAuthor: false },
+    { ...visitor(1, now), labels: ["intake", "invalid"] },
+    feed.issues.at(-1)!,
+  ] }, local, now);
+  expect(signedIn).toMatchObject({ number: 42, by: "maple" });
+  expect(recentIdeas({ ...feed, sampleIssues: true }, [], now)).toEqual([]);
+  expect(recentIdeas(feed, local, now + 3_600_000)).toEqual([]);
+});
+
+test("guests can hover and focus a public idea without exposing contact or receipt details", async ({ page }) => {
+  const now = Date.now();
+  const ideas = [
+    { ...visitor(101, now - 120_000), requester: "Juniper · tavern · GitHub private · deadbeef" },
+    visitor(102, now - 240_000, "Leave a tiny saucer of milk out for the café cat."),
+    visitor(103, now - 360_000, "Hang little golden bells above the doorway."),
+  ];
+  await page.route("**/api/github/feed", route =>
+    route.fulfill({ json: { ...sampleFeed, sampleIssues: false, issues: ideas } }));
+  await observeWorld(page);
+  await page.goto("/?style=2");
+  const orb = page.getByRole("button", { name: "Inspect idea #101 by Juniper" });
+  const card = page.getByRole("tooltip").filter({ hasText: prompt });
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeScene);
+  await expect(page.getByRole("button", { name: /Inspect idea #/ })).toHaveCount(3, { timeout: 15_000 });
+  await expect(card).toBeHidden();
+  await orb.hover();
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Juniper");
+  await expect(card).not.toContainText(/private|deadbeef|tavern|factory/i);
+  await page.screenshot({ path: "smoke-screenshots/recent-idea-orbs.png" });
+  await page.mouse.move(1, 1);
+  await expect(card).toBeHidden();
+  await page.keyboard.press("Tab");
+  await orb.focus();
+  await expect(card).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+});
+
+test.describe("touch idea inspection", () => {
+  test.use({ hasTouch: true });
+  test("a confirmed drop outlasts its wisp and can be read before the feed catches up", async ({ page }) => {
+    await observeWorld(page);
+    await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+    const { chat, button, broadcasts, url } = await openChat(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/api/github/intake", route => route.fulfill({ json: {
+      mode: "created", number: 123, issueUrl: url, queued: true, author: "Guest", snippet: prompt,
+    } }));
+    await chat.fill("/change " + prompt);
+    await chat.press("Enter");
+    await page.waitForFunction(() => !!window.cafeScene);
+    const impact = await watchRender(page, "orb landing", scene => {
+      const ring = scene.getObjectByName("idea-impact");
+      if (!ring?.visible) return false;
+      Object.assign(window, { orbLanding: ring.position.toArray() });
+      return true;
+    });
+    await button("Send request to factory").tap();
+    await expect(button("Submit another")).toBeVisible();
+    await impact();
+    await button("Close").tap();
+    const orb = page.getByRole("button", { name: "Inspect idea #123 by Guest" });
+    await expect(orb).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-wisp"));
+    expect(await page.evaluate(() => window.cafeScene.getObjectByName("idea-orb:123")?.position.toArray()))
+      .toEqual(await page.evaluate(() => Reflect.get(window, "orbLanding")));
+    await orb.tap();
+    const card = page.getByRole("tooltip").filter({ hasText: prompt });
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await expect(card).toContainText("Guest");
+    await expect(card).not.toContainText("Guest-123");
+    await orb.tap();
+    await expect(card).toBeHidden();
+    expect(broadcasts).toEqual([wisp]);
+  });
+});

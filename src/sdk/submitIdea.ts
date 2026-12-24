@@ -9,6 +9,13 @@ const bookmarkKey = "cozy-cafe:submitted-issues:v1";
 export const GITHUB_HANDLE_KEY = "cozy-cafe:github-handle:v1";
 const listeners = new Set<() => void>();
 const handleListeners = new Set<() => void>();
+type IdeaListener = (receipt: Pick<Extract<Receipt, { mode: "created" }>, "number" | "snippet" | "postedAs">) => void;
+const ideaListeners = new Set<IdeaListener>();
+
+export function onIdeaCreated(listener: IdeaListener) {
+  ideaListeners.add(listener);
+  return () => { ideaListeners.delete(listener); };
+}
 
 function readBookmarks() {
   try {
@@ -105,6 +112,8 @@ export async function submitIdea(
   idea: Idea,
   screenshot?: { image: Blob; onUploaded: (url: string) => void },
 ): Promise<Receipt> {
+  // Only the scene where the submission started can receive its local preview.
+  const sceneListeners = [...ideaListeners];
   // Keep the posting session until both the attachment and the idea have been sent.
   const response = await trackGitHubAuthRequest((async () => {
     let screenshotUrl = idea.screenshotUrl;
@@ -127,6 +136,12 @@ export async function submitIdea(
   if (result.mode === "created") {
     await bookmark(result.number);
     if (idea.handle) saveGithubHandle(idea.handle);
+    const { number, snippet, postedAs } = result;
+    if (Number.isSafeInteger(number) && number > 0 && typeof snippet === "string" && snippet) {
+      for (const notify of sceneListeners) {
+        if (ideaListeners.has(notify)) notify({ number, snippet, postedAs });
+      }
+    }
   }
   return result;
 }

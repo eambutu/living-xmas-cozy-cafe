@@ -12,6 +12,7 @@ import { useHeldItems } from "./avatars/useHeldItems";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { IdeaWisp } from "./avatars/IdeaWisp";
+import { RecentIdeaOrbs } from "./features/idea-orbs/RecentIdeaOrbs";
 import { StinkyWisps } from "./avatars/StinkyWisps";
 import { usePresence } from "./features/presence/PresenceProvider";
 import { SnowballToss } from "./avatars/SnowballToss";
@@ -374,7 +375,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </Html>}
         </group>
       </group>
-      {ideaWisp > 0 && (
+      {isSelf && !disabledSlugs.has("idea-intake") ? (
+        <RecentIdeaOrbs actor={root} wisp={ideaWisp} onDone={clearIdeaWisp} />
+      ) : ideaWisp > 0 && (
         <IdeaWisp key={ideaWisp} actor={root} floor={floor} basement={roomSlug === "basement"} onDone={clearIdeaWisp} />
       )}
     </group>
