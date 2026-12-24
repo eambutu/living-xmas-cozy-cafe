@@ -17,7 +17,6 @@ export interface SnowballsHandler extends RoomFeatureHandler {
     previous: PlayerState | undefined,
     rawSnowball: unknown,
     rawRemainingMs: unknown,
-    snowballsOff: boolean,
     now: number,
   ): Pick<PlayerState, "snowball" | "snowballMeltsAt">;
 }
@@ -46,11 +45,7 @@ export function createSnowballsHandler(): SnowballsHandler {
     name: "snowballs",
     types: ["pickup_snowball", "aim_snowball", "drop_snowball", "throw_snowball"],
     clear,
-    resolveJoinSnowball(ctx, id, previous, rawSnowball, rawRemainingMs, snowballsOff, now) {
-      if (snowballsOff) {
-        if (melts.delete(id)) ctx.syncAlarms();
-        return {};
-      }
+    resolveJoinSnowball(ctx, id, previous, rawSnowball, rawRemainingMs, now) {
       if (previous?.snowball && previous.snowballMeltsAt !== undefined) {
         if (previous.snowballMeltsAt > now) {
           melts.set(id, previous.snowballMeltsAt);
@@ -104,7 +99,7 @@ export function createSnowballsHandler(): SnowballsHandler {
     },
     handle(ctx, sender, msg) {
       const player = ctx.players.get(sender.id);
-      if (!player || player.away || player.snowballsOff || !ctx.checkEventRateLimit(sender.id)) return;
+      if (!player || player.away || !ctx.checkEventRateLimit(sender.id)) return;
       const now = Date.now();
       if (msg.type === "pickup_snowball") {
         expire(ctx, player, now);
@@ -134,7 +129,7 @@ export function createSnowballsHandler(): SnowballsHandler {
       }
       if (msg.type !== "throw_snowball" || player.snowball !== "aiming") return;
       const target = ctx.players.get(msg.targetId);
-      if (!target || target === player || target.away || target.snowballsOff) return;
+      if (!target || target === player || target.away) return;
       if (!inSnowballRange(player.position, target.position)) return;
 
       if (now < (protectedUntil.get(target.id) ?? 0)) return;

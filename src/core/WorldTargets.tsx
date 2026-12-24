@@ -269,7 +269,7 @@ export function WorldTargets({ children, model }: { children: ReactNode; model: 
   } = useWorldContext();
   const { hasSnowballTarget, activeSnowball } = useActivities();
   const { firstPerson } = useMovement();
-  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
+  const snowball = connected && !selfPlayer.away ? activeSnowball : undefined;
   const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const canvas = useThree((state) => state.gl.domElement);
   const halo = usePainting(paintHalo);

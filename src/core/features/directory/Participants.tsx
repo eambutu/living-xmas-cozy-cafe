@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { TapButton } from "../../TapButton";
-import { MenuSwitch } from "../../MenuSwitch";
 import { SnowballButton } from "../../SnowballButton";
 import { Sticker } from "../stickers/Sticker";
 import { StickerPicker } from "../stickers/StickerPicker";
@@ -103,7 +102,7 @@ interface ParticipantsProps {
 
 export function Participants({ compact, open, thread, onOpenChange, onThreadChange }: ParticipantsProps) {
   const { directory } = useDirectoryStore();
-  const { players, selfId, selfPlayer, updateProfile } = usePresence();
+  const { players, selfId } = usePresence();
   const { roomSlug, rooms, connected } = useRoomTransport();
   const { locateGuest } = useMovement();
   const { followingGuest, followGuest, stopFollowing } = useFollow();
@@ -405,12 +404,6 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                   </ul>
                 </>
               )}
-              <MenuSwitch
-                label="Snowball play"
-                note="Pick one up at a snowy pile, carry it anywhere, and throw before it melts."
-                checked={!selfPlayer.snowballsOff}
-                toggle={() => updateProfile({ snowballsOff: !selfPlayer.snowballsOff })}
-              />
             </>
           )}
         </MenuSheet>

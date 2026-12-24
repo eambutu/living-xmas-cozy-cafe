@@ -8,7 +8,7 @@ export function SnowballButton({ target, close }: { target?: PlayerState; close:
   const { selfPlayer } = usePresence();
   const { snowballs, activeSnowball } = useActivities();
   if (activeSnowball !== "aiming" || !connected || !target || target.id === selfPlayer.id ||
-      target.away || target.snowballsOff || selfPlayer.away || selfPlayer.snowballsOff) return null;
+      target.away || selfPlayer.away) return null;
 
   const nearby = inSnowballRange(selfPlayer.position, target.position);
   const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === target.id);

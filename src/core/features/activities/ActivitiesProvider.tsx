@@ -106,9 +106,9 @@ export function ActivitiesProvider({ children }: { children: React.ReactNode }) 
   );
   const [chosen, setChosen] = useState<string>();
   const aim = useMemo(() => {
-    if (!activeSnowball || selfPlayer.snowballsOff || selfPlayer.away) return;
+    if (!activeSnowball || selfPlayer.away) return;
     const targets = Object.values(players).filter((guest) =>
-      guest.id !== selfPlayer.id && !guest.away && !guest.snowballsOff && !isBlocked(guest) &&
+      guest.id !== selfPlayer.id && !guest.away && !isBlocked(guest) &&
       inSnowballRange(selfPlayer.position, guest.position)
     );
     const hasSnowballTarget = targets.length > 0;

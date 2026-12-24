@@ -28,7 +28,6 @@ export function readGuestProfile(fallbackId?: string) {
   const appearance: Partial<PlayerState> = { outfit: sanitizeOutfit(stored.outfit) };
   const savedName = guestName(name);
   if (savedName) appearance.name = savedName;
-  if (stored.snowballsOff === true) appearance.snowballsOff = true;
   if (isActivity(stored.preferredActivity)) appearance.preferredActivity = stored.preferredActivity;
   if (isAvatarId(avatarId)) appearance.avatarId = avatarId;
   if (typeof color === "string" && hex.test(color)) appearance.color = color;

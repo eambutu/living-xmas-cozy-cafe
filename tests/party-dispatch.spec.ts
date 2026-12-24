@@ -453,7 +453,7 @@ test("rapid snowball pose changes share the normal player relay", async () => {
   });
 });
 
-test("only a nearby pile arms a guest; aiming is required and dropping or opting out clears it", async () => {
+test("only a nearby pile arms a guest; aiming is required and dropping clears it", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("town-square");
   const { dispatch } = createRoomDispatcher();
   const alice = createFakeRoomConnection("alice").conn;
@@ -478,9 +478,8 @@ test("only a nearby pile arms a guest; aiming is required and dropping or opting
   expect(player.snowball).toBeUndefined();
   player.position = [-0.9, 0, 1.6];
   await dispatch(ctx, alice, { type: "pickup_snowball" });
-  await dispatch(ctx, alice, { type: "update_profile", snowballsOff: true });
-  await dispatch(ctx, alice, { type: "pickup_snowball" });
-  expect(player.snowball).toBeUndefined();
+  await dispatch(ctx, alice, { type: "update_profile", snowballsOff: true } as ClientMessage);
+  expect(player.snowball).toBe("held");
   expect(broadcasts.some(({ msg }) => msg.type === "snowball")).toBe(false);
 });
 
@@ -577,7 +576,7 @@ test("snowballs use room positions, broadcast once and independently limit throw
   expect(ctx.players.get(bob.id)?.snowball).toBeUndefined();
 });
 
-test("snowballs respect snowy rooms, membership, distance and saved or live opt-outs", async () => {
+test("snowballs respect snowy rooms, membership and distance and ignore legacy opt-out flags", async () => {
   const { dispatch } = createRoomDispatcher();
   const alice = createFakeRoomConnection("alice").conn;
   const bob = createFakeRoomConnection("bob").conn;
@@ -587,20 +586,13 @@ test("snowballs respect snowy rooms, membership, distance and saved or live opt-
     const throws = () => broadcasts.filter(({ msg }) => msg.type === "snowball");
     await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
     await dispatch(ctx, alice, toss);
-    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 5.4], snowballsOff: true });
-    await dispatch(ctx, alice, { type: "pickup_snowball" });
-    expect(ctx.players.get(alice.id)?.snowball).toBeUndefined();
-    await dispatch(ctx, bob, { ...toss, targetId: alice.id });
-    await dispatch(ctx, alice, toss);
-    await dispatch(ctx, alice, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 5.4], snowballsOff: true } as ClientMessage);
     await dispatch(ctx, alice, { type: "pickup_snowball" });
     await dispatch(ctx, alice, { type: "aim_snowball" });
     expect(ctx.players.get(alice.id)?.snowball).toBe(room === "skating-rink" ? "aiming" : undefined);
     await dispatch(ctx, alice, { ...toss, targetId: alice.id });
     await dispatch(ctx, alice, { ...toss, targetId: "missing" });
-    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true });
-    await dispatch(ctx, alice, toss);
-    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true } as ClientMessage);
     ctx.players.get(bob.id)!.position = [0, 0, -9];
     await dispatch(ctx, alice, toss);
     expect(throws()).toHaveLength(0);
