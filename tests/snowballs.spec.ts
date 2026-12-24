@@ -47,7 +47,7 @@ async function snowyRoom(
   return { sent, send };
 }
 
-test("tap to pick up, aim, throw, see the shared flight and splat, and keep the opt-out on reload", async ({ page }) => {
+test("tap to pick up, aim, throw, see the shared flight and splat, and stay active with no opt-out toggle", async ({ page }) => {
   test.slow();
   const { sent, send } = await snowyRoom(page, "town-square");
   const participants = page.getByRole("button", { name: /^Participants/ });
@@ -90,15 +90,20 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and keep the 
   await page.getByRole("button", { name: "Aim snowball" }).tap();
   await participants.tap();
   await expect(page.getByRole("button", { name: "Throw snowball" }).first()).toBeEnabled({ timeout: 10_000 });
-  await play.tap();
-  await expect(toss).toHaveCount(0);
-  await expect.poll(() => sent).toContainEqual({ type: "update_profile", snowballsOff: true });
+  await expect(play).toHaveCount(0);
+  // A legacy opt-out stored in localStorage is ignored after reload; snowball play stays active.
+  await page.evaluate(() => {
+    const key = "cozy-cafe:guest-profile:v1";
+    const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ ...stored, snowballsOff: true }));
+  });
+  sent.length = 0;
   await page.reload();
-  await expect.poll(() => sent.some((msg) => msg.type === "join" && msg.snowballsOff)).toBe(true);
+  await expect.poll(() => sent.some((msg) => msg.type === "join")).toBe(true);
+  expect(sent.some((msg) => "snowballsOff" in msg)).toBe(false);
+  await expect(pile).toBeVisible();
   await participants.tap();
-  await expect(play).not.toBeChecked();
-  await expect(toss).toHaveCount(0);
-  await expect(pile).toHaveCount(0);
+  await expect(play).toHaveCount(0);
 });
 
 test("hovering a nearby snowman offers Q for Boop while E aims", async ({ page }) => {
@@ -297,7 +302,7 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
   });
   expect(tavernJoin!.snowballRemainingMs).toBeGreaterThan(0);
 
-  // In Tavern, the snowball controls, melt bar, and Snowball play switch remain available.
+  // In Tavern, the snowball controls and melt bar remain available.
   const aim = page.getByRole("button", { name: "Aim snowball" });
   await expect(aim).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("[data-snowball-melt-bar]")).toBeVisible();
@@ -359,7 +364,7 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
   await expect.poll(async () => (await snowballMetrics("jun")).visible).toBe(false);
   expect((await snowballMetrics("jun")).dripsVisible).toBe(false);
 
-  // Participants in the Tavern also offers the Snowball play opt-out switch.
+  // Participants in the Tavern has no Snowball play opt-out switch.
   await page.getByRole("button", { name: /^Participants/ }).tap();
-  await expect(page.getByRole("switch", { name: /^Snowball play/ })).toBeChecked();
+  await expect(page.getByRole("switch", { name: /^Snowball play/ })).toHaveCount(0);
 });

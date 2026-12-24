@@ -12,7 +12,9 @@ import { useHeldItems } from "./avatars/useHeldItems";
 import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party/protocol";
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { IdeaWisp } from "./avatars/IdeaWisp";
+import { RecentIdeaOrbs } from "./features/idea-orbs/RecentIdeaOrbs";
 import { StinkyWisps } from "./avatars/StinkyWisps";
+import { StinkyReaction } from "./avatars/StinkyReaction";
 import { usePresence } from "./features/presence/PresenceProvider";
 import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
@@ -85,11 +87,11 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     phase: 0, typing: 0, walk: 0, sprint: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
-    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
+    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor, targets,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest, heldConsumable,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
-  const { hideWisps, presentRef } = usePresence();
+  const { hideWisps, nearStinkyGuest, presentRef } = usePresence();
   const hovered = useRef(false);
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
   const guestId = guest?.id ?? player.id;
@@ -144,6 +146,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     playerId: player.id, isSelf, localCourt, motion, serverNow, subscribeNamespaceEvent, hidden,
   });
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
+  const serving = player.role === "bartender" && !player.heldItem && !seat
+    ? targets.find(target => target.kind === "serving" && target.handoff?.baristaId === player.id)
+    : undefined;
 
   useFrame(({ clock, camera }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
@@ -190,6 +195,17 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
+    motion.offer = 0;
+    if (serving?.kind === "serving" && serving.handoff) {
+      const ms = serverNow() - serving.handoff.startedAt;
+      const smooth = THREE.MathUtils.smoothstep;
+      motion.offer = smooth(ms, 700, 1150) - smooth(ms, 2450, 2850);
+      // Present the right paw, not the center of the chest, to the tray.
+      const facing = Math.atan2(serving.position[0] - actor.position.x, serving.position[2] - actor.position.z) - 0.78;
+      const yaw = THREE.MathUtils.euclideanModulo(poseSource.rotationY, 2 * Math.PI);
+      const turnToTray = smooth(ms, 1300, 2070) - smooth(ms, 2690, 3130);
+      actor.rotation.y = THREE.MathUtils.lerp(yaw, facing, turnToTray);
+    }
     if (seat) height.current = seat.height;
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;
@@ -258,7 +274,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   return (
     <group>
-      {incoming && !player.snowballsOff && (
+      {incoming && (
         <SnowballToss key={incoming.at} ball={incoming} target={root} />
       )}
       <group ref={puffs} name="heel-puffs" visible={!hidden}>
@@ -310,6 +326,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             firstPersonCourt={firstPersonCourt}
             firstPersonLaptop={firstPersonLaptop}
             firstPersonDrink={held.firstPersonDrink}
+            servingDrink={!!serving}
             motion={motion}
             snowball={held.snowball}
             snowballMeltsAt={held.snowballMeltsAt}
@@ -330,6 +347,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             {isSelf ? (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
                 {bubble && <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat} />}
+                {nearStinkyGuest && <span className="-my-3 -ml-4"><StinkyReaction /></span>}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
                 {voice.enabled && voice.speaking && (
                   <span role="img" aria-label="Speaking" className="shrink-0 text-[#79ffe5]">
@@ -374,7 +392,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
           </Html>}
         </group>
       </group>
-      {ideaWisp > 0 && (
+      {isSelf && !disabledSlugs.has("idea-intake") ? (
+        <RecentIdeaOrbs actor={root} wisp={ideaWisp} onDone={clearIdeaWisp} />
+      ) : ideaWisp > 0 && (
         <IdeaWisp key={ideaWisp} actor={root} floor={floor} basement={roomSlug === "basement"} onDone={clearIdeaWisp} />
       )}
     </group>

@@ -453,7 +453,7 @@ test("rapid snowball pose changes share the normal player relay", async () => {
   });
 });
 
-test("only a nearby pile arms a guest; aiming is required and dropping or opting out clears it", async () => {
+test("only a nearby pile arms a guest; aiming is required and dropping clears it", async () => {
   const { ctx, broadcasts } = createFakeRoomContext("town-square");
   const { dispatch } = createRoomDispatcher();
   const alice = createFakeRoomConnection("alice").conn;
@@ -478,9 +478,8 @@ test("only a nearby pile arms a guest; aiming is required and dropping or opting
   expect(player.snowball).toBeUndefined();
   player.position = [-0.9, 0, 1.6];
   await dispatch(ctx, alice, { type: "pickup_snowball" });
-  await dispatch(ctx, alice, { type: "update_profile", snowballsOff: true });
-  await dispatch(ctx, alice, { type: "pickup_snowball" });
-  expect(player.snowball).toBeUndefined();
+  await dispatch(ctx, alice, { type: "update_profile", snowballsOff: true } as ClientMessage);
+  expect(player.snowball).toBe("held");
   expect(broadcasts.some(({ msg }) => msg.type === "snowball")).toBe(false);
 });
 
@@ -577,7 +576,7 @@ test("snowballs use room positions, broadcast once and independently limit throw
   expect(ctx.players.get(bob.id)?.snowball).toBeUndefined();
 });
 
-test("snowballs respect snowy rooms, membership, distance and saved or live opt-outs", async () => {
+test("snowballs respect snowy rooms, membership and distance and ignore legacy opt-out flags", async () => {
   const { dispatch } = createRoomDispatcher();
   const alice = createFakeRoomConnection("alice").conn;
   const bob = createFakeRoomConnection("bob").conn;
@@ -587,20 +586,13 @@ test("snowballs respect snowy rooms, membership, distance and saved or live opt-
     const throws = () => broadcasts.filter(({ msg }) => msg.type === "snowball");
     await dispatch(ctx, bob, { type: "join", name: "Bob", position: [0, 0, 1] });
     await dispatch(ctx, alice, toss);
-    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 5.4], snowballsOff: true });
-    await dispatch(ctx, alice, { type: "pickup_snowball" });
-    expect(ctx.players.get(alice.id)?.snowball).toBeUndefined();
-    await dispatch(ctx, bob, { ...toss, targetId: alice.id });
-    await dispatch(ctx, alice, toss);
-    await dispatch(ctx, alice, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, alice, { type: "join", name: "Alice", position: [0, 0, 5.4], snowballsOff: true } as ClientMessage);
     await dispatch(ctx, alice, { type: "pickup_snowball" });
     await dispatch(ctx, alice, { type: "aim_snowball" });
     expect(ctx.players.get(alice.id)?.snowball).toBe(room === "skating-rink" ? "aiming" : undefined);
     await dispatch(ctx, alice, { ...toss, targetId: alice.id });
     await dispatch(ctx, alice, { ...toss, targetId: "missing" });
-    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true });
-    await dispatch(ctx, alice, toss);
-    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: false });
+    await dispatch(ctx, bob, { type: "update_profile", snowballsOff: true } as ClientMessage);
     ctx.players.get(bob.id)!.position = [0, 0, -9];
     await dispatch(ctx, alice, toss);
     expect(throws()).toHaveLength(0);
@@ -1004,4 +996,56 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
 
   for (const h of dispatcher.handlers) h.onClose?.(ctx, "alice", 1000);
   expect(candleHandler.nextAlarmAt?.()).toBeUndefined();
+});
+
+test("chat handler omits pre-arrival history on welcome and clears storage when the room empties", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext("tavern");
+  const dispatcher = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+
+  await dispatcher.dispatch(ctx, alice, { type: "join", name: "Alice" });
+  await dispatcher.dispatch(ctx, alice, { type: "chat", text: "Earlier chat" });
+  const sent = broadcasts.at(-1)!.msg;
+  if (sent.type !== "chat") throw new Error("Expected a chat message");
+  expect(await loadChatHistory(storage)).toHaveLength(1);
+
+  const bobWelcome: WelcomeDraft = {
+    type: "welcome",
+    selfId: "bob",
+    players: {},
+    recentChat: [],
+    roomState: {},
+    serverTime: Date.now(),
+  };
+  for (const h of dispatcher.handlers) h.onWelcome?.(ctx, bob, bobWelcome);
+  expect(bobWelcome.recentChat).toEqual([]);
+
+  // Even after a simulated hibernation restart, newly connecting guests still get no history.
+  const restarted = createRoomDispatcher();
+  for (const h of restarted.handlers) await h.onStart?.(ctx);
+  const carol = createFakeRoomConnection("carol").conn;
+  const carolWelcome: WelcomeDraft = {
+    type: "welcome",
+    selfId: "carol",
+    players: {},
+    recentChat: [],
+    roomState: {},
+    serverTime: Date.now(),
+  };
+  for (const h of restarted.handlers) h.onWelcome?.(ctx, carol, carolWelcome);
+  expect(carolWelcome.recentChat).toEqual([]);
+
+  // When the last guest leaves, persisted chat history is cleared so stale messages do not linger.
+  for (const h of dispatcher.handlers) h.onClose?.(ctx, alice.id, 1000);
+  ctx.players.delete(alice.id);
+  await Promise.resolve();
+  expect(await loadChatHistory(storage)).toEqual([]);
+  expect(storage.data.has(STORAGE_CHAT_KEY)).toBe(false);
+
+  // After emptying, reactions referencing the cleared message are ignored.
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob" });
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, { type: "chat_reaction", messageId: sent.message.id, emoji: "☕" });
+  expect(broadcasts).toHaveLength(0);
 });

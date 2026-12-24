@@ -4,7 +4,20 @@ export function MenuIllustration({ recipe }: { recipe: Recipe }) {
   return (
     <svg aria-hidden="true" width="46" height="40" viewBox="0 0 46 40" className="shrink-0">
       <ellipse cx="23" cy="33" rx="19" ry="3.5" fill="#e3cbab" />
-      {recipe.kind === "drink" && (
+      {recipe.iced && (
+        <g strokeLinecap="round">
+          <path d="M12 9h22l-2 22q-9 4-18 0z" fill={recipe.liquid} stroke="#795479" strokeWidth="1.5" />
+          <path d="M13 11q10 5 20 0" fill="none" stroke="#fff5db" strokeWidth="4" />
+          <ellipse cx="23" cy="9" rx="11" ry="4" fill="#ad603a" stroke="#fff7dd" strokeWidth="1.5" />
+          {[16, 22, 28].map(x => (
+            <rect key={x} x={x - 2} y={x === 22 ? 3 : 6} width="5" height="5" rx="1" fill="#c7ecff" stroke="white" transform={`rotate(${x === 22 ? -20 : 18} ${x} 7)`} />
+          ))}
+          <path d="M16 16l1 10" stroke="#fff" strokeWidth="2" />
+          <path d="M22 29l3-10m-2 7-2-3m2 3 4-2" stroke="#416545" fill="none" />
+          <path d="M24 21l2-5" stroke="#693e90" strokeWidth="3" strokeDasharray="1 2" />
+        </g>
+      )}
+      {recipe.kind === "drink" && !recipe.iced && (
         <g strokeLinecap="round">
           <path d="M30 16c15-5 12 12-1 10" fill="none" stroke={recipe.glaze} strokeWidth="4" />
           <path d="M7 14h27c0 14-5 19-13 19S7 28 7 14" fill={recipe.glaze} stroke="#aa794b" />

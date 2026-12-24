@@ -195,9 +195,9 @@ test("Tavern /factory opens the Basement pipeline privately and replaces an open
   const { chat, dialog, send, broadcasts } = await openChat(page);
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
   await send("/FaCtOrY   ");
-  const pipeline = board.getByRole("group", { name: "Factory pipeline" });
+  const pipeline = board.getByRole("combobox", { name: "Stage", exact: true });
   for (const [stage, items] of Object.entries(factory(sampleFeed).lanes)) {
-    await expect(pipeline.getByRole("button", { name: items.length + " " + stage, exact: true })).toBeVisible();
+    await expect(pipeline.getByRole("option", { name: `${stage} (${items.length})`, exact: true })).toBeAttached();
   }
   await expect(board.getByRole("button", { name: "Close" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -299,7 +299,7 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await send("/factory");
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
   const search = board.getByRole("searchbox", { name: "Search factory tasks" });
-  const pipeline = board.getByRole("group", { name: "Factory pipeline" });
+  const pipeline = board.getByRole("combobox", { name: "Stage", exact: true });
 
   // Switch to My Tasks and search across bookmarked live + missing issues.
   await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (2 active)");
@@ -308,9 +308,10 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await page.keyboard.type("cocoa", { delay: 10 });
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
   await expect(board.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
-  await expect(board.locator("article.factory-ticket")).toContainText("Requested by: Maple · tavern · abcd1234");
-  await expect(pipeline.getByRole("button", { name: "1 Blocked", exact: true })).toBeVisible();
-  await expect(pipeline.getByRole("button", { name: "0 Building", exact: true })).toBeVisible();
+  await expect(board.locator("article.factory-ticket")).toContainText("Requested by: Maple");
+  await expect(board.locator("article.factory-ticket")).not.toContainText("abcd1234");
+  await expect(pipeline.getByRole("option", { name: "Blocked (1)", exact: true })).toBeAttached();
+  await expect(pipeline.getByRole("option", { name: "Building (0)", exact: true })).toBeAttached();
   await expect(board).not.toContainText("Issue #999");
 
   // Search for missing bookmarked issue by #number.
@@ -334,7 +335,7 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
 
   // Stage filter + search + two-step Escape.
   await board.getByRole("combobox", { name: "Contributor" }).selectOption("all");
-  await pipeline.getByRole("button", { name: "5 Shipped", exact: true }).click();
+  await pipeline.selectOption({ label: "Shipped (5)" });
   await search.fill("#42");
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
   await expect(board.locator("article.factory-ticket")).toContainText("Find guests across rooms");

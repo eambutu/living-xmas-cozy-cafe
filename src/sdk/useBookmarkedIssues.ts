@@ -19,6 +19,7 @@ export interface BookmarkSnapshot {
   url: string;
   updatedAt: string;
   author: string;
+  hideAuthor: boolean;
   requester?: string;
 }
 
@@ -79,6 +80,8 @@ export function parseBookmarkSnapshots(raw: string | null): Map<number, RoadmapI
         url: canonicalUrl,
         updatedAt,
         author,
+        // Older snapshots have no screening result. Keep the task, not the fallback credit.
+        ...(value.hideAuthor !== false ? { hideAuthor: true } : {}),
         labels: [],
         dependsOn: [],
         ...(requester ? { requester } : {}),
@@ -100,6 +103,7 @@ function toSnapshot(item: RoadmapItem): BookmarkSnapshot {
     url: repoUrl + "/issues/" + item.number,
     updatedAt: item.updatedAt,
     author: item.author,
+    hideAuthor: !!item.hideAuthor,
     ...(item.requester ? { requester: item.requester } : {}),
   };
 }
@@ -110,6 +114,7 @@ function snapshotsEqual(existing: RoadmapItem | undefined, next: RoadmapItem): b
     && existing.area === next.area
     && existing.updatedAt === next.updatedAt
     && existing.author === next.author
+    && existing.hideAuthor === next.hideAuthor
     && existing.requester === next.requester;
 }
 

@@ -60,7 +60,8 @@ export function useRoomTransition(
     }
     step.current = null;
     committed.current = false;
-    setPassage({ from: room, to, throughDoor: !!portal, delay: standMs + (approach.current ? 250 : 0) });
+    const approaching = approach.current && !atThreshold(player.current.position, approach.current.threshold);
+    setPassage({ from: room, to, throughDoor: !!portal, delay: standMs + (approaching ? 250 : 0) });
     return true;
   }, [room, floor, player]);
 

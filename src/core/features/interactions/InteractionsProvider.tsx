@@ -11,6 +11,7 @@ import React, {
   useState,
 } from "react";
 import type { InteractableDefinition, PortalDefinition, Station } from "@/sdk/types";
+import { sharedCounter } from "../../../../party/servings";
 import { seatRoute, stationRoute } from "../../floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "../../interactions";
 import { useCatClock } from "../../useCafeCat";
@@ -37,7 +38,7 @@ export interface InteractionsContextValue {
   registerRoomProp: (prop: RoomProp) => () => void;
   primary: Target | null;
   hint: Target | null;
-  interact: (target: Target) => void;
+  interact: (target: Target, fromSheet?: boolean) => void;
 }
 
 const InteractionsContext = createContext<InteractionsContextValue | null>(null);
@@ -182,6 +183,9 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
         fireplace,
         roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
         catAway,
+        activeRoom.servingSpots && !disabledSlugs.has(sharedCounter)
+          ? allInteractables.find(item => item.slug === sharedCounter && item.roomSlug !== activeRoom.slug)
+          : undefined,
       ),
     [
       selfPlayer,
@@ -189,6 +193,8 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
       floor,
       portals,
       activeRoom,
+      allInteractables,
+      disabledSlugs,
       roomInteractables,
       canCollect,
       settings,
@@ -201,8 +207,12 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
   );
 
   const interact = useCallback(
-    (target: Target) => {
-      if (activeInteractableSlug || activePortalPrompt || departing) return;
+    (target: Target, fromSheet = false) => {
+      if (activePortalPrompt || departing) return;
+      if (activeInteractableSlug) {
+        if (!fromSheet || target.kind !== "station" || target.item.slug !== activeInteractableSlug) return;
+        setActiveInteractableSlug(null);
+      }
       if (
         target.kind === "portal" &&
         target.built &&

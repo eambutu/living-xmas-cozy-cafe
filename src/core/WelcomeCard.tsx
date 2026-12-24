@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { guestName, MAX_NAME_LENGTH } from "../../party/protocol";
 import { HouseMark } from "@/sdk/Menu";
 import { useRoomTransport } from "./transport/RoomTransportContext";
@@ -16,7 +16,7 @@ export function WelcomeCard() {
   const input = useRef<HTMLInputElement>(null);
   const trimmed = guestName(name);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) input.current?.focus();
   }, []);
 

@@ -311,7 +311,7 @@ export function useLocalPlayer(
     send({
       type: "join", visitorId: current.current.visitorId, wispAgeMs, gait: current.current.gait, away: current.current.away,
       nametagStatus: current.current.nametagStatus,
-      preferredActivity: current.current.preferredActivity, snowballsOff: current.current.snowballsOff,
+      preferredActivity: current.current.preferredActivity,
       ...(carriedSnowball
         ? { snowball: carriedSnowball.snowball, snowballRemainingMs: carriedSnowball.remainingMs }
         : {}),

@@ -136,9 +136,9 @@ function outOfBounds(tile: Tile) {
 export function createGame(options?: GameOptions): Round {
   const twoPlayer = options?.players === 2;
   const chain1 = twoPlayer
-    ? [3, 2, 1].map(x => ({ x, y: 6 }))
+    ? [3, 2, 1].map(x => ({ x, y: 4 }))
     : [5, 4, 3, 2].map(x => ({ x, y: 6 }));
-  const chain2 = twoPlayer ? [12, 13, 14].map(x => ({ x, y: 6 })) : [];
+  const chain2 = twoPlayer ? [12, 13, 14].map(x => ({ x, y: 8 })) : [];
   let prev1 = chain1.slice();
   let prev2 = chain2.slice();
   const queue1: Direction[] = [];

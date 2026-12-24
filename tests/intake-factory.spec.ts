@@ -229,7 +229,7 @@ test("Factory looks up an unsaved receipt without storing a shipped snapshot", a
   await button("Send request to factory").click();
   await button("View in Factory").click();
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
-  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible({ timeout: 15_000 });
+  await expect(board.getByRole("option", { name: "Shipped (1)", exact: true })).toBeAttached({ timeout: 15_000 });
   await expect(board).toContainText("Not saved on this browser");
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarkSnapshotKey)).toBeNull();
 });
@@ -268,7 +268,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (1 active)");
   await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
   await expect(board.getByRole("link", { name: /#123.*Fold paper cranes/ })).toHaveAttribute("href", url);
-  await expect(board.getByRole("button", { name: "1 Intake" })).toBeVisible();
+  await expect(board.getByRole("option", { name: "Intake (1)", exact: true })).toBeAttached();
   await expect(board).not.toContainText(prompt);
   await page.screenshot({ path: "smoke-screenshots/my-tasks.png" });
   issues = [];
@@ -278,7 +278,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await expect(board.getByRole("link", { name: /Issue #123/ })).toHaveAttribute("href", url);
   await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (0 active)");
   await expect(board.getByRole("combobox", { name: "Contributor" })).toHaveValue("mine");
-  await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
+  await expect(board.getByRole("option", { name: "Shipped (0)", exact: true })).toBeAttached();
   await expect(board).not.toContainText(prompt);
   await page.screenshot({ path: "smoke-screenshots/my-tasks-unknown.png" });
   expect(broadcasts).toEqual([wisp]);
@@ -583,9 +583,9 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   }, { key: bookmarks, item: older });
   await page.goto("/?open=world-feed");
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
-  await board.getByRole("button", { name: "1 Declined" }).click();
+  await board.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Declined (1)" });
   await expect(board.getByRole("heading", { name: "Declined" })).toBeVisible();
-  await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
+  await expect(board.getByRole("option", { name: "Shipped (0)", exact: true })).toBeAttached();
   const card = board.getByRole("article").filter({ hasText: prompt });
   const toggle = card.getByRole("button", { name: /Why it was closed/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -602,16 +602,16 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (0 active)");
   await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
-  await expect(board.getByRole("button", { name: "2 Declined" })).toBeVisible();
-  await expect(board.getByRole("button", { name: "0 Shipped" })).toBeVisible();
+  await expect(board.getByRole("option", { name: "Declined (2)", exact: true })).toBeAttached();
+  await expect(board.getByRole("option", { name: "Shipped (0)", exact: true })).toBeAttached();
   await expect(board.getByRole("heading", { name: "Shipped" })).toHaveCount(0);
   const olderCard = board.getByRole("article").filter({ hasText: older.title });
   await expect(olderCard.getByRole("blockquote")).toBeHidden();
   await olderCard.getByRole("button", { name: /Why it was closed/ }).click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByRole("blockquote")).toBeVisible();
   await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(card.getByRole("blockquote")).toBeHidden();
   await toggle.press("Enter");
   await expect(card.getByRole("blockquote")).toBeVisible();
@@ -663,8 +663,8 @@ test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped sna
   await expect(board.getByRole("combobox", { name: "Contributor" })).toBeVisible();
   await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
 
-  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
-  await expect(board.getByRole("button", { name: "1 Queued" })).toBeVisible();
+  await expect(board.getByRole("option", { name: "Shipped (1)", exact: true })).toBeAttached();
+  await expect(board.getByRole("option", { name: "Queued (1)", exact: true })).toBeAttached();
   await expect(board.getByRole("link", { name: /#260.*Add fireplace poker/ })).toHaveAttribute("href", repoUrl + "/issues/260");
   await expect(board.getByRole("link", { name: /#262.*Wave to neighbors/ })).toHaveAttribute("href", repoUrl + "/issues/262");
   await expect(board).toContainText("Status unknown · not in the current feed");
@@ -673,15 +673,16 @@ test("My Tasks resolves older bookmarked issues via ?ids= and caches Shipped sna
 
   const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "{}"), bookmarkSnapshotKey);
   expect(Object.keys(cached)).toEqual(["260"]);
-  expect(cached["260"]).toMatchObject({ number: 260, title: "Add fireplace poker", status: "Shipped", area: "Rooms" });
+  expect(cached["260"]).toMatchObject({ number: 260, title: "Add fireplace poker", status: "Shipped", area: "Rooms", hideAuthor: false });
 
   // After reload with lookup unavailable, the cached Shipped snapshot stays resolved without re-querying #260.
   lookupAvailable = false;
   requestedIds.length = 0;
   await page.reload();
   await board.getByRole("combobox", { name: "Contributor" }).selectOption("mine");
-  await expect(board.getByRole("button", { name: "1 Shipped" })).toBeVisible();
+  await expect(board.getByRole("option", { name: "Shipped (1)", exact: true })).toBeAttached();
   await expect(board.getByRole("link", { name: /#260.*Add fireplace poker/ })).toBeVisible();
+  await expect(board).toContainText("Requested by: eambutu");
   await expect(board.getByRole("link", { name: /Issue #262/ })).toBeVisible();
   await expect(board.getByRole("link", { name: /Issue #999/ })).toBeVisible();
   expect(requestedIds).toEqual(["262,999"]);

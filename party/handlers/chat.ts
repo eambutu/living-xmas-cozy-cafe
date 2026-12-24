@@ -4,6 +4,7 @@ import { isChatEmoji, removeGuestReactions, setChatReaction, type SpatialChatMes
 import type { Vec3 } from "../protocol/common";
 import {
   MAX_CHAT_HISTORY,
+  clearChatHistory,
   loadChatHistory,
   sanitizeMessageBody,
   saveChatHistory,
@@ -14,6 +15,7 @@ const CHAT_COOLDOWN_MS = 600;
 const REACTION_COOLDOWN_MS = 350;
 
 export function createChatHandler(): RoomFeatureHandler {
+  // Retained only for in-session reactions; never replayed to newly arriving guests.
   let recentChat: SpatialChatMessage[] = [];
   const lastChatAt = new Map<string, number>();
 
@@ -23,12 +25,17 @@ export function createChatHandler(): RoomFeatureHandler {
     async onStart(ctx) {
       recentChat = await loadChatHistory(ctx.storage);
     },
-    onWelcome(_ctx, _conn, welcome) {
-      welcome.recentChat = recentChat;
-    },
     onClose(ctx, connId) {
       lastChatAt.delete(connId);
       ctx.clearCooldown("reaction:" + connId);
+      const remainingPlayers = ctx.players.size - (ctx.players.has(connId) ? 1 : 0);
+      if (remainingPlayers === 0) {
+        if (recentChat.length > 0) {
+          recentChat = [];
+          void clearChatHistory(ctx.storage);
+        }
+        return;
+      }
       const remaining = removeGuestReactions(recentChat, connId);
       if (remaining !== recentChat) {
         recentChat = remaining;

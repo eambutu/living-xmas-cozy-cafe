@@ -3,6 +3,7 @@ import { useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { falloff } from "@/sdk/model";
 import { usePainting } from "@/sdk/painting";
+import type { Vec3 } from "@/sdk/types";
 import { canStand, type Floor } from "../floor";
 import { star } from "./shapes";
 
@@ -38,11 +39,12 @@ function trace(out: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3, time:
   out.lerp(to, dash);
 }
 
-export function IdeaWisp({ actor, floor, basement, onDone }: {
+export function IdeaWisp({ actor, floor, basement, onDone, restingSpot }: {
   actor: RefObject<THREE.Group | null>;
   floor: Floor;
   basement: boolean;
   onDone: () => void;
+  restingSpot?: Vec3;
 }) {
   const light = useRef<THREE.Group>(null);
   const trail = useRef<THREE.InstancedMesh>(null);
@@ -75,6 +77,7 @@ export function IdeaWisp({ actor, floor, basement, onDone }: {
       if (!reduced) {
         if (basement) globe.current = scene.getObjectByName("basement-disco-ball") ?? null;
         if (globe.current) globe.current.getWorldPosition(landing);
+        else if (restingSpot) landing.fromArray(restingSpot);
         else aim(actor.current, floor, origin, landing);
         launched.current = true;
       }

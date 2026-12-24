@@ -405,7 +405,7 @@ function SnowballMeltBar({ meltsAt, roomSlug, serverNow }: {
 }
 
 export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) => void }) {
-  const { selfPlayer, players, taste, tasting } = usePresence();
+  const { selfPlayer, players, taste, tasting, freshenUp } = usePresence();
   const { setActivity, workspaceFull, snowballs, activeSnowball, hasSnowballTarget, snowballTarget, nextSnowballTarget } = useActivities();
   const {
     primary, targets, interact, nearestInteractable, activeInteractableSlug,
@@ -414,8 +414,26 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   const { stand, autoWalk } = useMovement();
   const { heldConsumable: item, canCollect, collectOrder, canServeClosedBar } = useServingsStore();
   const { disabledSlugs, emitNamespaceEvent, connected, roomSlug, serverNow, send } = useRoomTransport();
+  const wispsAt = connected ? selfPlayer.wispsAt : undefined;
+  const [wispReadyAt, setWispReadyAt] = useState<number | undefined>(undefined);
+  const wispsVisible = wispsAt !== undefined && (serverNow() >= wispsAt || wispReadyAt === wispsAt);
+  useEffect(() => {
+    if (wispsAt === undefined || wispsVisible) return;
+    let timer = 0;
+    const schedule = () => {
+      const remaining = wispsAt - serverNow();
+      if (remaining <= 0) {
+        setWispReadyAt(wispsAt);
+        return;
+      }
+      // Recheck every second so server clock resyncs or tab wakeups cannot strand the timer.
+      timer = window.setTimeout(schedule, Math.min(remaining, 1_000));
+    };
+    timer = window.setTimeout(schedule, Math.max(0, Math.min(wispsAt - serverNow(), 1_000)));
+    return () => window.clearTimeout(timer);
+  }, [wispsAt, wispsVisible, serverNow]);
   const snowAction = useRef<HTMLButtonElement>(null);
-  const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
+  const snowball = connected && !selfPlayer.away ? activeSnowball : undefined;
   const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
   const target = snowballTarget ? players[snowballTarget] : undefined;
   const cooling = snowballs.some((ball) => ball.senderId === selfPlayer.id || ball.targetId === snowballTarget);
@@ -509,7 +527,7 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   ]);
 
   if (activeInteractableSlug || activePortalPrompt) return null;
-  if (!seatId && !item && !lighter && !pickup && !ticket && !snowball) return null;
+  if (!seatId && !item && !lighter && !pickup && !ticket && !snowball && !wispsVisible) return null;
   return (
     <div
       data-player-actions
@@ -591,6 +609,23 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
               <span key={i} className={`size-1.5 rounded-full transition-colors duration-500 ${i < remaining ? "bg-[#ffd18a]" : "bg-white/25"}`} />
             ))}
           </span>
+        </button>
+      )}
+      {wispsVisible && (
+        <button
+          type="button"
+          data-testid="quick-freshen-button"
+          title="Clear your wisps for everyone"
+          className={actionStyle}
+          onClick={freshenUp}
+        >
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+            <rect x="2" y="11" width="20" height="10" rx="5" fill="currentColor" fillOpacity="0.18" />
+            <path d="M6 15q.5-1 2-1h5" />
+            <circle cx="9" cy="6" r="2" fill="currentColor" fillOpacity="0.18" />
+            <circle cx="16.5" cy="4" r="2.5" fill="currentColor" fillOpacity="0.18" />
+          </svg>
+          Freshen up
         </button>
       )}
     </div>

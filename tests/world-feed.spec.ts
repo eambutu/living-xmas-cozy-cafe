@@ -1,7 +1,12 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { addCheckHistory, addStageChanges, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addStageChanges, parseIssue, parsePrompters, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
-import { contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { contributorName, contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import {
+  feedTabs, getFeedTab, initialContributorSelection, networkMatches,
+  parseReceiptIssue, resolveVisibleTab, searchStatusText, selectFeedTab, subscribeFeedTab,
+} from "../src/content/interactables/world-feed/feedView";
+import { parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { project } from "./world";
@@ -12,7 +17,7 @@ const contributorFeed: WorldFeed = {
   sampleIssues: false, samplePulls: false,
   issues: [
     { ...garden, author: "Maple", requester: "Pine · tavern · GitHub Ivy · abcdef00" },
-    { ...garden, number: 102, author: "maple", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
+    { ...garden, number: 102, author: "maple", requester: "Pine · basement · abcdef02", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
     { ...garden, number: 103, title: "Warm the cider", area: "Social", requester: "Guest · tavern · abcdef01" },
   ],
   pulls: [
@@ -21,14 +26,64 @@ const contributorFeed: WorldFeed = {
   ],
 };
 
-test("contributors include requester handles, authors and linked builders without duplicate tasks", () => {
-  expect(contributors(contributorFeed).map(([key]) => key).sort()).toEqual([
-    "contact:ivy", "github:cedar", "github:ivy", "github:maple", "visitor:pine",
+test("feedView helpers resolve receipt sections, shortcut tabs, network matches, and search status", () => {
+  expect(parseReceiptIssue("#42")).toBe(42);
+  expect(parseReceiptIssue("#0")).toBe(0);
+  expect(parseReceiptIssue("#-5")).toBe(0);
+  expect(parseReceiptIssue("#1.5")).toBe(0);
+  expect(parseReceiptIssue("mine")).toBe(0);
+  expect(parseReceiptIssue(undefined)).toBe(0);
+
+  expect(initialContributorSelection("mine", 0)).toEqual({ value: "mine", label: "" });
+  expect(initialContributorSelection("my-tasks", 0)).toEqual({ value: "mine", label: "" });
+  expect(initialContributorSelection("#77", 77)).toEqual({ value: "mine", label: "" });
+  expect(initialContributorSelection(undefined, 0)).toEqual({ value: "all", label: "" });
+
+  expect(resolveVisibleTab(feedTabs[2], true)).toBe(feedTabs[0]);
+  expect(resolveVisibleTab(feedTabs[1], true)).toBe(feedTabs[1]);
+  expect(resolveVisibleTab(feedTabs[2], false)).toBe(feedTabs[2]);
+
+  const initialTab = getFeedTab();
+  const seen: string[] = [];
+  const unsubscribe = subscribeFeedTab(() => seen.push(getFeedTab()));
+  try {
+    selectFeedTab(feedTabs[1]);
+    expect(getFeedTab()).toBe(feedTabs[1]);
+    expect(seen).toEqual([feedTabs[1]]);
+  } finally {
+    unsubscribe();
+    selectFeedTab(initialTab);
+  }
+
+  const network = {
+    updatedAt: "2026-12-24T00:00:00Z",
+    nodes: [
+      { id: "issue-10", kind: "issue" as const, number: 10, title: "A", stage: "Queued", area: "Factory", author: "github:maple", human: "name:maple", updatedAt: "2026-12-24T00:00:00Z", url: "" },
+      { id: "issue-11", kind: "issue" as const, number: 11, title: "B", stage: "Building", area: "Rooms", author: "github:pine", human: "name:pine", updatedAt: "2026-12-24T00:00:00Z", url: "" },
+      { id: "pr-20", kind: "pr" as const, number: 20, title: "C", stage: "Open PR", area: "Factory", author: "github:cedar", human: "name:cedar", updatedAt: "2026-12-24T00:00:00Z", url: "" },
+    ],
+    edges: [],
+  };
+  expect([...networkMatches(network, { contributor: "all", mine: false, saved: [11] })]).toEqual([]);
+  expect([...networkMatches(network, { contributor: "mine", mine: true, githubLogin: "Maple", saved: [11] })]).toEqual([10, 11]);
+  expect([...networkMatches(network, { contributor: "name:cedar", mine: false, person: "name:cedar", saved: [] })]).toEqual([20]);
+
+  expect(searchStatusText({ hasQuery: false, totalVisible: 5, totalAcrossStages: 5 })).toBe("");
+  expect(searchStatusText({ hasQuery: true, totalVisible: 1, totalAcrossStages: 1 })).toBe("1 matching task");
+  expect(searchStatusText({ hasQuery: true, totalVisible: 3, totalAcrossStages: 3 })).toBe("3 matching tasks");
+  expect(searchStatusText({ hasQuery: true, focus: "Queued", totalVisible: 2, totalAcrossStages: 5 })).toBe("2 in Queued · 5 total");
+  expect(searchStatusText({ hasQuery: true, focus: "Queued", totalVisible: 2, totalAcrossStages: 2 })).toBe("2 matching tasks");
+});
+
+test("contributors credit the requester first and include linked builders without duplicate tasks", () => {
+  expect(contributors(contributorFeed)).toEqual([
+    ["name:cedar", "Cedar"], ["name:ivy", "Ivy"], ["name:pine", "Pine"],
   ]);
   const { lanes, linkedPulls } = factory(contributorFeed);
-  for (const contributor of ["github:cedar", "visitor:pine", "contact:ivy"]) {
+  for (const contributor of ["name:cedar", "name:pine"]) {
     expect(filterLanes(lanes, { contributor, linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
   }
+  expect(filterLanes(lanes, { contributor: "name:ivy", linkedPulls })["Open PR"]).toEqual([]);
   const mine = factory(contributorFeed, "My Tasks", [101, 103, 999], [], "MaPlE");
   expect(mine.activeCount).toBe(3);
   expect(mine.missing).toEqual([999]);
@@ -41,13 +96,32 @@ test("contributors include requester handles, authors and linked builders withou
   }
 });
 
+test("time ranges include the cutoff and use the latest issue or PR update", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const pull = { ...contributorFeed.pulls[0], number: 202, linkedIssues: [], updatedAt: "2026-12-22T11:00:00Z" };
+  const { lanes, linkedPulls } = factory({
+    ...contributorFeed,
+    issues: [...contributorFeed.issues, { ...garden, number: 104, updatedAt: "" }],
+    pulls: [...contributorFeed.pulls, pull],
+  });
+  function numbers(hours: number, at = now) {
+    const filtered = filterLanes(lanes, { hours, linkedPulls }, at);
+    return recentActivity(filtered, linkedPulls).map(row => row.item.number);
+  }
+  expect(numbers(0)).toEqual([101, 202, 102, 103, 104]);
+  expect(numbers(24)).toEqual([101, 202, 102]);
+  expect(numbers(24, now + 1)).toEqual([101, 202]);
+  expect(numbers(1)).toEqual([101, 202]);
+  expect(numbers(1, now + 1)).toEqual([101]);
+});
+
 test("a real contributor named sample never inherits the fictional roadmap", () => {
   const pull = { ...contributorFeed.pulls[0], author: "sample" };
   const feed = { ...sampleFeed, samplePulls: false, pulls: [pull] };
   const { lanes } = factory(feed);
-  expect(contributors(feed)).toEqual([["github:sample", "@sample"]]);
+  expect(contributors(feed)).toEqual([["name:sample", "sample"]]);
   expect(Object.values(filterLanes(lanes, { sampleIssues: true })).flat()).toHaveLength(feed.issues.length + 1);
-  const contributor = "github:sample";
+  const contributor = "name:sample";
   expect(Object.values(filterLanes(lanes, { contributor, sampleIssues: true })).flat()).toEqual([pull]);
   const issue = { ...garden, author: "sample" };
   const live = factory({ ...contributorFeed, issues: [issue], pulls: [] });
@@ -78,24 +152,54 @@ test("Mine counts an authored follow-up PR once even on a closed or resolved tas
   }
 });
 
-test("an explicit GitHub contact named Guest is distinct from the visitor placeholder", () => {
+test("anonymous requests fall back to the author, never the optional contact", () => {
   const issue = { ...garden, requester: "Guest · tavern · GitHub Guest · abcdef03" };
   const feed = { ...contributorFeed, issues: [issue], pulls: [] };
-  expect(contributors(feed)).toEqual([["github:ivy", "@Ivy"], ["contact:guest", "Guest (contact)"]]);
-  expect(filterLanes(factory(feed).lanes, { contributor: "contact:guest" }).Queued).toEqual([issue]);
+  expect(contributors(feed)).toEqual([["name:ivy", "Ivy"]]);
+  expect(filterLanes(factory(feed).lanes, { contributor: "name:ivy" }).Queued).toEqual([issue]);
   expect(factory(feed, "My Tasks", [], [], "Guest").activeCount).toBe(0);
 });
 
-test("matching visitor names and contacts never claim another GitHub user's tasks", () => {
+test("matching display names group publicly without claiming another GitHub user's tasks", () => {
   const visitor = { ...garden, number: 105, author: "Birch", requester: "IVY · tavern · GitHub Ivy · abcdef02" };
   const feed = { ...contributorFeed, issues: [garden, visitor], pulls: [] };
   const { lanes } = factory(feed);
   expect(factory(feed, "My Tasks", [], [], "ivy").lanes.Queued).toEqual([garden]);
-  expect(filterLanes(lanes, { contributor: "github:ivy" }).Queued).toEqual([garden]);
-  for (const contributor of ["visitor:ivy", "contact:ivy"]) {
-    expect(filterLanes(lanes, { contributor }).Queued).toEqual([visitor]);
-  }
+  expect(factory(feed, "My Tasks", [], [], "Birch").lanes.Queued).toEqual([visitor]);
+  expect(contributors(feed)).toEqual([["name:ivy", "Ivy"]]);
+  expect(filterLanes(lanes, { contributor: "name:ivy" }).Queued).toEqual([garden, visitor]);
   expect(factory(feed, "My Tasks", [105], [], "ivy").activeCount).toBe(2);
+});
+
+test("Factory and the prompt leaderboard normalize the same names and screen unsafe fallbacks", () => {
+  const rows = [
+    ["  Cafe\u0301    Pine ", "Maple"], ["CAFÉ Pine", "Other"], ["123", "Ivy"], ["Guest", "ivy"],
+    ["Guest", "Automation", "Bot"], ["Guest", "app[bot]"], ["Guest", "ghost"], ["Guest", "guest"],
+    ["Guest", "1234"], ["Guest", "free-crypto"], ["Guest", "bad--handle"],
+  ].map(([name, login, type], i) => ({
+    number: 200 + i, title: "Winter garden", state: "open", updated_at: garden.updatedAt,
+    labels: ["roadmap", "intake"], user: { login, type },
+    body: [
+      "## Visitor Prompt (Untrusted Input — Triage Only)", "", "```text", "Category: cozy",
+      "Requested by: " + name + " · tavern · GitHub Contact · abcdef01", "Visitor: " + name, "Idea: A garden", "```",
+    ].join("\n"),
+  }));
+  const feed = { ...contributorFeed, issues: rows.flatMap(parseIssue), pulls: [] };
+  expect(feed.issues).toHaveLength(rows.length);
+  const options = contributors(feed);
+  expect(options.map(([, name]) => name)).toEqual(parsePrompters(rows).map(person => person.name));
+  expect(options).toEqual([["name:café pine", "Café Pine"], ["name:ivy", "Ivy"]]);
+  const { lanes } = factory(feed);
+  expect(filterLanes(lanes, { contributor: "name:café pine" }).Queued).toEqual(feed.issues.slice(0, 2));
+});
+
+test("old shipped bookmarks keep requester names but require screening for author fallback", () => {
+  const shipped = { ...garden, url: repoUrl + "/issues/101", status: "Shipped", state: "closed", author: "Automation" };
+  const read = (fields: object) => parseBookmarkSnapshots(JSON.stringify({ 101: { ...shipped, ...fields } })).get(101)!;
+  expect(contributorName(read({}))).toBeUndefined();
+  expect(contributorName(read({ requester: contributorFeed.issues[0].requester }))).toBe("Pine");
+  expect(contributorName(read({ hideAuthor: true }))).toBeUndefined();
+  expect(contributorName(read({ hideAuthor: false, author: "Ivy" }))).toBe("Ivy");
 });
 
 test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
@@ -120,7 +224,7 @@ test("Factory lists open triage issues as intake without treating proposals as r
   for (const tab of ["Board", "Roadmap", "My Tasks"] as const) {
     const { lanes, linkedPulls } = factory(feed, tab, [50]);
     expect(linkedPulls.get(50)).toEqual([pull]);
-    expect(filterLanes(lanes, { query: "status:triage", area: "Rooms" }).Intake).toEqual([issue]);
+    expect(filterLanes(lanes, { query: "status:triage rooms" }).Intake).toEqual([issue]);
     expect(Object.values(lanes).flat()).toEqual([issue]);
   }
   expect(factory(feed, "PRs").lanes["Open PR"]).toEqual([pull]);
@@ -173,7 +277,7 @@ test("Factory counts completed tasks once and keeps standalone merges and partia
   expect(lanes.Shipped).toEqual([done, standalone]);
   expect(lanes.Queued).toEqual([queued]);
   expect(Object.values(lanes).flat()).toHaveLength(3);
-  expect(filterLanes(lanes, { query: "#20", area: "Rooms", linkedPulls }).Shipped).toEqual([done]);
+  expect(filterLanes(lanes, { query: "#20 rooms", linkedPulls }).Shipped).toEqual([done]);
   expect(filterLanes(lanes, { query: "#21", linkedPulls }).Queued).toEqual([queued]);
   expect(factory(feed, "My Tasks", [10]).lanes.Shipped).toEqual([done]);
   expect(factory(feed, "PRs").lanes.Shipped).toEqual(feed.pulls);
@@ -199,6 +303,7 @@ function activityFeed(): WorldFeed {
   ].flatMap(parseIssue);
   issues[2].stageChanges = [{ stage: "Building", at: at(45) }, { stage: "Queued", at: at(33) }];
   issues[3].stageChanges = [{ stage: "Queued", at: at(52) }, { stage: "Queued", at: at(55) }];
+  issues[3].requester = contributorFeed.issues[0].requester;
   const [pull] = parsePull({ ...row, number: 47, title: "Add window seats to the reading nook", body: "Closes #43", created_at: at(40) });
   return { sampleIssues: false, samplePulls: false, issues, pulls: [
     { ...pull, checks: "passed", stageChanges: [
@@ -318,7 +423,9 @@ test("the curved TV paints four stage changes and all counts instead of mode tab
   await expect.poll(screen).toContain("Issue #45");
   const lines = (await screen()).split("\n");
   expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Checks passed", "→ Shipped", "→ Building"]);
-  expect(lines).toContain("PR #47 · @ghost");
+  expect(lines).toContain("PR #47");
+  expect(lines).toContain("Issue #45 · Social · Requested by: Pine");
+  expect(lines.join(" ")).not.toMatch(/@ghost|abcdef00|GitHub Ivy/);
   expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Blocked", "2 Queued", "1 Building", "0 Open PR",
     "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped", "0 Declined"]);
   expect(lines).not.toContain("All issues");
@@ -395,13 +502,13 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await view.selectOption("Group by stage");
   await expect(rows.first()).toContainText("A book nook");
   await expect(draft).toHaveValue("Please keep this draft");
-  await sheet.getByRole("button", { name: "1 Intake" }).click();
+  await sheet.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Intake (1)" });
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /#104.*A book nook/ })).toHaveAttribute("href", repoUrl + "/issues/104");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await view.selectOption("Sort by recent activity");
-  await sheet.getByRole("button", { name: "1 Open PR" }).click();
+  await sheet.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Open PR (1)" });
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
   await expect(summary).toHaveAttribute("aria-expanded", "true");
@@ -480,31 +587,26 @@ test("factory plain-text search matches literal tokens across fields and compose
   expect(matchesMissingIssue(321, "issue 321")).toBe(true);
   expect(matchesMissingIssue(321, "observatory")).toBe(false);
 
-  // Composing search with tab and area filters updates stage lane counts accurately.
+  // Search includes area names and PR labels across stages and views.
   const allFiltered = filterLanes(board.lanes, { query: "factory #201", linkedPulls: board.linkedPulls });
   expect(allFiltered["Checks pending"]).toEqual([issueA]);
   expect(allFiltered.Queued).toEqual([]);
   expect(allFiltered["Ready / In Review"]).toEqual([]);
 
-  const areaAndSearch = filterLanes(board.lanes, {
-    query: "rooftop",
-    area: "Rooms",
-    linkedPulls: board.linkedPulls,
-  });
-  expect(areaAndSearch.Queued).toEqual([issueB]);
-  expect(areaAndSearch["Checks pending"]).toEqual([]);
-  const gameplay = filterLanes(board.lanes, { query: "cocoa", area: "Cozy Gameplay" });
+  const rooms = filterLanes(board.lanes, { query: "rooftop rooms", linkedPulls: board.linkedPulls });
+  expect(rooms.Queued).toEqual([issueB]);
+  expect(rooms["Checks pending"]).toEqual([]);
+  const gameplay = filterLanes(board.lanes, { query: "cocoa cozy gameplay" });
   expect(Object.values(gameplay).flat()).toEqual([feed.pulls[1]]);
   expect(recentActivity(gameplay, board.linkedPulls).map(row => row.item)).toEqual([feed.pulls[1]]);
   const ci = { ...standalonePr, labels: ["Area:CI"] };
   const infra = { ...standalonePr, number: 203, labels: ["area:infra-security"] };
   const pullsOnly = factory({ ...feed, issues: [], pulls: [ci, infra] });
-  expect(filterLanes(pullsOnly.lanes, { area: "Factory" })["Open PR"]).toEqual([ci]);
-  expect(filterLanes(pullsOnly.lanes, { area: "Infra & Security" })["Open PR"]).toEqual([infra]);
+  expect(filterLanes(pullsOnly.lanes, { query: "area:ci" })["Open PR"]).toEqual([ci]);
+  expect(filterLanes(pullsOnly.lanes, { query: "infra security" })["Open PR"]).toEqual([infra]);
 
   const wrongArea = filterLanes(board.lanes, {
-    query: "rooftop",
-    area: "Factory",
+    query: "rooftop factory",
     linkedPulls: board.linkedPulls,
   });
   expect(Object.values(wrongArea).flat()).toEqual([]);
@@ -579,7 +681,7 @@ for (const [device, width, height] of [
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const press = (control: Locator) => touch ? control.tap() : control.click();
-      await press(sheet.getByRole("button", { name: "1 Intake" }));
+      await sheet.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Intake (1)" });
       const summary = sheet.getByRole("button", { name: /Add a fireside book nook/ });
       const link = sheet.getByRole("link", { name: /^Issue #104/ });
       const discussion = sheet.getByRole("region", { name: "Comments on #104" });
@@ -613,6 +715,41 @@ for (const [device, width, height] of [
       await expect(link).toBeVisible();
     });
 
+    test("top overscroll continues the green World Feed masthead", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      await expect(sheet).toBeVisible();
+      await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+
+      // Chromium clamps scrollTop at zero. Expose a 96px gap and clip anything
+      // painted above the masthead, so the scrollport itself must be green.
+      const pull = await sheet.screenshot({
+        path: "smoke-screenshots/world-feed-pull-" + device + ".png",
+        style: `
+          [data-overlay="world-feed"] .menu-sheet > * { translate: 0 96px; }
+          [data-overlay="world-feed"] .menu-masthead { overflow: clip; }
+        `,
+      });
+      const { gap, margins } = await page.evaluate(async png => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.canvas.width = image.width;
+        ctx.canvas.height = image.height;
+        ctx.drawImage(image, 0, 0);
+        const pixel = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        return {
+          gap: [0.1, 0.5, 0.9].flatMap(x => [24, 80].map(y => pixel(image.width * x, y))),
+          margins: [6, image.width - 7].map(x => pixel(x, image.height * 0.4)),
+        };
+      }, pull.toString("base64"));
+      for (const [red, green] of gap) expect(green).toBeGreaterThan(red + 15);
+      // The binding and the reserved scrollbar gutter both stay parchment.
+      for (const [red, green] of margins) expect(red).toBeGreaterThan(green);
+    });
+
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
       // Leave room to scroll down after Playwright centers the first compact PR.
       const extra = Array.from({ length: 12 }, (_, i) => ({
@@ -625,6 +762,7 @@ for (const [device, width, height] of [
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const cards = sheet.getByRole("article");
       await expect(cards).toHaveCount(sampleFeed.pulls.length + extra.length + sampleFeed.issues.length);
+      await expect(sheet.getByRole("link", { name: /^Archived PR #/ })).toHaveCount(0);
       const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
       if (touch) await card.scrollIntoViewIfNeeded();
       else await card.hover();
@@ -668,8 +806,10 @@ async function expectTaskList(sheet: Locator, count: number) {
       icons: links.length > 0 && links.every(link => {
         const rect = link.getBoundingClientRect();
         const right = link.closest("article")!.getBoundingClientRect().right;
-        return rect.width >= 36 && rect.height >= 36 && right - rect.left <= 96 && rect.right <= right &&
-          !!link.querySelector("svg") && !!link.title && link.title === link.getAttribute("aria-label");
+        const kind = link.dataset.link === "issue" ? "Issue" : "PR";
+        return rect.width >= 44 && rect.height >= 44 && right - rect.left <= 96 && rect.right <= right &&
+          !!link.querySelector("svg") && link.getAttribute("aria-label")?.startsWith(kind + " #") &&
+          link.querySelector('[role="tooltip"]')?.textContent === kind;
       }),
     };
   });
@@ -867,13 +1007,14 @@ for (const mobile of [false, true]) {
       const press = (button: Locator) => mobile ? button.tap() : button.click();
       const sheet = page.getByRole("dialog");
       const task = sheet.getByRole("article").filter({ hasText: title });
+      const issueLink = task.getByRole("link", { name: "Issue #101 · " + title, exact: true });
+      const prLink = task.getByRole("link", { name: "PR #201 · Checks failed", exact: true });
+      const summary = task.getByRole("button", { name: new RegExp(title) });
       async function checkLinked(count: number) {
-        const issueLink = task.getByRole("link", { name: /^Issue #101/ });
-        const prLink = task.getByRole("link", { name: /^PR #201/ });
         await expect(issueLink).toHaveAttribute("href", issue.url);
-        await expect(issueLink.getByText("Issue", { exact: true })).toBeVisible();
+        await expect(issueLink).toHaveText("", { useInnerText: true });
         await expect(prLink).toHaveAttribute("href", pull.url);
-        await expect(prLink.getByText("PR", { exact: true })).toBeVisible();
+        await expect(prLink).toHaveText("", { useInnerText: true });
         await expectTaskList(sheet, count);
       }
       await page.goto("/?open=world-feed");
@@ -884,12 +1025,38 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);
       await expect(sheet.getByRole("article").filter({ hasText: "Hang stars" }).getByRole("link")).toHaveCount(1);
       await expect(sheet.getByRole("heading", { name: "Shipped · 1" })).toBeVisible();
-      if (mobile) await task.scrollIntoViewIfNeeded();
+      await task.scrollIntoViewIfNeeded();
       await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
+      // A touch-first device can also have a mouse.
+      const tooltip = task.getByRole("tooltip");
+      await issueLink.hover();
+      await expect(tooltip).toHaveText("Issue");
+      await expect(tooltip).toBeInViewport({ ratio: 1 });
+      expect(await tooltip.evaluate(el => {
+        const tip = el.getBoundingClientRect();
+        const link = el.closest("a")!.getBoundingClientRect();
+        return tip.top >= link.top && tip.bottom <= link.bottom && tip.left >= link.left && tip.right <= link.right;
+      })).toBe(true);
+      await tooltip.hover();
+      await expect(tooltip).toBeVisible();
+      if (!mobile) await page.screenshot({ path: "smoke-screenshots/task-issue-tooltip.png" });
+      await prLink.hover();
+      await expect(tooltip).toHaveText("PR");
+      await summary.hover();
+      await expect(tooltip).toBeHidden();
+      if (!mobile) {
+        await summary.press("Tab");
+        await expect(issueLink).toBeFocused();
+        await expect(tooltip).toHaveText("Issue");
+        await page.keyboard.press("Tab");
+        await expect(prLink).toBeFocused();
+        await expect(tooltip).toHaveText("PR");
+        await page.keyboard.press("Tab");
+        await expect(tooltip).toBeHidden();
+      }
       await press(sheet.getByRole("button", { name: /Polish the windows/ }));
       await expect(sheet.getByRole("link", { name: "Issue #98" })).toHaveAttribute("href", repoUrl + "/issues/98");
       await press(sheet.getByRole("button", { name: /Polish the windows/ }));
-      const summary = task.getByRole("button", { name: new RegExp(title) });
       await expect(summary).toHaveAttribute("title", title);
       await expect(summary.locator("strong")).toHaveCSS("text-overflow", "ellipsis");
       await press(summary);
@@ -928,6 +1095,45 @@ for (const mobile of [false, true]) {
       await expect(task.locator(".factory-next-step")).toHaveCSS("white-space", "normal");
     });
 
+    test("time range filters stage counts and recent activity alongside other filters", async ({ page }) => {
+      await page.clock.install({ time: new Date("2026-12-22T12:30:00Z") });
+      const issues = contributorFeed.issues.map(item => item.number === 102
+        ? { ...item, updatedAt: "2026-12-22T06:00:00Z" } : item);
+      await page.route("**/api/github/feed", route => route.fulfill({ json: { ...contributorFeed, issues } }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      const range = sheet.getByRole("combobox", { name: "Time range" });
+      const rows = sheet.getByRole("article");
+      await expect(rows).toHaveCount(3);
+      await expect(range.locator("option:checked")).toHaveText("All time");
+      expect((await range.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      if (mobile) {
+        await range.selectOption({ label: "Last 24 hours" });
+        await range.tap();
+      } else {
+        await range.press("ArrowDown");
+      }
+      await expect(range.locator("option:checked")).toHaveText("Last 24 hours");
+      await expect(rows).toHaveCount(2);
+      await expect(sheet.getByRole("option", { name: "Queued (1)", exact: true })).toBeAttached();
+      await expect(sheet.getByRole("option", { name: "Open PR (1)", exact: true })).toBeAttached();
+      await page.screenshot({ path: "smoke-screenshots/time-range-" + device + ".png" });
+      await sheet.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
+      await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("name:pine");
+      await sheet.getByRole("searchbox").fill("lanterns");
+      await expect(rows).toHaveCount(2);
+      await range.selectOption({ label: "Last hour" });
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("Garden lanterns");
+      await expect(sheet.getByRole("option", { name: "Queued (0)", exact: true })).toBeAttached();
+      await page.clock.fastForward(3_600_000);
+      await expect(rows).toHaveCount(0);
+      await expect(sheet).toContainText("No matching tasks");
+      await range.selectOption({ label: "All time" });
+      await expect(rows).toHaveCount(2);
+      await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
+    });
+
     test("factory dropdowns stay put and show full names as results change", async ({ page }) => {
       const author = "winter-lanterns-and-cider-at-the-tavern";
       let feed = { ...contributorFeed, issues: [...contributorFeed.issues, { ...garden, number: 104, author }] };
@@ -947,13 +1153,13 @@ for (const mobile of [false, true]) {
         await view.press("ArrowDown");
       }
       await expect(view).toHaveValue("Sort by recent activity");
-      await person.selectOption("github:" + author);
+      await person.selectOption("name:" + author);
       await expect(sheet.getByRole("article")).toHaveCount(1);
       expect((await person.boundingBox())!.y).toBeCloseTo(top, 0);
       expect((await view.boundingBox())!.y).toBeCloseTo(viewTop, 0);
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
       const label = sheet.locator(".factory-select span");
-      await expect(label).toHaveText("@" + author);
+      await expect(label).toHaveText(author);
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       for (const control of [person, view]) {
@@ -964,8 +1170,8 @@ for (const mobile of [false, true]) {
       feed = contributorFeed;
       await page.clock.fastForward(60_000);
       await expect(sheet.getByRole("article")).toHaveCount(0);
-      await expect(person.locator("option:checked")).toHaveText("@" + author);
-      await expect(label).toHaveText("@" + author);
+      await expect(person.locator("option:checked")).toHaveText(author);
+      await expect(label).toHaveText(author);
       await person.selectOption("mine");
       await expect(sheet).toContainText("/change <idea>");
       await expect(sheet).not.toContainText("No tasks here");
@@ -979,7 +1185,7 @@ for (const mobile of [false, true]) {
       }
     });
 
-    test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {
+    test("shows tasks across areas without pills and combines contributor, view, stage and search", async ({ page }) => {
       await page.route("**/api/github/feed", route => route.fulfill({ json: contributorFeed }));
       await page.route("**/api/auth/github/session", route => route.fulfill({
         json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
@@ -988,18 +1194,31 @@ for (const mobile of [false, true]) {
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const person = sheet.getByRole("combobox", { name: "Contributor" });
       const view = sheet.getByRole("combobox", { name: "View" });
+      const stage = sheet.getByRole("combobox", { name: "Stage", exact: true });
       const rows = sheet.getByRole("article");
       await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
       await expect(person).toHaveValue("all");
       await expect(view).toHaveValue("Group by stage");
-      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "@Cedar", "@Ivy", "@Maple", "Ivy (contact)", "Pine (visitor)"]);
-      for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      const recentLink = sheet.getByRole("link", { name: /Recently updated PR #201/ });
-      await expect(recentLink).toBeVisible();
-      await person.selectOption("github:cedar");
+      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Cedar", "Ivy", "Pine"]);
+      await expect(sheet).toContainText("Requested by: Ivy");
+      await expect(sheet.getByRole("group", { name: "Filter tasks by area" })).toHaveCount(0);
+      await expect(sheet.getByRole("button", { name: /^(Rooms|Social)$/ })).toHaveCount(0);
+      await expect(sheet.getByRole("group", { name: "Factory pipeline" })).toHaveCount(0);
+      await expect(stage.locator("option:checked")).toHaveText("All stages (3)");
+      await expect(stage.getByRole("option", { name: "Queued (2)", exact: true })).toBeAttached();
+      await expect(rows).toHaveCount(3);
+      await expect(rows.first()).toBeInViewport();
+      await page.screenshot({ path: "smoke-screenshots/world-feed-" + device + ".png" });
+      await expect(sheet).not.toContainText(/GitHub Ivy|abcdef0|@Maple|Guest ·|\(visitor\)|\(contact\)/i);
+      for (const control of [person, view, stage]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      const recentLink = sheet.getByRole("link", { name: /^Recently updated PR #/ });
+      await expect(recentLink).toHaveCount(0);
+      await expect(rows.getByRole("link", { name: /^PR #201\b/ })).toBeVisible();
+      await person.selectOption("name:cedar");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Garden lanterns");
-      await person.selectOption("github:maple");
+      await expect(rows).toContainText("Requested by: Pine");
+      await person.selectOption("name:pine");
       await expect(recentLink).toHaveCount(0);
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText("Winter lanterns");
@@ -1007,25 +1226,40 @@ for (const mobile of [false, true]) {
       await expect(rows.first()).toContainText("Garden lanterns");
       await expectTaskList(sheet, 2);
       await page.screenshot({ path: "smoke-screenshots/contributors-" + device + ".png" });
-      const press = (button: Locator) => mobile ? button.tap() : button.click();
-      await press(sheet.getByRole("button", { name: "Rooms", exact: true }));
+      if (mobile) {
+        const summary = rows.first().getByRole("button", { name: /Garden lanterns/ });
+        await summary.tap();
+        await expect(summary).toHaveAttribute("aria-expanded", "true");
+        await summary.scrollIntoViewIfNeeded();
+        await expect(summary).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: "smoke-screenshots/contributor-detail-mobile.png" });
+        await summary.tap();
+      }
       await sheet.getByRole("searchbox").fill("lanterns");
-      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      if (mobile) {
+        await stage.tap();
+        await stage.selectOption({ label: "Queued (1)" });
+      } else {
+        await stage.press("q");
+      }
+      await expect(stage.locator("option:checked")).toHaveText("Queued (1)");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Winter lanterns");
-      await person.selectOption("github:ivy");
+      await person.selectOption("name:ivy");
       await expect(rows).toHaveCount(0);
+      await expect(stage.locator("option:checked")).toHaveText("Queued (0)");
       await person.selectOption("mine");
+      await expect(sheet).toContainText("Your GitHub tasks & bookmarks");
       await expect(rows).toHaveCount(1);
       await expect(view).toHaveValue("Sort by recent activity");
-      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      await stage.selectOption({ label: "All stages (2)" });
       await expect(rows.first()).toContainText("Garden lanterns");
       await view.selectOption("Group by stage");
       await expect(rows.first()).toContainText("Winter lanterns");
-      await expect(sheet.getByRole("button", { name: "Rooms", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
       await person.selectOption("all");
-      await expect(recentLink).toBeVisible();
+      await expect(sheet).not.toContainText("Your GitHub tasks & bookmarks");
+      await expect(recentLink).toHaveCount(0);
     });
   });
 }
@@ -1042,7 +1276,7 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   const wall = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(wall).toBeVisible();
   const search = wall.getByRole("searchbox", { name: "Search factory tasks" });
-  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  const pipeline = wall.getByRole("combobox", { name: "Stage", exact: true });
   const playerPos = () => page.evaluate(() => {
     const p = window.cafeScene.getObjectByName("local-player")!.position;
     return [p.x, p.z] as const;
@@ -1054,8 +1288,8 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await page.keyboard.type("rooftop rooms", { delay: 10 });
   await expect(search).toHaveValue("rooftop rooms");
   await expect(wall.getByRole("status")).toContainText("1 matching task");
-  await expect(pipeline.getByRole("button", { name: "1 Building", exact: true })).toBeVisible();
-  await expect(pipeline.getByRole("button", { name: "0 Shipped", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("option", { name: "Building (1)", exact: true })).toBeAttached();
+  await expect(pipeline.getByRole("option", { name: "Shipped (0)", exact: true })).toBeAttached();
   await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
   await expect(wall.locator("article.factory-ticket")).toContainText("Open the rooftop observatory");
 
@@ -1071,19 +1305,20 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await wall.getByRole("button", { name: "Clear search" }).click();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
-  await expect(pipeline.getByRole("button", { name: "5 Shipped", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("option", { name: "Shipped (5)", exact: true })).toBeAttached();
 
-  // Area filters work directly on the board; Escape clears search even from a filter button.
-  await search.fill("#19");
-  const areaButton = wall.getByRole("group", { name: "Filter tasks by area" }).getByRole("button", { name: "Cozy Gameplay" });
-  await areaButton.click();
-  await expect(areaButton).toBeFocused();
+  // Escape clears search from the stage picker without resetting the selected stage.
+  await search.fill("#19 cozy gameplay");
+  await pipeline.focus();
+  await pipeline.selectOption({ label: "Blocked (1)" });
+  await expect(pipeline).toBeFocused();
   await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
   await expect(wall.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
   await page.keyboard.press("Escape");
   await expect(wall).toBeVisible();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
+  await expect(pipeline.locator("option:checked")).toHaveText("Blocked (2)");
   await search.press("Escape");
   await expect(wall).toBeHidden();
 });

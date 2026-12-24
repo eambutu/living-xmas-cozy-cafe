@@ -35,6 +35,8 @@ export interface Change {
     at: string;
   }[];
   author: string;
+  /** Keep authorship for Mine, but don't credit automated or screened accounts. */
+  hideAuthor?: boolean;
   updatedAt: string;
   url: string;
   labels: string[];
@@ -73,6 +75,7 @@ export interface CommentPage {
 
 export interface RoadmapItem extends Change {
   requester?: string;
+  hideIdeaPreview?: boolean;
   attentionQuestion?: AttentionQuestion;
   dispatchStatus?: DispatchStatus;
   triageNote?: {

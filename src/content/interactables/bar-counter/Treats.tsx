@@ -25,7 +25,7 @@ export function Steam() {
     });
   });
   return (
-    <group ref={wisps}>
+    <group ref={wisps} name="drink-steam">
       {[0, 1, 2].map((i) => (
         <mesh key={i}>
           <tubeGeometry args={[curl, 12, 0.012, 5, false]} />
@@ -39,6 +39,40 @@ export function Steam() {
 const flat: Vec3 = [Math.PI / 2, 0, 0];
 const matcha = "#749337";
 const sponge = "#f4b755";
+const lavender = "#b994ed";
+export const glassBottom = -0.16;
+export const glassFill = 0.288;
+
+export function icedTop(m: Model) {
+  m.add("drum", cream, [0, -0.015, 0], [0.167, 0.03, 0.167]);
+  m.add("drum", "#b66b40", [0, 0.009, 0], [0.167, 0.019, 0.167]);
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 + 0.35;
+    const x = 0.083 * Math.sin(a), z = 0.083 * Math.cos(a);
+    m.add("cushion", "#c3ebff", [x, 0.039, z], [0.103, 0.094, 0.103], [0.18, a, 0.29]);
+    m.add("ball", "#fffaff", [x - 0.017, 0.086, z], [0.03, 0.005, 0.01], [0.18, a, 0.29]);
+  }
+}
+
+function icedLatte(m: Model, left: number) {
+  m.add("drum", "#c5e4ee", [0, -0.17, 0], [0.174, 0.02, 0.174]);
+  m.add("ring", "#e3f8ff", [0, 0.206, 0], [0.174, 0.174, 0.075], flat);
+  m.add("ring", brass, [0, -0.146, 0], [0.174, 0.174, 0.05], flat);
+  m.add("ball", "#f2fcff", [-0.129, 0.06, 0.118], [0.009, 0.107, 0.009]);
+  // A painted lavender sprig on the glass.
+  m.rod(pine, [-0.025, -0.103, 0.176], [0.017, 0.043, 0.176], 0.005);
+  for (const side of [-1, 1]) {
+    m.add("ball", pine, [side * 0.024 - 0.012, -0.046, 0.176], [0.012, 0.033, 0.008], [0, 0, -side * 0.85]);
+    for (let i = 0; i < 3; i++) {
+      m.add("ball", i === 2 ? "#9257cd" : "#683597", [side * 0.012 + i * 0.008, i * 0.025, 0.177],
+        [0.013, 0.021, 0.009], [0, 0, -side * 0.54]);
+    }
+  }
+  if (!left) return;
+  const depth = glassFill * left / 3;
+  m.add("drum", lavender, [0, glassBottom + depth / 2, 0], [0.166, depth, 0.166]);
+  m.group([0, glassBottom + depth, 0], 0, () => icedTop(m));
+}
 
 function mug(m: Model, glaze: string, liquid: string, left: number) {
   m.add("mug", glaze, [0, 0, 0], [1, 1, 1]);
@@ -202,15 +236,20 @@ function recipe(
   kind: Consumable["kind"],
   build: (m: Model, remaining: number) => void,
   height: number,
-  liquid?: string,
-  glaze?: string,
+  { liquid, glaze, iced = false }: { liquid?: string; glaze?: string; iced?: boolean } = {},
 ) {
   function Treat({ remaining }: { remaining: number }) {
     const draw = useCallback((m: Model) => build(m, remaining), [remaining]);
     return (
       <>
         <Scenery build={draw} />
-        {kind === "drink" && remaining > 0 && <Steam />}
+        {iced && (
+          <mesh name="iced-glass" position-y={0.022}>
+            <cylinderGeometry args={[0.174, 0.174, 0.364, 24, 1, true]} />
+            <meshStandardMaterial color="#d8efff" transparent opacity={0.18} roughness={0.16} depthWrite={false} side={THREE.DoubleSide} />
+          </mesh>
+        )}
+        {kind === "drink" && !iced && remaining > 0 && <Steam />}
       </>
     );
   }
@@ -223,11 +262,11 @@ function recipe(
       </group>
     );
   }
-  return { name, note, kind, build, height, liquid, glaze, portions: 3, Component: HeldTreat, Treat };
+  return { name, note, kind, build, height, liquid, glaze, iced, portions: 3, Component: HeldTreat, Treat };
 }
 
 function drink(name: string, note: string, glaze: string, liquid: string) {
-  return recipe(name, note, "drink", (m, left) => mug(m, glaze, liquid, left), 0.18, liquid, glaze);
+  return recipe(name, note, "drink", (m, left) => mug(m, glaze, liquid, left), 0.18, { liquid, glaze });
 }
 
 export const drinks = [
@@ -235,6 +274,7 @@ export const drinks = [
   drink("Matcha Latte", "Stone-ground tea · steamed milk", pine, matcha),
   drink("Espresso", "House roast · golden crema", cream, "#a9602e"),
   drink("Mulled Cider", "Apple · orange · cinnamon", "#c77532", "#d98828"),
+  recipe("Iced Lavender Latte", "Espresso · lavender milk · ice", "drink", icedLatte, 0.18, { liquid: lavender, iced: true }),
 ];
 export const pastries = [
   recipe("Butter Croissant", "Flaky, golden layers", "food", croissant, 0.12),

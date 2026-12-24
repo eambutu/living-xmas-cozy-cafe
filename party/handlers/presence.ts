@@ -62,7 +62,7 @@ function sanitizeOrder(order: Order | null): Order | null {
   const item = sanitizeOptionalString(order.item, 40);
   if (!item) return null;
   const direct = order.direct === true;
-  const stationId = direct && typeof order.stationId === "string" && KEY_RE.test(order.stationId)
+  const stationId = typeof order.stationId === "string" && KEY_RE.test(order.stationId)
     ? order.stationId
     : undefined;
   return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
@@ -144,14 +144,12 @@ export function createPresenceHandler(deps: {
             rawHeldItem,
             rawPortionsLeft,
           );
-          const snowballsOff = msg.snowballsOff === true;
           const carriedSnowball = snowballs.resolveJoinSnowball(
             ctx,
             sender.id,
             previous,
             msg.snowball,
             msg.snowballRemainingMs,
-            snowballsOff,
             now,
           );
           if (!previous) movement.initStride(sender.id);
@@ -177,7 +175,6 @@ export function createPresenceHandler(deps: {
             order: previous?.order,
             joinedAt: now,
             wispsAt: previous?.wispsAt ?? wispStartAt(msg.wispAgeMs, ctx.roomName, now),
-            snowballsOff: snowballsOff || undefined,
             ...carriedSnowball,
             // Only a fresh connection can seed presence from its join snapshot.
             away: previous?.away ?? (msg.away === true),
@@ -254,10 +251,6 @@ export function createPresenceHandler(deps: {
           const existing = ctx.players.get(sender.id);
           if (!existing) return;
           const { name, avatarId } = existing;
-          if (typeof msg.snowballsOff === "boolean") {
-            existing.snowballsOff = msg.snowballsOff || undefined;
-            if (msg.snowballsOff) snowballs.clear(ctx, existing);
-          }
           if (isActivity(msg.preferredActivity)) existing.preferredActivity = msg.preferredActivity;
           if (msg.avatarId !== undefined) {
             existing.avatarId = resolveAvatar(msg.avatarId);
@@ -292,7 +285,9 @@ export function createPresenceHandler(deps: {
                 : servings.isCounterClosed();
               const current = ctx.players.get(sender.id);
               if (!current) return;
-              const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), { counterClosed });
+              const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), {
+                counterClosed, players: [...ctx.players.values()], settings: servings.getSettings(),
+              });
               if (order !== undefined) {
                 servings.setOrder(ctx, current, order);
               } else if (placingBarOrder && counterClosed) {

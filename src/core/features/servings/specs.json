@@ -3,12 +3,17 @@
     "src/core/features/servings/**",
     "src/core/avatars/useHeldItems.tsx",
     "party/handlers/servings.ts",
+    "party/arcade-layout.ts",
+    "src/sdk/exports/arcade.ts",
+    "src/sdk/exports/preparingServings.ts",
     "party/protocol/servings.ts",
     "party/servings.ts",
     "party/barista.ts"
   ],
   "specs": [
+    "arcade-cocoa.spec.ts",
     "serving.spec.ts",
+    "iced-lavender-latte.spec.ts",
     "stations.spec.ts",
     "tavern-authority.spec.ts"
   ]

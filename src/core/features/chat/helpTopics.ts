@@ -90,7 +90,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     chip: "Rooms & map",
     sampleQuestion: "How do I switch rooms?",
     answer:
-      "Walk up to any doorway and press E (or tap its prompt) to step through, or open Menu in the top-left corner and choose Rooms or Map to travel directly to another room.",
+      "Doors open as you approach. Walk straight through, press E or tap the prompt. To travel directly, open Menu in the top-left corner and choose Rooms or Map.",
     phrases: [
       "switch room",
       "change room",
@@ -151,7 +151,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "command",
       "slash",
     ],
-    related: ["voice", "privacy-guests"],
+    related: ["voice", "privacy-guests", "emotes-seats"],
   },
   {
     id: "voice",
@@ -261,12 +261,13 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     chip: "Emotes & seats",
     sampleQuestion: "How do I sit down or wave?",
     answer:
-      "Tap the smile button near chat or press 1–9 to play an emote like waving or laughing. Walk up to a chair, stool, or bench and press E (or tap its prompt) to sit; press R to start or put away a seated activity, and press Space to stand up.",
+      "Tap the smile button near chat (or press M) to open the emote menu, or press 1–9 to play an emote like waving or laughing. Walk up to a chair, stool, or bench and press E (or tap its prompt) to sit; press R to start or put away a seated activity, and press Space to stand up.",
     phrases: [
       "sit down",
       "stand up",
       "seated activity",
       "play an emote",
+      "emote menu",
       "how to wave",
       "how to dance",
     ],
@@ -347,18 +348,17 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
   {
     id: "privacy-guests",
-    title: "Follow guests, sound settings, snowballs, and blocking",
+    title: "Follow guests, sound settings, and blocking",
     chip: "Guests, sound & privacy",
     sampleQuestion: "How do I block someone or mute sound?",
     answer:
-      "Open Guests in the top-right to locate, follow, DM, or Block another guest, or toggle Snowball play. You can also block someone from their chat message or DM thread, and toggle Cafe sound or wisps in Your character (top-right).",
+      "Open Guests in the top-right to locate, follow, DM, or Block another guest. You can also block someone from their chat message or DM thread, and toggle Cafe sound or wisps in Your character (top-right).",
     phrases: [
       "block someone",
       "block a guest",
       "mute sound",
       "turn off sound",
       "follow a guest",
-      "turn off snowballs",
       "stinky wisps",
     ],
     keywords: [
@@ -372,7 +372,6 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "vinyl",
       "follow",
       "locate",
-      "snowball",
       "wisp",
       "guests",
       "participants",

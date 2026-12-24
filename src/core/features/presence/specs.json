@@ -11,6 +11,7 @@
     "welcome.spec.ts",
     "last-room.spec.ts",
     "avatars.spec.ts",
+    "stinky-reaction.spec.ts",
     "first-person-sip.spec.ts",
     "outfits.spec.ts",
     "camera.spec.ts",

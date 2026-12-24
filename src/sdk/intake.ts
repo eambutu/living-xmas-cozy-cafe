@@ -59,6 +59,18 @@ export function fitsScreenshotPixels(bytes: Uint8Array, format: ReturnType<typeo
 export const publicHandle = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 export const publicRoom = /^[a-z0-9][a-z0-9-]{1,47}$/;
 
+// Public display names group ideas, not verified GitHub identities.
+export function prompterName(requester: string | undefined, author?: string) {
+  const visitor = requester?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
+  if (visitor && /\p{L}/u.test(visitor) && !/^guest$/i.test(visitor)) return visitor;
+  const login = author?.trim().normalize();
+  if (login && publicHandle.test(login) && /\p{L}/u.test(login) && !/^(guest|ghost)$/i.test(login)) return login;
+}
+
+export function prompterKey(name: string) {
+  return "name:" + name.toLowerCase();
+}
+
 export interface Idea {
   prompt: string;
   screenshotUrl?: string;
@@ -71,4 +83,4 @@ export interface Idea {
 
 export type Receipt =
   | { mode: "prefill"; fallbackUrl: string; bodyToCopy?: string }
-  | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; pulse?: string; postedAs?: string };
+  | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; pulse?: string; postedAs?: string; hideIdeaPreview?: boolean };

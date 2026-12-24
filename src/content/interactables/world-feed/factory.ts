@@ -1,4 +1,4 @@
-import type { Change, RoadmapItem, useWorldFeed } from "@sdk";
+import { prompterKey, prompterName, type Change, type FactoryNetwork, type RoadmapItem, type useWorldFeed } from "@sdk";
 
 export type Feed = ReturnType<typeof useWorldFeed>;
 const active = ["Needs Fix", "Checks pending", "Open PR", "Building", "Ready / In Review"] as const;
@@ -39,33 +39,27 @@ export function pullLabel(pull: Change) {
   return checkLabels[pull.checks ?? "unknown"];
 }
 
-function names(item: Change | RoadmapItem, linkedPulls?: Map<number, Change[]>) {
-  const values = new Map<string, string>();
-  function add(kind: "github" | "visitor" | "contact", raw: string) {
-    const name = raw.trim().replace(/^@/, "").replace(/\s+/g, " ").normalize();
-    if (!name || (kind === "visitor" && /^guest$/i.test(name))) return;
-    if (kind === "github" && name.toLowerCase() === "ghost") return;
-    values.set(kind + ":" + name.toLowerCase(), kind === "github" ? "@" + name : name + " (" + kind + ")");
-  }
-  add("github", item.author);
-  if ("area" in item) {
-    for (const pr of linkedPulls?.get(item.number) ?? []) add("github", pr.author);
-    // Both the name and the optional contact are self-reported, not GitHub authorship.
-    const [name, , contact] = item.requester?.split(" · ") ?? [];
-    if (name) add("visitor", name);
-    if (contact?.startsWith("GitHub ")) add("contact", contact.slice(7));
-  }
-  return values;
+export function contributorName(item: Change | RoadmapItem) {
+  return prompterName("area" in item ? item.requester : undefined, item.hideAuthor ? undefined : item.author);
 }
 
-export function contributors(feed: Feed) {
+function matchesTask(item: Change | RoadmapItem, linkedPulls: Map<number, Change[]> | undefined,
+  matches: (change: Change | RoadmapItem) => boolean) {
+  return matches(item) || ("area" in item && !!linkedPulls?.get(item.number)?.some(matches));
+}
+
+export function contributors(feed: Feed, network?: FactoryNetwork | null) {
   const unique = new Map<string, string>();
   for (const item of [...(feed.sampleIssues ? [] : feed.issues), ...feed.pulls]) {
-    for (const [key, name] of names(item)) {
-      if (!unique.has(key)) unique.set(key, name);
-    }
+    const name = contributorName(item);
+    if (!name) continue;
+    const key = prompterKey(name);
+    if (!unique.has(key)) unique.set(key, name);
   }
-  return [...unique].sort(([, a], [, b]) => a.localeCompare(b));
+  for (const { id, name } of network?.humans ?? []) {
+    if (id !== "visitor:guest" && !unique.has(id)) unique.set(id, name);
+  }
+  return [...unique].sort(([, a], [, b]) => a.localeCompare(b, "en"));
 }
 
 export function factory(
@@ -77,7 +71,9 @@ export function factory(
   login?: string,
 ) {
   const mine = view === "My Tasks";
-  const user = login && "github:" + login.toLowerCase();
+  // Mine follows actual GitHub authorship, never a self-reported display name.
+  const user = login?.toLowerCase();
+  const authored = (item: Change) => user !== "ghost" && item.author.toLowerCase() === user;
   const missing = new Set(saved);
   let activeCount = 0;
   const lanes: Record<Stage, (RoadmapItem | Change)[]> = {
@@ -146,7 +142,7 @@ export function factory(
   }
   for (const issue of feed.issues) {
     const bookmarked = !feed.sampleIssues && missing.delete(issue.number);
-    const personal = bookmarked || (!feed.sampleIssues && user && names(issue, linkedPulls).has(user));
+    const personal = bookmarked || (!feed.sampleIssues && user && matchesTask(issue, linkedPulls, authored));
     if (personal) countTask(issue);
     if (view === "PRs" || (view === "Roadmap" && issue.state === "closed")) continue;
     if (!mine || personal) placeIssue(issue);
@@ -160,7 +156,7 @@ export function factory(
   }
   if (view === "Board" || view === "PRs" || mine) {
     for (const pull of feed.pulls) {
-      const personal = !feed.samplePulls && user && names(pull).has(user);
+      const personal = !feed.samplePulls && user && authored(pull);
       // A closed card still displays its follow-up PRs but doesn't count as active.
       if (personal && pull.state === "open" && !countedPulls.has(pull.number)) activeCount++;
       if (represented.has(pull.number) || (mine && !personal)) continue;
@@ -204,17 +200,21 @@ export function dispatchSummary(item: RoadmapItem): {
   return undefined;
 }
 
+function latestUpdate(item: Change, linkedPulls?: Map<number, Change[]>) {
+  const pulls = "area" in item ? linkedPulls?.get(item.number) : undefined;
+  let latest = Date.parse(item.updatedAt) || 0;
+  for (const pull of pulls ?? []) latest = Math.max(latest, Date.parse(pull.updatedAt) || 0);
+  return latest;
+}
+
 export function recentActivity(
   lanes: ReturnType<typeof factory>["lanes"],
   linkedPulls: Map<number, Change[]>,
   shown: readonly Stage[] = stages,
 ) {
-  return shown.flatMap(stage => lanes[stage].map(item => {
-    const pulls = "area" in item ? linkedPulls.get(item.number) ?? [] : [];
-    const updatedAt = [item, ...pulls].reduce((latest, change) =>
-      Math.max(latest, Date.parse(change.updatedAt) || 0), 0);
-    return { stage, item, updatedAt };
-  })).sort((a, b) => b.updatedAt - a.updatedAt || b.item.number - a.item.number);
+  return shown.flatMap(stage => lanes[stage].map(item => ({
+    stage, item, updatedAt: latestUpdate(item, linkedPulls),
+  }))).sort((a, b) => b.updatedAt - a.updatedAt || b.item.number - a.item.number);
 }
 
 export function searchTokens(query: string): string[] {
@@ -258,32 +258,31 @@ export function matchesMissingIssue(id: number, query: string): boolean {
   return tokens.every(token => haystack.includes(token));
 }
 
-export function matchesArea(item: RoadmapItem | Change, area: RoadmapItem["area"]) {
-  if ("area" in item) return item.area === area;
-  const label = "area:" + area.toLowerCase().replace(" & ", "-").replaceAll(" ", "-");
-  return item.labels.some(value => {
-    const name = value.toLowerCase();
-    return name === label || (area === "Factory" && name === "area:ci");
-  });
-}
-
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
   options: {
-    query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>;
+    query?: string; linkedPulls?: Map<number, Change[]>; hours?: number;
     receiptNumber?: number; contributor?: string; sampleIssues?: boolean;
   } = {},
+  now = Date.now(),
 ): Record<Stage, (RoadmapItem | Change)[]> {
-  const { query = "", area, linkedPulls } = options;
+  const { query = "", linkedPulls } = options;
+  const since = options.hours ? now - options.hours * 3_600_000 : undefined;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
-    filtered[stage] = lanes[stage].filter(item =>
-      (!area || matchesArea(item, area))
-      && (!options.contributor || (
-        !(options.sampleIssues && "area" in item) && names(item, linkedPulls).has(options.contributor)
+    filtered[stage] = lanes[stage].filter(item => {
+      if (since !== undefined) {
+        const updatedAt = latestUpdate(item, linkedPulls);
+        if (updatedAt < since || updatedAt > now) return false;
+      }
+      return (!options.contributor || (
+        !(options.sampleIssues && "area" in item) && matchesTask(item, linkedPulls, change => {
+          const name = contributorName(change);
+          return !!name && prompterKey(name) === options.contributor;
+        })
       ))
-      && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls)),
-    );
+        && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls));
+    });
   }
   return filtered;
 }

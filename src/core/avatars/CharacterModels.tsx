@@ -42,6 +42,7 @@ export interface Motion {
   scootZ: number;
   headYaw: number;
   headPitch: number;
+  offer?: number;
   emote: EmoteMotion;
   court?: CourtPose;
   emoteOrigin?: PlayerState["position"];
@@ -271,6 +272,11 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
       reach.z = THREE.MathUtils.lerp(reach.z, 0.47, typing);
     }
     if (snowball) reach.set(side * 0.52, snowball === "aiming" ? 1.08 : 0.72, 0.38);
+    if (side > 0 && motion.offer) {
+      reach.x = THREE.MathUtils.lerp(reach.x, 0.46, motion.offer);
+      reach.y = THREE.MathUtils.lerp(reach.y, 1.19, motion.offer);
+      reach.z = THREE.MathUtils.lerp(reach.z, 0.3, motion.offer);
+    }
     const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
@@ -350,6 +356,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
   firstPersonCourt?: boolean;
   firstPersonLaptop?: boolean;
   firstPersonDrink?: boolean;
+  servingDrink?: boolean;
   motion: Motion;
   item?: Consumable;
   preview?: boolean;
@@ -361,7 +368,7 @@ type CharacterProps = Pick<PlayerState, "avatarId" | "color" | "hatColor" | "out
 // Character selection can change the model without restarting an in-progress sip.
 export const CharacterModel = memo(function CharacterModel({
   motion, gait, activity, studying, avatarId, color, hatColor, outfit, heldItem, snowball, snowballMeltsAt, portionsLeft, item,
-  preview, lighter, firstPersonCourt, firstPersonLaptop, firstPersonDrink,
+  preview, lighter, firstPersonCourt, firstPersonLaptop, firstPersonDrink, servingDrink,
 }: CharacterProps) {
   const power = useContext(OverheadPower);
   const [kitVisible, setKitVisible] = useState(false);
@@ -485,12 +492,13 @@ export const CharacterModel = memo(function CharacterModel({
     }
   }, -0.25);
 
+  const rightPawBusy = heldItem || servingDrink;
   const arms = (
     <>
       <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={-1} lighter={lighter} model={model} carrying={!!heldItem} lift={lift} motion={motion}
-        snowball={heldItem ? snowball : undefined} snowballMeltsAt={heldItem ? snowballMeltsAt : undefined} />
+        snowball={rightPawBusy ? snowball : undefined} snowballMeltsAt={rightPawBusy ? snowballMeltsAt : undefined} />
       <Arm firstPersonCourt={firstPersonCourt} activity={activity} side={1} model={model} carrying={!!heldItem} drink={sip} lift={lift} motion={motion}
-        snowball={heldItem ? undefined : snowball} snowballMeltsAt={heldItem ? undefined : snowballMeltsAt} />
+        snowball={rightPawBusy ? undefined : snowball} snowballMeltsAt={rightPawBusy ? undefined : snowballMeltsAt} />
     </>
   );
 

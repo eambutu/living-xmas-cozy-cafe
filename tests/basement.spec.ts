@@ -153,16 +153,21 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   const tabs = wall.getByRole("group", { name: "World feed", exact: true });
   await expect(tabs.getByRole("button", { name: /Health|Prompters/ })).toHaveCount(0);
   await expect(tabs.getByRole("combobox", { name: "Contributor" })).toBeVisible();
-  await expect(wall.getByRole("link").first()).toHaveAttribute("href", feed.pulls[0].url);
-  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  const latest = feed.pulls[0];
+  const taskLinks = wall.getByRole("article").getByRole("link", { name: "PR #" + latest.number + " ·" });
+  await expect(taskLinks.first()).toHaveAttribute("href", latest.url);
+  await expect(wall.getByRole("link", { name: /^(Recently updated|Archived) PR #/ })).toHaveCount(0);
+  const pipeline = wall.getByRole("combobox", { name: "Stage", exact: true });
   for (const [stage, items] of Object.entries(factory(feed).lanes)) {
-    await expect(pipeline.getByRole("button", { name: items.length + " " + stage, exact: true })).toBeVisible();
+    await expect(pipeline.getByRole("option", { name: `${stage} (${items.length})`, exact: true })).toBeAttached();
   }
   await capture("feed");
   await expect(tabs.getByRole("combobox", { name: "View" })).toHaveValue("Group by stage");
   await expect(wall.getByRole("button", { name: "Propose an Idea", exact: true })).toBeVisible();
   if (feed.issues.length) {
-    await expect(wall.getByRole("heading", { name: feed.issues[0].area, exact: true })).toBeVisible();
+    const { number, area } = feed.issues[0];
+    await expect(wall.getByRole("button", { name: area, exact: true })).toHaveCount(0);
+    await expect(wall.getByRole("article").getByRole("button", { name: `#${number} ${area}` })).toBeVisible();
   }
   await page.keyboard.press("Escape");
   // The stage counts are part of the TV, not a separate mode switch.

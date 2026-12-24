@@ -12,6 +12,7 @@ declare global {
     fpDoorState: {
       room: string;
       cameraY: number;
+      arcadeDoor?: number;
       yaw: number;
       position: Vec3;
     } | null;
@@ -32,6 +33,7 @@ async function installSceneProbe(page: Page) {
         window.fpDoorState = {
           room: players.name.slice("players:".length),
           cameraY: camera.position.y,
+          arcadeDoor: scene.getObjectByName("hinge:to-arcade")?.rotation.y,
           yaw: camera.rotation.y,
           position: bear.position.toArray() as Vec3,
         };
@@ -40,13 +42,13 @@ async function installSceneProbe(page: Page) {
   });
 }
 
-async function startNearArcadeDoor(page: Page) {
+async function startNearArcadeDoor(page: Page, x = 5.95) {
   await page.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.addInitScript((key) => {
+  await page.addInitScript(({ key, x }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern",
-      position: [5.95, 0, -1.75],
+      position: [x, 0, -1.75],
       rotationY: Math.PI / 2,
       name: "Maple",
       color: "#387779",
@@ -55,13 +57,46 @@ async function startNearArcadeDoor(page: Page) {
       heldItem: null,
       savedAt: Date.now(),
     }));
-  }, RELOAD_SNAPSHOT_KEY);
+  }, { key: RELOAD_SNAPSHOT_KEY, x });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: tavern.title })).toBeVisible({ timeout: 15_000 });
 }
 
 test.describe("desktop first-person door interaction", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("an unavailable room stays closed even when walking into its door", async ({ page }) => {
+    await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["arcade"] } }));
+    await installSceneProbe(page);
+    await startNearArcadeDoor(page);
+    const explore = page.getByRole("button", { name: "Explore Backroom Arcade" });
+    await expect(explore).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.down("d");
+    await page.waitForFunction(x => window.fpDoorState?.position[0] === x, tavern.bounds.maxX);
+    await page.keyboard.up("d");
+    await expect(explore).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.fpDoorState?.arcadeDoor)).toBe(0);
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0");
+  });
+
+  test("the door opens nearby, closes on retreat and lets a guest walk through without E", async ({ page }) => {
+    await installSceneProbe(page);
+    await startNearArcadeDoor(page, 5.25);
+    const swing = () => page.evaluate(() => window.fpDoorState?.arcadeDoor);
+    await expect.poll(swing, { timeout: 15_000 }).toBeGreaterThan(1.5);
+    await page.keyboard.press("f");
+    await expect.poll(() => page.evaluate(() => window.fpDoorState?.cameraY), { timeout: 15_000 }).toBeCloseTo(1.549, 3);
+    await page.screenshot({ path: "smoke-screenshots/automatic-door.png" });
+    await page.keyboard.down("s");
+    await page.waitForFunction(() => (window.fpDoorState?.position[0] ?? Infinity) < 5);
+    await page.keyboard.up("s");
+    await expect.poll(swing).toBeLessThan(0.05);
+    await page.keyboard.down("w");
+    await page.waitForFunction(() => window.fpDoorState?.room === "arcade");
+    await page.keyboard.up("w");
+    await page.waitForFunction(() => (window.fpDoorState?.position[0] ?? -Infinity) > -5.8);
+    await expect(page.getByRole("heading", { name: arcade.title })).toBeVisible();
+  });
 
   test("players can enter another room and return through doors in first person", async ({ page }) => {
     const errors: string[] = [];
@@ -113,6 +148,24 @@ test.describe("desktop first-person door interaction", () => {
 
 test.describe("touch first-person door interaction", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("a joystick walk enters the Arcade without tapping a prompt, including with reduced motion", async ({ page, context }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await installSceneProbe(page);
+    await startNearArcadeDoor(page);
+    await page.waitForFunction(() => (window.fpDoorState?.arcadeDoor ?? 0) > 1.5);
+    const stick = page.getByRole("group", { name: "Drag to walk" });
+    const box = (await stick.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const session = await context.newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 42, y }] });
+    await page.waitForFunction(() => window.fpDoorState?.room === "arcade");
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0");
+    expect(await page.evaluate(() => window.fpDoorState?.position)).toEqual([-7.6 + 0.9, 0, -1.75]);
+  });
 
   test("touch players can tap a door prompt in first person to enter another room", async ({ page }) => {
     const errors: string[] = [];
