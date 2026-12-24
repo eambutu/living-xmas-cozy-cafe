@@ -4,11 +4,13 @@ import { Canvas } from "@react-three/fiber";
 import { MenuAction, MenuSheet } from "@/sdk/Menu";
 import type { PlayerState } from "@/sdk/types";
 import { MenuSwitch } from "../MenuSwitch";
+import { useMovement } from "../features/movement/MovementProvider";
 import { useNotifications } from "../features/notifications/NotificationsProvider";
 import { usePresence } from "../features/presence/PresenceProvider";
 import { hudPill, hudPillAction } from "../hudStyles";
 import { avatars, resolveAvatar, type AvatarId } from "./catalog";
 import { CharacterModel } from "./CharacterModels";
+import { StinkyReaction } from "./StinkyReaction";
 import { EmoteMotion } from "./emotes";
 import { accessories, hats, resolveOutfit, tops } from "./outfits";
 import portraits from "./portraits.webp";
@@ -55,7 +57,8 @@ const OutfitPreview = memo(function OutfitPreview(props: Pick<PlayerState, "avat
 });
 
 export function CharacterPicker({ compact }: { compact: boolean }) {
-  const { selfPlayer, updateProfile, hideWisps, setHideWisps } = usePresence();
+  const { selfPlayer, updateProfile, hideWisps, setHideWisps, nearStinkyGuest } = usePresence();
+  const { firstPerson } = useMovement();
   const { soundMuted, setSoundMuted } = useNotifications();
   const selected = resolveAvatar(selfPlayer.avatarId);
   const outfit = resolveOutfit(selected, selfPlayer.outfit);
@@ -101,7 +104,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
         }}
         className={`${hudPill} ${hudPillAction} gap-1.5 pr-3.5 pl-1.5 font-semibold hover:brightness-110 ${compact ? "max-sm:pr-1.5 max-sm:[&>svg:last-child]:hidden" : "max-[360px]:pr-1.5 max-[360px]:[&>svg:last-child]:hidden"}`}
       >
-        <Portrait id={selected} small />
+        {firstPerson && nearStinkyGuest ? <StinkyReaction /> : <Portrait id={selected} small />}
         <span className={`hidden truncate ${compact ? "max-w-[min(14vw,11rem)] md:inline" : "max-w-44 sm:inline"}`}>{selfPlayer.name}</span>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4" />
@@ -186,7 +189,7 @@ export function CharacterPicker({ compact }: { compact: boolean }) {
           />
           <MenuSwitch
             label="Stinky wisps"
-            note="Show little curls around guests on this screen"
+            note="Show wisps and a grimace when you get close"
             checked={!hideWisps}
             toggle={() => setHideWisps(!hideWisps)}
           />

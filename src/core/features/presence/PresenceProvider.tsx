@@ -36,6 +36,7 @@ import { reconcileAuthoritativePlayer } from "../../reconcilePlayer";
 import { consumeReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useLocalPlayer } from "./useLocalPlayer";
+import { useNearbyStink } from "./useNearbyStink";
 import { useTutorial } from "../../useTutorial";
 import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
@@ -49,6 +50,7 @@ export interface ServingBridge {
 
 export interface PresenceContextValue {
   hideWisps: boolean;
+  nearStinkyGuest: boolean;
   setHideWisps: (hide: boolean) => void;
   freshenUp: () => void;
   tutorial: ReturnType<typeof useTutorial>;
@@ -154,6 +156,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
   } = useLocalPlayer(activeRoom.spawnPosition, floor, sendSocket);
 
   const selfId = selfPlayer.id;
+  const nearStinkyGuest = useNearbyStink(selfPlayer.position, others, hideWisps);
   const players = useMemo(
     () => (selfPlayer.name ? { ...others, [selfId]: selfPlayer } : others),
     [others, selfId, selfPlayer],
@@ -663,6 +666,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<PresenceContextValue>(
     () => ({
       hideWisps,
+      nearStinkyGuest,
       setHideWisps,
       freshenUp,
       tutorial,
@@ -696,6 +700,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       hideWisps,
+      nearStinkyGuest,
       freshenUp,
       tutorial,
       floor,

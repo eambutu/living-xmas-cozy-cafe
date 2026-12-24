@@ -13,6 +13,7 @@ import { EMOTE_EVENT, EMOTE_NAMESPACE, isEmote, type EmoteId } from "../../party
 import { EmoteBurst } from "./avatars/EmoteBurst";
 import { IdeaWisp } from "./avatars/IdeaWisp";
 import { StinkyWisps } from "./avatars/StinkyWisps";
+import { StinkyReaction } from "./avatars/StinkyReaction";
 import { usePresence } from "./features/presence/PresenceProvider";
 import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
@@ -89,7 +90,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest, heldConsumable,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
-  const { hideWisps, presentRef } = usePresence();
+  const { hideWisps, nearStinkyGuest, presentRef } = usePresence();
   const hovered = useRef(false);
   const guest = directory.guests.find((g) => g.roomSlug === roomSlug && g.playerId === player.id);
   const guestId = guest?.id ?? player.id;
@@ -330,6 +331,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             {isSelf ? (
               <div data-avatar-id={resolveAvatar(player.avatarId)} className="relative flex items-center gap-1 rounded-full border border-[#ffdda2] bg-[#432619]/95 px-3 py-1 text-[13px] font-bold text-[#fff5df] shadow-lg whitespace-nowrap select-none">
                 {bubble && <ChatBubble key={bubble.id} message={bubble} selfId={selfId} reactToChat={reactToChat} />}
+                {nearStinkyGuest && <span className="-my-3 -ml-4"><StinkyReaction /></span>}
                 <span className="max-w-[28vw] truncate">{player.name}</span>
                 {voice.enabled && voice.speaking && (
                   <span role="img" aria-label="Speaking" className="shrink-0 text-[#79ffe5]">
