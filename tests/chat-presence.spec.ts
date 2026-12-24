@@ -98,18 +98,31 @@ test("guests only see chat sent while they are present in the room", async ({ pa
   }
 });
 
-test("transient reconnect in the same room preserves messages already seen", async ({ page }) => {
+test("transient reconnect in the same room preserves messages already seen and prunes departed reactions", async ({ page }) => {
   await observeWorld(page);
   let activeSocket: Parameters<Parameters<Page["routeWebSocket"]>[1]>[0] | null = null;
   let connections = 0;
+  const maple = {
+    id: "maple",
+    name: "Maple",
+    color: "#387779",
+    hatColor: "#97435a",
+    position: [0, 0, 3],
+    rotationY: 0,
+    role: null,
+    heldItem: null,
+    joinedAt: 1,
+  };
+  const bob = { ...maple, id: "bob", name: "Bob" };
 
   await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
     activeSocket = socket;
     connections += 1;
+    // On reconnect (connection #2), Bob left during the outage while Maple stayed.
     socket.send(JSON.stringify({
       type: "welcome",
       selfId: "me",
-      players: {},
+      players: connections === 1 ? { maple, bob } : { maple },
       recentChat: [],
       roomState: {},
     }));
@@ -128,6 +141,7 @@ test("transient reconnect in the same room preserves messages already seen", asy
       text: "Still here after reconnect",
       position: [0, 0, 3],
       timestamp: Date.now(),
+      reactions: { maple: "❤️", bob: "☕", me: "❄️" },
     },
   }));
 
@@ -135,9 +149,15 @@ test("transient reconnect in the same room preserves messages already seen", asy
   const log = chatLog(page);
   await input.focus();
   await expect(log).toContainText("Still here after reconnect");
+  await expect(log).toContainText("❤️ 1");
+  await expect(log).toContainText("☕ 1");
+  await expect(log).toContainText("❄️ 1");
 
   // Drop the socket and wait for PartySocket to reconnect and receive an empty welcome.
   activeSocket!.close({ code: 1006, reason: "transient drop" });
   await expect.poll(() => connections, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   await expect(log).toContainText("Still here after reconnect");
+  await expect(log).toContainText("❤️ 1");
+  await expect(log).not.toContainText("☕");
+  await expect(log).not.toContainText("❄️");
 });

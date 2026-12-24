@@ -99,6 +99,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           return true;
         });
         setRawChat(history);
+      } else {
+        setRawChat((prev) => {
+          let changed = false;
+          const next = prev.map((m) => {
+            if (!m.reactions) return m;
+            const entries = Object.entries(m.reactions).filter(([reactorId]) =>
+              Object.hasOwn(msg.players, reactorId),
+            );
+            if (entries.length === Object.keys(m.reactions).length) return m;
+            changed = true;
+            return { ...m, reactions: entries.length > 0 ? Object.fromEntries(entries) : undefined };
+          });
+          return changed ? next : prev;
+        });
       }
       welcomed = true;
     });
