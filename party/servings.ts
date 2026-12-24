@@ -17,7 +17,7 @@ export function isMenuItem(item: string | null | undefined) {
 
 // Match the bar counter's prepTime so the server's ticket finishes with the pour.
 export function prepTime(item: string) {
-  return drinks.has(item) ? 3200 : 1050;
+  return drinks.has(item) ? 3200 : 2550;
 }
 
 interface Dish {

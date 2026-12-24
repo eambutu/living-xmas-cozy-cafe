@@ -3,10 +3,11 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Scenery, type Model } from "../../rooms/tavern/model";
 import { brass, cream, pine, walnut } from "../../rooms/tavern/props";
+import { PastryPickup, pastryPrepMs } from "./PastryPickup";
 import { glassBottom, glassFill, icedTop, Saucer, Steam, type Recipe } from "./Treats";
 
 export function prepTime(recipe: Recipe) {
-  return recipe.kind === "drink" ? 3200 : 1050;
+  return recipe.kind === "drink" ? 3200 : pastryPrepMs;
 }
 
 // Pivot at the lip of the spout to keep the pour over the cup as it tips.
@@ -109,16 +110,16 @@ export function Serving({ recipe, ready, remaining = recipe.portions }: {
     if (!plate.current) return;
     start.current ??= clock.elapsedTime;
     const elapsed = (clock.elapsedTime - start.current) * 1000;
-    const duration = recipe.kind === "food" ? prepTime(recipe) : 550;
-    const t = ready ? 1 : THREE.MathUtils.smoothstep(elapsed, 0, duration);
+    const t = ready ? 1 : THREE.MathUtils.smoothstep(elapsed, 0, 550);
     plate.current.position.set((1 - t) * 0.55, Math.sin(t * Math.PI) * 0.17, 0);
     plate.current.scale.setScalar(t + Math.sin(t * Math.PI) * 0.22);
   });
+  if (!ready && recipe.kind === "food") return <PastryPickup recipe={recipe} />;
   return (
     <group ref={plate}>
       <Saucer />
       <group position={[0, 0.04 + recipe.height, 0]}>
-        {ready || recipe.kind === "food" ? (
+        {ready ? (
           <recipe.Treat remaining={remaining} />
         ) : (
           <Pour recipe={recipe} />
