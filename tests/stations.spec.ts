@@ -210,6 +210,33 @@ test("the selected pastry leaves through the back and rounds the glass into the 
   }))).toEqual({ moving: 0, held: 1 });
 });
 
+test("a pastry waits in the case until a full counter has a serving spot", async ({ page }) => {
+  const guests: PlayerState[] = Array.from({ length: 7 }, (_, i) => ({
+    id: "guest" + i, name: "Guest " + i, color: "#387779", hatColor: "#97435a",
+    role: null, heldItem: null, position: [i, 0, 0], rotationY: 0, joinedAt: i,
+    order: { id: "ticket" + i, source: "bar-counter", item: i < 6 ? "Espresso" : "Butter Croissant",
+      phase: i < 6 ? "ready" : "preparing" },
+  }));
+  let room: WebSocketRoute;
+  await visit(page, [3.43, 0, -4.99], socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      if (JSON.parse(String(raw)).type === "join") socket.send(JSON.stringify({
+        type: "welcome", selfId: "maple", players: Object.fromEntries(guests.map(g => [g.id, g])),
+        roomState: {}, recentChat: [], settings: initialSettings(),
+      }));
+    });
+  });
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("pickup:guest5:ticket5"));
+  const display = () => page.evaluate(() => ({
+    shutter: window.cafeScene.getObjectByName("cupboard-door")!.scale.y,
+    moving: window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length,
+  }));
+  expect(await display()).toEqual({ shutter: 1, moving: 0 });
+  room!.send(JSON.stringify({ type: "player_updated", player: { ...guests[0], order: null } }));
+  await expect.poll(display).toEqual({ shutter: 0, moving: 1 });
+});
+
 test.describe("touch counter service", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test("the top-shelf cake travels to the tray before collection", async ({ page }) => {
@@ -224,7 +251,7 @@ test.describe("touch counter service", () => {
     await page.clock.fastForward(32);
     await page.clock.fastForward(800);
     const cake = () => page.evaluate(() => {
-      const plate = window.cafeScene.getObjectByName("pickup:bar-counter")!.getObjectByName("pastry-pickup")!;
+      const plate = window.cafeScene.getObjectByName("pastry-pickup")!;
       return plate.getWorldPosition(plate.position.clone()).toArray();
     });
     const [x, y, z] = await cake();
@@ -240,7 +267,7 @@ test.describe("touch counter service", () => {
     await expect(page.getByRole("button", { name: "Pick up Strawberry Shortcake" })).toBeEnabled();
     expect(await page.evaluate(() => {
       const tray = window.cafeScene.getObjectByName("pickup:bar-counter")!;
-      return { moving: !!tray.getObjectByName("pastry-pickup"), plates: tray.getObjectsByProperty("name", "saucer").length };
+      return { moving: !!window.cafeScene.getObjectByName("pastry-pickup"), plates: tray.getObjectsByProperty("name", "saucer").length };
     })).toEqual({ moving: false, plates: 1 });
   });
 });

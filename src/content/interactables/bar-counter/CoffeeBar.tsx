@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, type Group } from "three";
-import { useWorld } from "@sdk";
+import { usePreparingServings, useWorld } from "@sdk";
 import { Model, paint, Scenery, usePainting } from "../../rooms/tavern/model";
 import { brass, cream, honey, pine, plant, red, walnut } from "../../rooms/tavern/props";
 import { sprig, wreath } from "../../rooms/tavern/decor";
@@ -210,12 +210,14 @@ export function EspressoMachine() {
 
 export function PastryCupboard() {
   const { players } = useWorld();
-  const preparing = Object.values(players).flatMap(guest => {
+  const counter = usePreparingServings(pastries);
+  const direct = Object.values(players).flatMap(guest => {
     const { order } = guest;
-    if (order?.source !== "bar-counter" || order.phase !== "preparing") return [];
+    if (order?.source !== "bar-counter" || !order.direct || order.phase !== "preparing") return [];
     const recipe = pastries.find(pastry => pastry.name === order.item);
-    return recipe ? [{ guest, order, recipe }] : [];
+    return recipe ? [{ id: "direct:" + guest.id + ":" + order.id, recipe, guest }] : [];
   });
+  const preparing = [...direct, ...counter];
   // Keep the display instanced and rebuild only when a slot changes.
   const taken = preparing.reduce((mask, { recipe }) => mask | (1 << pastries.indexOf(recipe)), 0);
   const display = useCallback((m: Model) => {
@@ -241,9 +243,7 @@ export function PastryCupboard() {
     <group>
       <Scenery build={pastryCase} />
       <Scenery build={display} />
-      {preparing.map(({ guest, order, recipe }) => order.direct && (
-        <PastryPickup key={guest.id + ":" + order.id} recipe={recipe} guest={guest} />
-      ))}
+      {preparing.map(ticket => <PastryPickup key={ticket.id} {...ticket} />)}
       <group name="cupboard-glass" position={[0, 1.045, 0.46]}>
         <mesh position={[0, -0.49, 0]}>
           <planeGeometry args={[2.202, 0.975]} />

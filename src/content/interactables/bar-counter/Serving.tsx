@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Scenery, type Model } from "../../rooms/tavern/model";
 import { brass, cream, pine, walnut } from "../../rooms/tavern/props";
-import { PastryPickup, pastryPrepMs } from "./PastryPickup";
+import { pastryPrepMs } from "./PastryPickup";
 import { glassBottom, glassFill, icedTop, Saucer, Steam, type Recipe } from "./Treats";
 
 export function prepTime(recipe: Recipe) {
@@ -114,7 +114,8 @@ export function Serving({ recipe, ready, remaining = recipe.portions }: {
     plate.current.position.set((1 - t) * 0.55, Math.sin(t * Math.PI) * 0.17, 0);
     plate.current.scale.setScalar(t + Math.sin(t * Math.PI) * 0.22);
   });
-  if (!ready && recipe.kind === "food") return <PastryPickup recipe={recipe} />;
+  // The cupboard carries the saucer to this spot during preparation.
+  if (!ready && recipe.kind === "food") return null;
   return (
     <group ref={plate}>
       <Saucer />

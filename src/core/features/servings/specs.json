@@ -5,6 +5,7 @@
     "party/handlers/servings.ts",
     "party/arcade-layout.ts",
     "src/sdk/exports/arcade.ts",
+    "src/sdk/exports/preparingServings.ts",
     "party/protocol/servings.ts",
     "party/servings.ts",
     "party/barista.ts"

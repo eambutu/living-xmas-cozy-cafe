@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, Vector3, type Group } from "three";
-import { Scenery, type Model, type PlayerState } from "@sdk";
+import { Scenery, type Model, type PlayerState, type Vec3 } from "@sdk";
 import { brass, walnut } from "../../rooms/tavern/props";
 import { cupboard, position } from "./layout";
 import { pastries, Saucer, type Recipe } from "./Treats";
@@ -25,9 +25,11 @@ function server(m: Model) {
 const caseOrigin = new Vector3(...position).add(new Vector3(...cupboard));
 const { smoothstep, lerp } = MathUtils;
 
-// Direct orders live under the cupboard. Counter tickets live under their
-// assigned saucer spot, which can move when another guest collects a dish.
-export function PastryPickup({ recipe, guest }: { recipe: Recipe; guest?: PlayerState }) {
+type Pickup = { recipe: Recipe } & ({ guest: PlayerState } | { position: Vec3 });
+
+export function PastryPickup(ticket: Pickup) {
+  const { recipe } = ticket;
+  const guest = "guest" in ticket ? ticket.guest : undefined;
   const plate = useRef<Group>(null);
   const paddle = useRef<Group>(null);
   const start = useRef<number | null>(null);
@@ -37,7 +39,7 @@ export function PastryPickup({ recipe, guest }: { recipe: Recipe; guest?: Player
   useFrame(({ clock }) => {
     const dish = plate.current;
     const tool = paddle.current;
-    if (!dish?.parent || !tool) return;
+    if (!dish || !tool) return;
     start.current ??= clock.elapsedTime;
     // The room can finish a ticket 250 ms early. Settle before it swaps
     // the moving saucer for the held or ready one.
@@ -49,7 +51,10 @@ export function PastryPickup({ recipe, guest }: { recipe: Recipe; guest?: Player
     const offer = smoothstep(t, 0.79, 1);
     const settle = smoothstep(t, 0.85, 1);
 
-    if (guest) {
+    if ("position" in ticket) {
+      destination.set(...ticket.position);
+    } else {
+      const { guest } = ticket;
       // Resting paw, with the same treat-centered pivot as HeldTreat.
       const yaw = guest.rotationY;
       destination.set(0.325 * Math.cos(yaw) + 0.52 * Math.sin(yaw),
@@ -57,8 +62,6 @@ export function PastryPickup({ recipe, guest }: { recipe: Recipe; guest?: Player
       destination.x += guest.position[0];
       destination.y += guest.position[1];
       destination.z += guest.position[2];
-    } else {
-      dish.parent.getWorldPosition(destination);
     }
     destination.sub(caseOrigin);
     const front = guest && destination.z > 0;
@@ -68,7 +71,6 @@ export function PastryPickup({ recipe, guest }: { recipe: Recipe; guest?: Player
     const y = lerp(lerp(shelf.y + 0.026 * lift, 0.68, turn), destination.y, settle);
     const z = lerp(lerp(0.11, -0.85, pull), destination.z, pass);
     dish.position.set(x, y, z);
-    if (!guest) dish.position.sub(destination);
     const yaw = guest ? Math.atan2(Math.sin(guest.rotationY), Math.cos(guest.rotationY)) : 0;
     dish.rotation.set(guest ? 0.25 * settle : 0, lerp(shelf.yaw, yaw, turn), 0, "YXZ");
     dish.scale.setScalar(lerp(shelf.scale, guest ? 0.9 : 1, turn));
