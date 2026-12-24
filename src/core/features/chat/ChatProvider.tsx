@@ -91,13 +91,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     });
 
     const unsubWelcome = subscribeMessage("welcome", (msg) => {
-      recentIds = new Set();
-      const history = msg.recentChat.filter(({ id }) => {
-        if (recentIds.has(id)) return false;
-        recentIds.add(id);
-        return true;
-      });
-      setRawChat(history);
+      if (msg.recentChat.length > 0) {
+        recentIds = new Set();
+        const history = msg.recentChat.filter(({ id }) => {
+          if (recentIds.has(id)) return false;
+          recentIds.add(id);
+          return true;
+        });
+        setRawChat(history);
+      }
       welcomed = true;
     });
 
