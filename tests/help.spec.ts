@@ -20,6 +20,7 @@ test("help matcher answers curated questions deterministically without API calls
     ["how do I toggle first person camera", "controls"],
     ["How do I adjust camera pitch?", "controls"],
     ["how do I sit down or wave emote", "emotes-seats"],
+    ["how do I open the emoji menu", "emotes-seats"],
     ["how do I order hot cocoa at the bar", "drinks"],
     ["how do I match local weather snow", "weather"],
     ["how do I block a guest or mute sound", "privacy-guests"],

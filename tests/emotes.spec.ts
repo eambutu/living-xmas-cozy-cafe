@@ -451,3 +451,98 @@ test("server posts emote action lines with its own cooldown and blocks client fo
     await worker.stop();
   }
 });
+
+test("M toggles the emote menu when idle, respects typing and other menus, and stays discoverable", async ({ page }) => {
+  const sent: ClientMessage[] = [];
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    socket.onMessage((raw) => {
+      const msg: ClientMessage = JSON.parse(String(raw));
+      if (msg.type === "ns_event") sent.push(msg);
+    });
+    socket.send(JSON.stringify({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: {} }));
+  });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+
+  const trigger = page.getByRole("button", { name: "Emotes", exact: true });
+  const bar = page.getByRole("group", { name: "Choose an emote" });
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await expect(trigger).toBeVisible({ timeout: 20_000 });
+  await expect(trigger).toHaveAttribute("aria-keyshortcuts", "M");
+  await expect(bar).toBeHidden();
+
+  // Pressing M toggles the emote menu open and closed without colliding with walking.
+  await page.keyboard.press("m");
+  await expect(bar).toBeVisible();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press("m");
+  await expect(bar).toBeHidden();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+
+  // Shift+M is ignored so modified keys do not toggle the menu.
+  await page.keyboard.press("Shift+M");
+  await expect(bar).toBeHidden();
+
+  // Pressing M then a digit plays that emote and closes the menu.
+  await page.keyboard.press("m");
+  await expect(bar).toBeVisible();
+  await page.keyboard.press("1");
+  await expect(bar).toBeHidden();
+  await expect.poll(() => sent).toEqual([{
+    type: "ns_event",
+    namespace: EMOTE_NAMESPACE,
+    event: EMOTE_EVENT,
+    payload: "wave",
+  }]);
+
+  // Typing M inside chat writes into the input instead of opening the menu.
+  await chat.click();
+  await chat.pressSequentially("mocha");
+  await expect(chat).toHaveValue("mocha");
+  await expect(bar).toBeHidden();
+  await chat.press("Escape");
+
+  // Pressing M while another HUD menu (Stickers or Café Menu) is open does not stack menus.
+  const stickers = page.getByRole("button", { name: "Stickers", exact: true });
+  await stickers.click();
+  await expect(page.getByRole("region", { name: "Choose a sticker" })).toBeVisible();
+  await page.keyboard.press("m");
+  await expect(bar).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  // Café Menu -> Help & controls documents the M shortcut.
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await menu.click();
+  const panel = page.getByRole("region", { name: "Cafe menu" });
+  await panel.locator("summary").filter({ hasText: "Help & controls" }).click();
+  await expect(panel).toContainText("Open or close the emote menu");
+  await page.keyboard.press("m");
+  await expect(bar).toBeHidden();
+});
+
+test.describe("touch emote menu parity", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping the Emotes button opens and closes the emote menu on mobile touch", async ({ page }) => {
+    await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+      socket.send(JSON.stringify({ type: "welcome", selfId: "me", recentChat: [], roomState: {}, players: {} }));
+    });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    const trigger = page.getByRole("button", { name: "Emotes", exact: true });
+    const bar = page.getByRole("group", { name: "Choose an emote" });
+    await expect(trigger).toBeVisible({ timeout: 20_000 });
+    await expect(bar).toBeHidden();
+
+    await trigger.tap();
+    await expect(bar).toBeVisible();
+    await expect(bar).toBeInViewport({ ratio: 1 });
+
+    await trigger.tap();
+    await expect(bar).toBeHidden();
+  });
+});

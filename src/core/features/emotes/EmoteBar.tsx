@@ -4,6 +4,7 @@ import { hudParchment } from "../../hudStyles";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useInteractions } from "../interactions/InteractionsProvider";
+import { hudMenuOpen } from "../movement/PlayerActions";
 import { usePresence } from "../presence/PresenceProvider";
 import { EMOTE_COOLDOWN_MS, EMOTE_EVENT, EMOTE_NAMESPACE, emoteIds, type EmoteId } from "../../../../party/protocol";
 import { emotes } from "../../avatars/emotes";
@@ -53,7 +54,17 @@ export function EmoteBar() {
         return;
       }
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
-      if (activeInteractableSlug || activePortalPrompt || !/^[1-9]$/.test(event.key)) return;
+      if (activeInteractableSlug || activePortalPrompt) return;
+      if (event.key.toLowerCase() === "m") {
+        if (event.defaultPrevented || event.shiftKey) return;
+        if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log]")) return;
+        if (!open && hudMenuOpen()) return;
+        event.preventDefault();
+        setOpen((current) => !current);
+        trigger.current?.focus();
+        return;
+      }
+      if (!/^[1-9]$/.test(event.key)) return;
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
       play(emoteIds[Number(event.key) - 1]);
       if (open) trigger.current?.focus();
@@ -78,20 +89,27 @@ export function EmoteBar() {
         ref={trigger}
         type="button"
         aria-label="Emotes"
+        aria-keyshortcuts="M"
         aria-expanded={open}
         aria-controls="emote-bar"
-        title="Emotes (1–9)"
+        title="Emotes (M, 1–9)"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           setOpen(!open);
           trigger.current?.focus();
         }}
-        className="grid size-9 cursor-pointer place-items-center rounded-full text-[#805234] transition hover:bg-[#f4e4ca] active:scale-95 aria-expanded:bg-[#325545] aria-expanded:text-[#fff6e4] motion-reduce:transition-none"
+        className="group/emote relative grid size-9 cursor-pointer place-items-center rounded-full text-[#805234] transition hover:bg-[#f4e4ca] active:scale-95 aria-expanded:bg-[#325545] aria-expanded:text-[#fff6e4] motion-reduce:transition-none"
       >
         <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
           <circle cx="12" cy="12" r="9.5" />
           <path d="M9 9.5v1m6-1v1M8 14q4 5 8 0" />
         </svg>
+        <kbd
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-0.5 -bottom-0.5 rounded bg-[#fff6e4] px-1 font-mono text-[9px] leading-[13px] font-semibold text-[#805234] ring-1 ring-[#e5bd79] group-aria-expanded/emote:bg-[#325545] group-aria-expanded/emote:text-[#fff6e4] group-aria-expanded/emote:ring-[#fff6e4]/60 pointer-coarse:hidden"
+        >
+          M
+        </kbd>
       </button>
       {open && (
         <div
