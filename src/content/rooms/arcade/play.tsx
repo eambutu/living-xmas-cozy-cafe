@@ -770,7 +770,7 @@ export function Play({
       }
     }
 
-    let drewOver = false;
+    let drewOverGame: Round | null = null;
 
     function animate(now: number) {
       if (roleRef.current !== "p1") {
@@ -799,13 +799,13 @@ export function Play({
       stepHost(now);
       if (state === "waiting" || state === "ready") {
         attract(c, now / 1000);
-        drewOver = false;
+        drewOverGame = null;
       } else if (state === "playing" || state === "paused") {
         game.draw(c, elapsed);
-        drewOver = false;
-      } else if (!drewOver) {
+        drewOverGame = null;
+      } else if (drewOverGame !== game) {
         game.draw(c, elapsed);
-        drewOver = true;
+        drewOverGame = game;
       }
       frame = requestAnimationFrame(animate);
     }
