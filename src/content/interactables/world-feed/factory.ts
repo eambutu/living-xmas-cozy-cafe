@@ -254,28 +254,18 @@ export function matchesMissingIssue(id: number, query: string): boolean {
   return tokens.every(token => haystack.includes(token));
 }
 
-export function matchesArea(item: RoadmapItem | Change, area: RoadmapItem["area"]) {
-  if ("area" in item) return item.area === area;
-  const label = "area:" + area.toLowerCase().replace(" & ", "-").replaceAll(" ", "-");
-  return item.labels.some(value => {
-    const name = value.toLowerCase();
-    return name === label || (area === "Factory" && name === "area:ci");
-  });
-}
-
 export function filterLanes(
   lanes: Record<Stage, (RoadmapItem | Change)[]>,
   options: {
-    query?: string; area?: RoadmapItem["area"]; linkedPulls?: Map<number, Change[]>;
+    query?: string; linkedPulls?: Map<number, Change[]>;
     receiptNumber?: number; contributor?: string; sampleIssues?: boolean;
   } = {},
 ): Record<Stage, (RoadmapItem | Change)[]> {
-  const { query = "", area, linkedPulls } = options;
+  const { query = "", linkedPulls } = options;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
     filtered[stage] = lanes[stage].filter(item =>
-      (!area || matchesArea(item, area))
-      && (!options.contributor || (
+      (!options.contributor || (
         !(options.sampleIssues && "area" in item) && matchesTask(item, linkedPulls, change => {
           const name = contributorName(change);
           return !!name && prompterKey(name) === options.contributor;

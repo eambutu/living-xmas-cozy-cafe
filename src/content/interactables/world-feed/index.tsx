@@ -3,12 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  areas, defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
+  defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  contributorName, contributors, dispatchSummary, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
+  contributorName, contributors, dispatchSummary, factory, feedSource, filterLanes, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import { AgentNetwork } from "./AgentNetwork";
@@ -291,16 +291,13 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
     githubAuth.signedIn ? githubAuth.user?.login : undefined,
   );
   const [focus, setFocus] = useState<Stage>();
-  const [area, setArea] = useState<RoadmapItem["area"]>();
   const searchRef = useRef<HTMLInputElement>(null);
   const shown: readonly Stage[] = focus ? [focus] : stages;
-  const availableAreas = areas.filter(name => area === name ||
-    stages.some(stage => lanes[stage].some(item => matchesArea(item, name))));
   const hasQuery = searchTokens(query).length > 0;
   const filteredLanes = filterLanes(lanes, {
-    query, area, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
+    query, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
   });
-  const filteredMissing = area ? [] : missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
+  const filteredMissing = missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);
   const shownMissingCount = mine && !focus ? filteredMissing.length : 0;
   const totalVisible = shownCount + shownMissingCount;
@@ -376,22 +373,13 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
           </button>
         ))}
       </div>
-      {!!availableAreas.length && (
-        <div className="factory-areas" role="group" aria-label="Filter tasks by area">
-          {availableAreas.map(name => (
-            <h3 key={name}>
-              <button aria-pressed={area === name} onClick={() => setArea(area === name ? undefined : name)}>{name}</button>
-            </h3>
-          ))}
-        </div>
-      )}
       {hasQuery && totalVisible === 0 ? (
         <div className="factory-empty">
           <p className="menu-aside">No matching tasks</p>
           <button type="button" className="menu-key" onClick={clearSearch}>Clear search</button>
         </div>
       ) : !totalAcrossStages ? (
-        <p className="menu-aside mt-4">{mine && !saved.length && !area
+        <p className="menu-aside mt-4">{mine && !saved.length
           ? "No tasks yet. Send /change <idea> in chat or use the Basement Idea Drop."
           : "No tasks match these filters."}</p>
       ) : (

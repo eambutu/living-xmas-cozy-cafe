@@ -152,7 +152,7 @@ test("Factory lists open triage issues as intake without treating proposals as r
   for (const tab of ["Board", "Roadmap", "My Tasks"] as const) {
     const { lanes, linkedPulls } = factory(feed, tab, [50]);
     expect(linkedPulls.get(50)).toEqual([pull]);
-    expect(filterLanes(lanes, { query: "status:triage", area: "Rooms" }).Intake).toEqual([issue]);
+    expect(filterLanes(lanes, { query: "status:triage rooms" }).Intake).toEqual([issue]);
     expect(Object.values(lanes).flat()).toEqual([issue]);
   }
   expect(factory(feed, "PRs").lanes["Open PR"]).toEqual([pull]);
@@ -205,7 +205,7 @@ test("Factory counts completed tasks once and keeps standalone merges and partia
   expect(lanes.Shipped).toEqual([done, standalone]);
   expect(lanes.Queued).toEqual([queued]);
   expect(Object.values(lanes).flat()).toHaveLength(3);
-  expect(filterLanes(lanes, { query: "#20", area: "Rooms", linkedPulls }).Shipped).toEqual([done]);
+  expect(filterLanes(lanes, { query: "#20 rooms", linkedPulls }).Shipped).toEqual([done]);
   expect(filterLanes(lanes, { query: "#21", linkedPulls }).Queued).toEqual([queued]);
   expect(factory(feed, "My Tasks", [10]).lanes.Shipped).toEqual([done]);
   expect(factory(feed, "PRs").lanes.Shipped).toEqual(feed.pulls);
@@ -515,31 +515,26 @@ test("factory plain-text search matches literal tokens across fields and compose
   expect(matchesMissingIssue(321, "issue 321")).toBe(true);
   expect(matchesMissingIssue(321, "observatory")).toBe(false);
 
-  // Composing search with tab and area filters updates stage lane counts accurately.
+  // Search includes area names and PR labels across stages and views.
   const allFiltered = filterLanes(board.lanes, { query: "factory #201", linkedPulls: board.linkedPulls });
   expect(allFiltered["Checks pending"]).toEqual([issueA]);
   expect(allFiltered.Queued).toEqual([]);
   expect(allFiltered["Ready / In Review"]).toEqual([]);
 
-  const areaAndSearch = filterLanes(board.lanes, {
-    query: "rooftop",
-    area: "Rooms",
-    linkedPulls: board.linkedPulls,
-  });
-  expect(areaAndSearch.Queued).toEqual([issueB]);
-  expect(areaAndSearch["Checks pending"]).toEqual([]);
-  const gameplay = filterLanes(board.lanes, { query: "cocoa", area: "Cozy Gameplay" });
+  const rooms = filterLanes(board.lanes, { query: "rooftop rooms", linkedPulls: board.linkedPulls });
+  expect(rooms.Queued).toEqual([issueB]);
+  expect(rooms["Checks pending"]).toEqual([]);
+  const gameplay = filterLanes(board.lanes, { query: "cocoa cozy gameplay" });
   expect(Object.values(gameplay).flat()).toEqual([feed.pulls[1]]);
   expect(recentActivity(gameplay, board.linkedPulls).map(row => row.item)).toEqual([feed.pulls[1]]);
   const ci = { ...standalonePr, labels: ["Area:CI"] };
   const infra = { ...standalonePr, number: 203, labels: ["area:infra-security"] };
   const pullsOnly = factory({ ...feed, issues: [], pulls: [ci, infra] });
-  expect(filterLanes(pullsOnly.lanes, { area: "Factory" })["Open PR"]).toEqual([ci]);
-  expect(filterLanes(pullsOnly.lanes, { area: "Infra & Security" })["Open PR"]).toEqual([infra]);
+  expect(filterLanes(pullsOnly.lanes, { query: "area:ci" })["Open PR"]).toEqual([ci]);
+  expect(filterLanes(pullsOnly.lanes, { query: "infra security" })["Open PR"]).toEqual([infra]);
 
   const wrongArea = filterLanes(board.lanes, {
-    query: "rooftop",
-    area: "Factory",
+    query: "rooftop factory",
     linkedPulls: board.linkedPulls,
   });
   expect(Object.values(wrongArea).flat()).toEqual([]);
@@ -992,7 +987,7 @@ for (const mobile of [false, true]) {
       }
     });
 
-    test("combines contributor, view, stage, search and area without resetting the filters", async ({ page }) => {
+    test("shows tasks across areas without pills and combines contributor, view, stage and search", async ({ page }) => {
       await page.route("**/api/github/feed", route => route.fulfill({ json: contributorFeed }));
       await page.route("**/api/auth/github/session", route => route.fulfill({
         json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
@@ -1007,6 +1002,11 @@ for (const mobile of [false, true]) {
       await expect(view).toHaveValue("Group by stage");
       await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Cedar", "Ivy", "Pine"]);
       await expect(sheet).toContainText("Requested by: Ivy");
+      await expect(sheet.getByRole("group", { name: "Filter tasks by area" })).toHaveCount(0);
+      await expect(sheet.getByRole("button", { name: /^(Rooms|Social)$/ })).toHaveCount(0);
+      await expect(sheet.getByRole("button", { name: "2 Queued", exact: true })).toBeVisible();
+      await expect(rows).toHaveCount(3);
+      await page.screenshot({ path: "smoke-screenshots/world-feed-" + device + ".png" });
       await expect(sheet).not.toContainText(/GitHub Ivy|abcdef0|@Maple|Guest ·|\(visitor\)|\(contact\)/i);
       for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const recentLink = sheet.getByRole("link", { name: /^Recently updated PR #/ });
@@ -1034,7 +1034,6 @@ for (const mobile of [false, true]) {
         await summary.tap();
       }
       const press = (button: Locator) => mobile ? button.tap() : button.click();
-      await press(sheet.getByRole("button", { name: "Rooms", exact: true }));
       await sheet.getByRole("searchbox").fill("lanterns");
       await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
       await expect(rows).toHaveCount(1);
@@ -1049,7 +1048,6 @@ for (const mobile of [false, true]) {
       await expect(rows.first()).toContainText("Garden lanterns");
       await view.selectOption("Group by stage");
       await expect(rows.first()).toContainText("Winter lanterns");
-      await expect(sheet.getByRole("button", { name: "Rooms", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
       await person.selectOption("all");
       await expect(sheet).not.toContainText("Your GitHub tasks & bookmarks");
@@ -1101,17 +1099,18 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await expect(search).toBeFocused();
   await expect(pipeline.getByRole("button", { name: "5 Shipped", exact: true })).toBeVisible();
 
-  // Area filters work directly on the board; Escape clears search even from a filter button.
-  await search.fill("#19");
-  const areaButton = wall.getByRole("group", { name: "Filter tasks by area" }).getByRole("button", { name: "Cozy Gameplay" });
-  await areaButton.click();
-  await expect(areaButton).toBeFocused();
+  // Escape clears search from a stage button without resetting the selected stage.
+  await search.fill("#19 cozy gameplay");
+  const blocked = pipeline.getByRole("button", { name: "1 Blocked", exact: true });
+  await blocked.click();
+  await expect(blocked).toBeFocused();
   await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
   await expect(wall.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
   await page.keyboard.press("Escape");
   await expect(wall).toBeVisible();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
+  await expect(pipeline.getByRole("button", { name: "2 Blocked", exact: true })).toHaveAttribute("aria-pressed", "true");
   await search.press("Escape");
   await expect(wall).toBeHidden();
 });
