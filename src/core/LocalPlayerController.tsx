@@ -59,7 +59,10 @@ export function LocalPlayerController() {
   const seatedFocus = useMemo(() => seat && seatFocus(seat), [seat]);
   const paused = !!(activeInteractableSlug || activePortalPrompt);
   const pauseGuestTravel = paused && (activeInteractableSlug !== "idea-intake" || !!activePortalPrompt);
-  const canZoom = selfPlayer.order?.phase !== "preparing";
+  const staffOrder = selfPlayer.role === "bartender" ? Object.values(players).find(guest =>
+    guest.order?.phase === "preparing" && guest.order.handoff?.baristaId === selfPlayer.id
+  )?.order : undefined;
+  const canZoom = !staffOrder && selfPlayer.order?.phase !== "preparing";
   const previousSeat = useRef(seat);
 
   const { walkHint, floorSpot, onHint, onWalk, onRecenter } = useTapToWalk({
@@ -307,7 +310,7 @@ export function LocalPlayerController() {
     // Orbit around the guest at seats facing the back wall. Interpolate the
     // angle itself so the camera stays outside the bear throughout the arc.
     const [px, py, pz] = player.position;
-    const { order } = player;
+    const order = staffOrder ?? player.order;
     // Preparation owns the camera. Once ready, show pickup only while the
     // guest is standing at the counter and hasn't panned away.
     const showPickup = order?.phase === "ready" && !seat && look.lengthSq() === 0;

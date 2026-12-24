@@ -12,6 +12,7 @@ import {
   initialSettings,
   requestOrder,
   sharedCounter,
+  startStaffOrder,
   traySlots,
 } from "../party/servings";
 import { reconcileAuthoritativePlayer } from "../src/core/reconcilePlayer";
@@ -48,6 +49,13 @@ test("orders only advance through the room", () => {
   expect(requestOrder(pip, ticket)).toEqual({ ...ticket, phase: "preparing" });
   expect(requestOrder(pip, ticket, "jun")).toEqual({ ...ticket, phase: "queued" });
   expect(requestOrder(pip, { ...ticket, item: "Old souvenir" })).toBeUndefined();
+  const machine = { ...ticket, stationId: "espresso-machine", direct: true };
+  expect(requestOrder(pip, machine, pip.id)).toBeUndefined();
+  const brewer = guest("pip", [2.182, 0, -5.01]);
+  expect(requestOrder(brewer, ticket, pip.id)).toBeUndefined();
+  const pour = requestOrder(brewer, machine, pip.id);
+  expect(pour).toMatchObject({ direct: false, phase: "preparing", handoff: { baristaId: pip.id } });
+  expect(requestOrder(brewer, machine, pip.id, { players: [{ ...guest("jun"), order: pour }] })).toBeUndefined();
   expect(requestOrder({ ...pip, heldItem: "Espresso" }, ticket)).toBeUndefined();
   const queued = { ...pip, order: { ...ticket, phase: "queued" as const } };
   expect(requestOrder(queued, { ...ticket, phase: "preparing" }, "jun")).toBeUndefined();
@@ -67,6 +75,24 @@ test("orders only advance through the room", () => {
   });
   expect(requestOrder(queued, null, "jun", { counterClosed: true })).toBeNull();
   expect(requestOrder(pip, ticket, undefined, { counterClosed: false })).toEqual({ ...ticket, phase: "preparing" });
+});
+
+test("staff brews wait for a counter spot, counting both placed dishes and tickets", () => {
+  const brewer = guest("pip", [2.182, 0, -5.01]);
+  const ticket = { id: "new", source: sharedCounter, item: "Espresso", phase: "queued", stationId: "espresso-machine" } as const;
+  const settings = initialSettings();
+  settings.tray = { id: "dish", item: "Butter Croissant" };
+  const players: PlayerState[] = Array.from({ length: 5 }, (_, i) => ({
+    ...guest(String(i)), order: { ...ticket, id: String(i), phase: i === 0 ? "preparing" : "ready" },
+  }));
+  players.push({ ...guest("jun"), order: ticket });
+  const personal = () => requestOrder(brewer, ticket, brewer.id, { settings, players });
+  const forGuest = () => startStaffOrder(ticket, brewer, ticket.stationId, players, settings);
+  expect(personal()).toBeUndefined();
+  expect(forGuest()).toBeUndefined();
+  settings.tray = null;
+  expect(personal()?.handoff?.baristaId).toBe(brewer.id);
+  expect(forGuest()?.handoff?.baristaId).toBe(brewer.id);
 });
 
 test("client reconciliation adopts authoritative order and held item without rewinding bites or handoffs", () => {
@@ -322,8 +348,9 @@ test("the room owns the barista claim", async () => {
     sockets.push(late.socket);
     expect(late.welcome.roomState["bar-counter"]?.bartender).toBeNull();
 
-    const pip = await connect(worker.port, { position: [...behindCounter] });
-    const jun = await connect(worker.port, { position: [...behindCounter] });
+    const pip = await connect(worker.port, { position: [2.182, 0, -5.01] });
+    const jun = await connect(worker.port, { position: [2.182, 0, -5.01] });
+    sockets.push(pip.socket);
     sockets.push(jun.socket);
     pip.send(claim({ playerId: pip.id, playerName: "Pip" }));
     await expect.poll(() => latest(late.frames, pip.id)?.role).toBe("bartender");
@@ -336,22 +363,29 @@ test("the room owns the barista claim", async () => {
     late.send(order("t2"));
     await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("queued");
     late.send({ type: "update_profile", order: { id: "t2", source: "bar-counter", item: "Espresso", phase: "preparing" } });
-    jun.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
+    const serve = { type: "ns_event", namespace: "bar-counter", event: "order_served",
+      payload: { guestId: late.id, orderId: "t2", stationId: "espresso-machine" } };
+    jun.send(serve);
+    pip.send({ ...serve, payload: { guestId: late.id, orderId: "t2" } });
     // Wait for the room to process Jun's attempt before Pip can mask a bad authorization.
     jun.send({ type: "ns_event", namespace: "bar-counter", event: "probe", payload: null });
     await expect.poll(() => front.frames.some(frame => frame.type === "ns_event" && frame.event === "probe")).toBe(true);
     expect(latest(front.frames, late.id)?.order?.phase).toBe("queued");
-    pip.send({ type: "ns_event", namespace: "bar-counter", event: "order_served", payload: { guestId: late.id, orderId: "t2" } });
+    pip.send(serve);
     await expect.poll(() => latest(front.frames, late.id)?.order?.phase).toBe("preparing");
     const updates = front.frames.filter((frame) => frame.type === "player_updated" && frame.player.id === late.id);
     const phases = updates.map((frame) => frame.type === "player_updated" && frame.player.order?.phase);
     expect(phases.filter((phase, i) => phase !== phases[i - 1])).toEqual(["queued", "preparing"]);
+    expect(latest(front.frames, late.id)?.order).toMatchObject({
+      direct: false, stationId: "espresso-machine", handoff: { baristaId: pip.id },
+    });
 
     // Leaving frees the counter for the next guest.
     pip.socket.close();
     await expect.poll(() => late.frames.findLast((frame) => frame.type === "ns_state_updated")).toMatchObject({ value: null });
     jun.send(claim({ playerId: jun.id, playerName: "Jun" }));
     await expect.poll(() => latest(late.frames, jun.id)?.role).toBe("bartender");
+    await expect.poll(() => latest(front.frames, late.id)?.order?.phase, { timeout: 10_000 }).toBe("ready");
   } finally {
     for (const socket of sockets) socket.close();
     await worker.stop();

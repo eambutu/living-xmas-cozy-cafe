@@ -36,8 +36,11 @@ test("a guest can eat a pastry and carry a partly finished cup into the arcade",
   await expect(eat).toHaveCount(0);
 
   await openMenu.press("Space");
-  await menu.getByRole("button", { name: "Hot Cocoa" }).click();
-  await expect(page.getByRole("button", { name: /Brewing · Hot Cocoa/ })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Hot Cocoa" })).toHaveCount(0);
+  await menu.getByRole("button", { name: "Use espresso machine" }).click();
+  const machine = page.getByRole("dialog", { name: "Espresso machine" });
+  await machine.getByRole("button", { name: "Hot Cocoa" }).click();
+  await expect(page.getByRole("button", { name: "Brewing · Hot Cocoa" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Pick up Hot Cocoa/ })).toBeVisible({ timeout: 10_000 });
   await page.keyboard.press("c");
   await page.getByRole("button", { name: "Sip Hot Cocoa, 3 sips left" }).click();

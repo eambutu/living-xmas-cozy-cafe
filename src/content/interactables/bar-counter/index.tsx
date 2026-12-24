@@ -6,6 +6,7 @@ import {
   MenuSheet,
   MenuTabs,
   MenuRule,
+  useCounterSpace,
   useEmitRoomEvent,
   usePersistentState,
   useRoomEvent,
@@ -16,8 +17,9 @@ import {
   type PlayerState,
 } from "@sdk";
 import { CoffeeBar, EspressoMachine, PastryCupboard } from "./CoffeeBar";
-import { cupboard, machineAngle, obstacles, pickup, position, seats, workstation } from "./layout";
+import { cupboard, machineAngle, machinePosition, obstacles, pickup, position, seats, workstation } from "./layout";
 import { MenuIllustration } from "./MenuIllustration";
+import { DrinkHandoff } from "./DrinkHandoff";
 import { prepTime, Serving } from "./Serving";
 import { drinks, menu, pastries, type Recipe } from "./Treats";
 
@@ -85,6 +87,10 @@ function BarCounterMesh() {
 
   // Only the current barista can start a queued ticket.
   useRoomEvent<{ guestId: string; orderId: string }>(NAMESPACE, "order_served", (ticket, meta) => {
+    // The room only echoes accepted tickets, even if a spot filled after the tap.
+    if (meta.senderId === selfId) {
+      void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
+    }
     if (meta.senderId !== barista?.id || ticket?.guestId !== selfId) return;
     if (order?.phase === "queued" && ticket.orderId === order.id) {
       updateProfile({ order: { ...order, phase: "preparing" } });
@@ -92,7 +98,7 @@ function BarCounterMesh() {
   });
 
   useEffect(() => {
-    if (order?.phase === "queued" && recipe && (!baristaId || onDuty)) {
+    if (order?.phase === "queued" && recipe && (!baristaId || (onDuty && recipe.kind === "food"))) {
       updateProfile({ order: { ...order, phase: "preparing" } });
     }
   }, [order, recipe, baristaId, onDuty, updateProfile]);
@@ -131,16 +137,27 @@ function BarCounterMesh() {
   return <CoffeeBar />;
 }
 
-function BarCounterOverlay({ section, stationId, onClose, setWorking }: InteractableOverlayProps) {
-  const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder, connected } = useWorld();
+function BarCounterOverlay({ section, stationId, onClose, setWorking, visitStation }: InteractableOverlayProps) {
+  const { selfId, selfPlayer, players, updateProfile, canCollect, collectOrder, connected, serverNow } = useWorld();
   const { barista, onDuty, toggle } = useBarista();
   const station = section === "machine" ? "Espresso machine" : section === "cupboard" ? "Pastry cupboard" : null;
   const [showFood, setShowFood] = useState(section === "cupboard");
   const emit = useEmitRoomEvent(NAMESPACE);
   const stats = usePersistentState(NAMESPACE, "stats", { totalServed: 0 });
   const { order, heldItem } = selfPlayer;
-  const queue = ticketsFor(Object.values(players)).filter(({ order }) => order.phase === "queued");
-  const takingOrders = !station && onDuty && queue.length > 0;
+  const tickets = ticketsFor(Object.values(players));
+  const machine = stationId === "espresso-machine";
+  const queue = tickets.filter(({ order, recipe }) =>
+    order.phase === "queued" && (!station || (machine && recipe.kind === "drink")));
+  const takingOrders = onDuty && queue.length > 0;
+  const brewing = tickets.some(({ order }) => order.phase === "preparing" && order.handoff?.baristaId === selfId);
+  const counterSpace = useCounterSpace();
+  const busy = brewing || !!heldItem || !!order?.direct || !counterSpace;
+  const useMachine = (
+    <button className="menu-action shrink-0" type="button" onClick={() => visitStation?.("espresso-machine")}>
+      Use espresso machine
+    </button>
+  );
 
   function countServing() {
     void stats.save(({ totalServed }) => ({ totalServed: totalServed + 1 }));
@@ -148,12 +165,15 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
 
   function placeOrder(item: Recipe) {
     if (order || heldItem) return;
+    const staffDrink = onDuty && item.kind === "drink";
+    if (staffDrink && (!machine || busy)) return;
+    const direct = !!station && !staffDrink;
     const queued = !station && barista && !onDuty;
     const id = Date.now().toString(36) + "-" + selfId.slice(0, 8);
     if (!queued) {
       pendingSelfServed.clear();
       if (connected) {
-        pendingSelfServed.set(id, { item: item.name, direct: !!station });
+        pendingSelfServed.set(id, { item: item.name, direct });
       } else {
         countServing();
       }
@@ -162,8 +182,9 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
       order: {
         id,
         source: NAMESPACE,
-        direct: !!station,
+        direct,
         stationId,
+        handoff: staffDrink ? { baristaId: selfId, startedAt: serverNow() } : undefined,
         item: item.name,
         phase: queued ? "queued" : "preparing",
       },
@@ -173,8 +194,7 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
 
   function serve(guest: PlayerState, order: Order) {
     if (!onDuty || order.phase !== "queued") return;
-    emit("order_served", { guestId: guest.id, orderId: order.id, item: order.item });
-    countServing();
+    emit("order_served", { guestId: guest.id, orderId: order.id, item: order.item, stationId });
     onClose();
   }
 
@@ -190,19 +210,27 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
         <span className="shrink-0 font-mono">{stats.value.totalServed} served</span>
       </div>
 
+      {machine && onDuty && !counterSpace && (
+        <p className="menu-note">Clear a spot on the counter before brewing.</p>
+      )}
       {takingOrders && (
         <div>
           <MenuRule>Order tickets</MenuRule>
           {queue.map((ticket) => (
             <div key={ticket.guest.id} className="menu-row justify-between">
               <div className="min-w-0"><p className="truncate text-xs">{ticket.guest.name}</p><strong>{ticket.order.item}</strong></div>
-              <button className="menu-action shrink-0" type="button" onClick={() => serve(ticket.guest, ticket.order)}>Serve</button>
+              {ticket.recipe.kind === "drink" && !machine ? useMachine : (
+                <button className="menu-action shrink-0" type="button"
+                  disabled={machine && busy} onClick={() => serve(ticket.guest, ticket.order)}>
+                  {machine ? "Brew" : "Serve"}
+                </button>
+              )}
             </div>
           ))}
         </div>
       )}
 
-      {order ? (
+      {machine && brewing ? <p className="menu-note">Finishing a drink…</p> : order ? (
         <div className="menu-row justify-between">
           <div>
             <strong>{order.item}</strong>
@@ -231,8 +259,9 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
             </>
           )}
         </div>
-      ) : takingOrders ? null : (
+      ) : takingOrders && !machine ? null : (
         <>
+          {takingOrders && <MenuRule>For yourself</MenuRule>}
           {!station && (
             <MenuTabs label="Winter menu">
               {["Drinks", "Pastries"].map((label, index) => (
@@ -247,12 +276,18 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
               ))}
             </MenuTabs>
           )}
-          <div>
+          {onDuty && !station && !showFood ? (
+            <div className="menu-row justify-between">
+              <span>Make a drink</span>
+              {useMachine}
+            </div>
+          ) : <div>
             {(showFood ? pastries : drinks).map((item) => (
               <button
                 key={item.name}
                 type="button"
                 aria-label={item.name}
+                disabled={onDuty && machine && busy}
                 onClick={() => placeOrder(item)}
                 className="menu-row group"
               >
@@ -266,7 +301,7 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking }: Interact
                 </span>
               </button>
             ))}
-          </div>
+          </div>}
         </>
       )}
 
@@ -306,9 +341,9 @@ export default defineInteractable({
   stations: [
     {
       id: "espresso-machine", section: "machine", label: "Make drink", Component: EspressoMachine,
-      position: [-1.93, 1.205, -2.63],
+      position: machinePosition,
       // Center the guest in the narrow aisle, square to the angled machine.
-      approach: [-1.93 + 1.33 * Math.sin(machineAngle), 0, -2.63 + 1.33 * Math.cos(machineAngle)],
+      approach: [machinePosition[0] + 1.33 * Math.sin(machineAngle), 0, machinePosition[2] + 1.33 * Math.cos(machineAngle)],
       cue: { anchor: [0, 1.59, 0], radii: [1.04, 0.85], height: 0.02 },
       preparation: { kind: "drink", label: "Brewing", viewAngle: 0.68 },
     },
@@ -327,8 +362,9 @@ export default defineInteractable({
   serving: {
     tray: [0, -0.7, 0.7].map(x => [pickup.x + x, 1.298, pickup.z]),
     worktop: [-0.95, -0.25, 0.45].map(x => [x, 1.196, -2.51]),
-    Component({ name, ready, remaining }) {
+    Component({ name, ready, remaining, handoff }) {
       const recipe = menu.find(item => item.name === name);
+      if (recipe && handoff) return <DrinkHandoff recipe={recipe} handoff={handoff} />;
       return recipe ? <Serving recipe={recipe} ready={ready} remaining={remaining} /> : null;
     },
   },

@@ -210,6 +210,38 @@ test("the selected pastry leaves through the back and rounds the glass into the 
   }))).toEqual({ moving: 0, held: 1 });
 });
 
+test("the second guest pour resumes as soon as the barista lifts the cup", async ({ page }) => {
+  await page.clock.install();
+  const guests: PlayerState[] = ["pip", "jun", "kit"].map((id, i) => ({
+    id, name: id, color: "#387779", hatColor: "#97435a", heldItem: null, rotationY: 0, joinedAt: i,
+    role: i ? null : "bartender", position: i ? [i, 0, -2] : [2.182, 0, -5.01],
+    order: i ? { id, source: "bar-counter", item: "Espresso", phase: "preparing", direct: true } : null,
+  }));
+  let room!: WebSocketRoute;
+  await visit(page, [3.43, 0, -4.99], socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      if (JSON.parse(String(raw)).type !== "join") return;
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: "maple", players: Object.fromEntries(guests.map(g => [g.id, g])),
+        roomState: {}, recentChat: [], settings: initialSettings(),
+      }));
+    });
+  });
+  const pours = () => page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "brewing-mug")
+    .filter(mug => mug.visible).length);
+  await expect.poll(pours, { timeout: 15_000 }).toBe(2);
+  await pauseBeforeWalking(page);
+  const handoff = { baristaId: "pip", startedAt: await page.evaluate(() => Date.now()) };
+  room.send(JSON.stringify({ type: "player_updated", player: { ...guests[0],
+    order: { id: "staff", source: "bar-counter", item: "Hot Cocoa", phase: "preparing", handoff },
+  } }));
+  await expect.poll(pours).toBe(1);
+  await page.clock.fastForward(1600);
+  expect(await pours()).toBe(2);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("barista-handoff"))).toBe(true);
+});
+
 test("a pastry waits in the case until a full counter has a serving spot", async ({ page }) => {
   const guests: PlayerState[] = Array.from({ length: 7 }, (_, i) => ({
     id: "guest" + i, name: "Guest " + i, color: "#387779", hatColor: "#97435a",
@@ -277,6 +309,114 @@ test("simultaneous croissants use both shelves before taking staff-side stock", 
 
 test.describe("touch counter service", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("a barista brews a guest ticket at the machine and carries it to the tray", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.clock.install();
+    const order: Order = { source: "bar-counter", item: "Hot Cocoa", id: "cocoa", phase: "queued" };
+    const guest: PlayerState = {
+      id: "jun", name: "Jun", color: "#387779", hatColor: "#97435a", role: null,
+      position: [3, 0, -2], rotationY: Math.PI, heldItem: null, joinedAt: 0, order,
+    };
+    let room!: WebSocketRoute;
+    const actions: ClientMessage[] = [];
+    const moves: Move[] = [];
+    await visit(page, [3.43, 0, -4.99], socket => {
+      room = socket;
+      socket.onMessage(raw => {
+        const msg = JSON.parse(String(raw)) as ClientMessage;
+        if (msg.type === "join") {
+          socket.send(JSON.stringify({
+            type: "welcome", selfId: "maple", players: { jun: guest }, roomState: {},
+            recentChat: [], settings: initialSettings(),
+          }));
+        }
+        if (msg.type === "move") moves.push(msg);
+        if (msg.type === "take_order" || (msg.type === "ns_event" && msg.event === "order_served")) actions.push(msg);
+      });
+    });
+    const counts: number[] = [];
+    await page.route("**/api/state/bar-counter/stats", route => {
+      if (route.request().method() === "PUT") counts.push(route.request().postDataJSON().value.totalServed);
+      return route.fulfill({ json: { value: { totalServed: counts.at(-1) ?? 0 } } });
+    });
+    await page.getByRole("button", { name: "Order", exact: true }).tap();
+    const menu = page.getByRole("dialog", { name: "Winter menu" });
+    await menu.getByRole("button", { name: "Work the counter" }).tap();
+    await page.getByRole("button", { name: "1 order", exact: true }).tap();
+    await expect(menu.getByRole("button", { name: "Serve", exact: true })).toHaveCount(0);
+    await menu.getByRole("button", { name: "Use espresso machine" }).tap();
+    const machine = page.getByRole("dialog", { name: "Espresso machine" });
+    await expect(machine).toBeVisible({ timeout: 20_000 });
+    await expect(machine).toContainText("Hot Cocoa");
+    await expect(machine.getByRole("button", { name: "Matcha Latte" })).toBeEnabled();
+    expect(actions).toHaveLength(0);
+    expect(moves.at(-1)?.position[0]).toBeCloseTo(2.182, 2);
+    expect(moves.at(-1)?.position[2]).toBeCloseTo(-5.01, 2);
+    await pauseBeforeWalking(page);
+    await machine.getByRole("button", { name: "Brew", exact: true }).tap();
+    await expect.poll(() => actions).toMatchObject([{
+      payload: { guestId: guest.id, orderId: order.id, item: order.item, stationId: "espresso-machine" },
+    }]);
+    const update = (ticket: Order) => room.send(JSON.stringify({
+      type: "player_updated", player: { ...guest, order: ticket },
+    }));
+    const handoff = { baristaId: "maple", startedAt: await page.evaluate(() => Date.now()) };
+    room.send(JSON.stringify({
+      type: "player_updated", player: { ...guest, id: "maple", role: "bartender", order: null, snowball: "held" },
+    }));
+    update({ ...order, phase: "preparing", stationId: "espresso-machine", handoff });
+    await expect(page.getByRole("button", { name: "Brewing · Hot Cocoa" })).toBeAttached();
+    expect(counts).toEqual([]);
+    room.send(JSON.stringify({ ...actions[0], senderId: "maple", timestamp: handoff.startedAt }));
+    await expect.poll(() => counts).toEqual([1]);
+    const pose = () => page.evaluate(() => {
+      const cup = window.cafeScene.getObjectByName("barista-handoff")!;
+      const actor = window.cafeScene.getObjectByName("local-player")!;
+      const paw = actor.getObjectByName("right-paw")!;
+      const saucer = cup.getWorldPosition(cup.position.clone());
+      return {
+        position: saucer.toArray(), distance: saucer.distanceTo(paw.getWorldPosition(paw.position.clone())),
+        snowballPaw: actor.getObjectByName("held-snowball")?.parent?.name,
+        pouring: cup.getObjectByName("espresso-stream")!.visible, facing: Math.cos(actor.rotation.y),
+      };
+    });
+    await page.clock.fastForward(400);
+    const pour = await pose();
+    expect(pour.pouring).toBe(true);
+    expect(pour.position[0]).toBeCloseTo(1.68, 1);
+    expect(pour.position[2]).toBeLessThan(-5.7);
+    await page.clock.fastForward(900);
+    await page.clock.fastForward(780);
+    await page.clock.fastForward(32);
+    const carry = await pose();
+    expect(carry.pouring).toBe(false);
+    expect(carry.distance).toBeLessThan(0.13);
+    expect(carry.snowballPaw).toBe("left-paw");
+    expect(carry.facing).toBeGreaterThan(0);
+    await page.screenshot({ path: "smoke-screenshots/barista-carry.png" });
+    await page.clock.fastForward(700);
+    const tray = await pose();
+    expect(tray.position[0]).toBeCloseTo(2.99);
+    expect(tray.position[1]).toBeCloseTo(1.298);
+    expect(tray.position[2]).toBeCloseTo(-3.585);
+    expect(await haloOpacity(page, "pickup:jun:cocoa")).toBe(0);
+    await page.screenshot({ path: "smoke-screenshots/barista-tray.png" });
+    update({ ...order, phase: "ready", stationId: "espresso-machine", handoff });
+    await expect(page.getByRole("button", { name: "Make drink" })).toBeAttached();
+    await page.clock.fastForward(32);
+    expect(await page.evaluate(() =>
+      window.cafeScene.getObjectByName("local-player")!.getObjectByName("held-snowball")?.parent?.name,
+    )).toBe("right-paw");
+    expect(await page.evaluate(() => ({
+      moving: !!window.cafeScene.getObjectByName("barista-handoff"),
+      plates: window.cafeScene.getObjectByName("pickup:jun:cocoa")!.getObjectsByProperty("name", "saucer").length,
+    }))).toEqual({ moving: false, plates: 1 });
+    // The machine still owns the shortcut, but the cup itself is tappable.
+    const point = await project(page, [2.99, 1.49, -3.585]);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect.poll(() => actions[1]).toMatchObject({ type: "take_order", owner: guest.id, id: order.id });
+  });
+
   test("the top-shelf cake travels to the tray before collection", async ({ page }) => {
     await page.clock.install();
     await visit(page, [3.43, 0, -4.99], recordMoves([]));

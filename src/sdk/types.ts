@@ -132,6 +132,8 @@ export interface InteractableOverlayProps {
   openFactoryIssue?: (issueNumber: number) => void;
   /** Enter this interactable's workstation, or return to the last safe approach. */
   setWorking?: (working: boolean) => void;
+  /** Walk to one of this counter's stations and open its sheet on arrival. */
+  visitStation?: (stationId: string) => void;
   /** Idea Drop only: signal an active edit without sharing draft content. */
   setEditingIdea?: (editing: boolean) => void;
   onClose: () => void;
@@ -161,10 +163,16 @@ export interface Station {
   Component: ComponentType;
 }
 
+/** Keep the original timeline even if the server's barista has left the machine. */
+export interface ServingHandoff {
+  startedAt: number;
+  baristaId?: string;
+}
+
 export interface ServingLayout {
   tray: Vec3[];
   worktop: Vec3[];
-  Component: ComponentType<{ name: string; ready: boolean; remaining?: number }>;
+  Component: ComponentType<{ name: string; ready: boolean; remaining?: number; handoff?: ServingHandoff }>;
 }
 
 export interface InteractableDefinition extends Furnishings {

@@ -39,7 +39,7 @@ function PlacedServing({ target }: { target: ServingTarget }) {
     <group ref={group} name={target.id}>
       {target.recipe && (
         <ModuleErrorBoundary moduleSlug={target.id} mode="3d">
-          <target.Component name={target.recipe.name} ready={!target.preparing} remaining={target.remaining} />
+          <target.Component name={target.recipe.name} ready={!target.preparing} remaining={target.remaining} handoff={target.handoff} />
         </ModuleErrorBoundary>
       )}
       <mesh position={[0, 0.18, 0]} material={invisibleHitMaterial}>

@@ -445,6 +445,57 @@ test("only the selected kettle frames a direct order when two nearby stations se
   ]);
 });
 
+test("leaving the machine detaches the paw without restarting the pour on the tray", () => {
+  const counter = items.find(item => item.slug === "bar-counter")!;
+  const handoff = { startedAt: 1234, baristaId: "jun" };
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: [3, 0, -2], rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+    order: { id: "ticket", item: "Hot Cocoa", source: counter.slug, phase: "preparing", handoff },
+  };
+  const jun: PlayerState = { ...player, id: "jun", order: null, role: "bartender", position: [2.182, 0, -5.01] };
+  const cup = (...others: PlayerState[]) => servingTargets(counter, tavern, player, others, {}, false, false)[0];
+  expect(cup(jun).handoff).toEqual(handoff);
+  expect(cup({ ...jun, position: [3.43, 0, -4.99] }).handoff).toEqual({ startedAt: 1234 });
+  expect(cup().handoff).toEqual({ startedAt: 1234 });
+  expect(cup().action).toBeUndefined();
+
+  const earlier: PlayerState[] = Array.from({ length: 5 }, (_, i) => ({
+    ...player, id: String(i), order: { ...player.order!, id: String(i), handoff: undefined, phase: "ready" },
+  }));
+  const crowded = (owner: PlayerState) => servingTargets(counter, tavern, jun, [...earlier, owner], {
+    tray: { id: "late-dish", item: "Butter Croissant" },
+  }, false, false);
+  const full = crowded(player);
+  const moving = full.find(target => target.id === "pickup:pip:ticket");
+  expect(moving?.handoff).toEqual(handoff);
+  expect(full.filter(target => target.id.startsWith("pickup:"))).toHaveLength(5);
+  expect(full.find(target => target.dishId === "late-dish")).toBeDefined();
+  const ready = crowded({ ...player, order: { ...player.order!, phase: "ready" } });
+  expect(ready.find(target => target.id === moving?.id)).toMatchObject({
+    position: moving?.position, preparing: false,
+    action: { type: "take_order", owner: "pip", id: "ticket" },
+  });
+});
+
+test("a guest can still pick up their pastry when staff drinks fill the counter", () => {
+  const counter = items.find(item => item.slug === "bar-counter")!;
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: [3, 0, -2], rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+    order: { id: "pastry", item: "Butter Croissant", source: counter.slug, phase: "ready" },
+  };
+  const drinks: PlayerState[] = Array.from({ length: 6 }, (_, i) => ({
+    ...player, id: String(i), order: {
+      id: String(i), item: "Espresso", source: counter.slug, phase: i === 5 ? "preparing" : "ready",
+      handoff: { baristaId: "jun", startedAt: i * 3200 },
+    },
+  }));
+  const targets = servingTargets(counter, tavern, player, drinks, {}, true, false);
+  expect(targets[0].action).toEqual({ type: "take_order", owner: "pip", id: "pastry" });
+  expect(targets[1].id).toBe("pickup:5:5");
+});
+
 test("a second counter stages personal tickets independently of the shared saucers", () => {
   const counter: InteractableDefinition = {
     slug: "tea-stand", roomSlug: tavern.slug, title: "Tea", position: [1, 0, 2],

@@ -5,8 +5,10 @@ export interface Order {
   source: string;
   item: string;
   direct?: boolean;
-  /** Local ID within the order source for direct preparation. */
+  /** Local ID within the order source for station preparation. */
   stationId?: string;
+  /** Room-assigned animation, not a second item in the barista's inventory. */
+  handoff?: { baristaId: string; startedAt: number };
   phase: "queued" | "preparing" | "ready";
 }
 

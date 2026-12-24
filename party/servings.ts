@@ -20,6 +20,34 @@ export function prepTime(item: string) {
   return drinks.has(item) ? 3200 : 2550;
 }
 
+// Match the espresso station's standing point, not the whole staff aisle.
+export function atEspressoMachine({ position: [x, , z] }: PlayerState) {
+  return Math.hypot(x - 2.182, z + 5.01) <= 0.35;
+}
+
+export function hasCounterSpace(players: Iterable<PlayerState>, settings: Settings) {
+  // Three worktop spots in addition to the empty tray slots.
+  let free = 3 + traySlots.filter(slot => !settings[slot]).length;
+  for (const { order } of players) {
+    if (order?.source === sharedCounter && !order.direct && order.phase !== "queued") free--;
+  }
+  return free > 0;
+}
+
+export function startStaffOrder(
+  order: Order, barista: PlayerState, stationId: unknown, players: PlayerState[] = [], settings: Settings = {},
+): Order | undefined {
+  if (!drinks.has(order.item)) return { ...order, phase: "preparing" };
+  if (stationId !== "espresso-machine" || !atEspressoMachine(barista) ||
+    barista.heldItem || barista.order?.direct) return;
+  if (!hasCounterSpace(players, settings) ||
+    players.some(({ order }) => order?.phase === "preparing" && order.handoff?.baristaId === barista.id)) return;
+  return {
+    ...order, phase: "preparing", direct: false, stationId,
+    handoff: { baristaId: barista.id, startedAt: Date.now() },
+  };
+}
+
 interface Dish {
   id: string;
   item: string;
@@ -110,7 +138,7 @@ export function requestOrder(
   player: PlayerState,
   requested: Order | null,
   barista?: string,
-  options?: { counterClosed?: boolean },
+  options?: { counterClosed?: boolean; players?: PlayerState[]; settings?: Settings },
 ): Order | null | undefined {
   const current = player.order ?? null;
   if (!requested) {
@@ -124,10 +152,17 @@ export function requestOrder(
   if (current) {
     const start = current.id === requested.id && current.source === sharedCounter &&
       current.phase === "queued" && requested.phase === "preparing" && (!barista || barista === player.id);
-    return start ? { ...current, phase: "preparing" } : undefined;
+    if (!start) return;
+    if (barista && !options?.counterClosed) {
+      return startStaffOrder(current, player, requested.stationId, options?.players, options?.settings);
+    }
+    return { ...current, phase: "preparing" };
   }
   if (options?.counterClosed) return;
   if (player.heldItem || !menu.has(requested.item)) return;
+  if (barista === player.id && drinks.has(requested.item)) {
+    return startStaffOrder(requested, player, requested.stationId, options?.players, options?.settings);
+  }
   const queued = !requested.direct && !!barista && barista !== player.id;
   return { ...requested, phase: queued ? "queued" : "preparing" };
 }
