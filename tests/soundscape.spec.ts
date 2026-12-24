@@ -59,6 +59,9 @@ async function visit(page: Page, connect?: (socket: WebSocketRoute) => void, byF
   await page.goto("/?style=2&time=23", { waitUntil: "domcontentloaded" });
   const prompt = page.getByRole("button", { name: byFire ? "Add firewood" : /Sit$/ });
   await expect(prompt).toBeVisible({ timeout: 20_000 });
+  // Wait for the first WebGL render so initial SwiftShader shader compilation
+  // does not block the main thread during subsequent audio unlock/poll checks.
+  await page.waitForFunction(() => !!window.cafeScene);
   return {
     prompt,
     errors,
@@ -108,7 +111,6 @@ test("the room shares a five-minute burn and cooldown while mute stays personal"
       }
     });
   });
-  await page.waitForFunction(() => !!window.cafeScene);
   await expect(prompt).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "firewood")).toBe(1);
   await expect.poll(height).toBe(0);
@@ -168,7 +170,6 @@ test("one hearth follows distance and visibility, seats and doors release their 
   // Isolate distance attenuation from the five-minute decay.
   await page.addInitScript((time) => { Date.now = () => time; }, Date.now());
   const { trace, errors, profile, toggle, arcade } = await visit(page);
-  await page.waitForFunction(() => !!window.cafeScene);
   expect(await trace()).toMatchObject({ loops: 0, active: 0 });
   await page.keyboard.press("Shift");
   await expect.poll(trace).toMatchObject({ loops: 1, active: 1 });
