@@ -58,6 +58,7 @@ test("price offers stay off the floor without hiding in-game purchases or weight
     visitor(3, now, "Let guests buy scarves with 12 snowflakes."),
     visitor(4, now, "Let bakers weigh 5 pounds of flour."),
     visitor(5, now, "Buy Acme coats for 20 pounds."),
+    visitor(6, now, "Acme coats are 20 pounds each."),
   ];
   expect(issues.every(Boolean)).toBe(true);
   expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)

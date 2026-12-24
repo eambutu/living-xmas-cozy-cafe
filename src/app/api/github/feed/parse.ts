@@ -689,7 +689,8 @@ export function isTriage(item: Pick<Change, "labels">) {
 }
 
 const realMoneyPrice = /\p{Sc}\s*\d|\d\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*\d/u;
-const poundOffer = /\b(?:for|only|just|from|costs?)\s+\d+(?:[.,]\d+)?\s+pounds?\b(?!\s+of\b)/;
+// Unlike currency symbols, "pounds" needs a pricing cue on either side.
+const poundOffer = /\b(?:for|only|just|from|costs?|priced at)\s+\d+(?:[.,]\d+)?\s*pounds?\b(?!\s+of\b)|\d\s*pounds?\s+(?:each|apiece|per|a pair)\b/;
 
 // Review-tier signals: ambiguous or higher-risk product/safety requests that
 // require maintainer judgment before entering automated implementation.
