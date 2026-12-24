@@ -625,6 +625,7 @@ for (const [device, width, height] of [
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const cards = sheet.getByRole("article");
       await expect(cards).toHaveCount(sampleFeed.pulls.length + extra.length + sampleFeed.issues.length);
+      await expect(sheet.getByRole("link", { name: /^Archived PR #/ })).toHaveCount(0);
       const card = cards.filter({ hasText: sampleFeed.pulls[0].title });
       if (touch) await card.scrollIntoViewIfNeeded();
       else await card.hover();
@@ -971,8 +972,9 @@ for (const mobile of [false, true]) {
       await expect(view).toHaveValue("Group by stage");
       await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "@Cedar", "@Ivy", "@Maple", "Ivy (contact)", "Pine (visitor)"]);
       for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      const recentLink = sheet.getByRole("link", { name: /Recently updated PR #201/ });
-      await expect(recentLink).toBeVisible();
+      const recentLink = sheet.getByRole("link", { name: /^Recently updated PR #/ });
+      await expect(recentLink).toHaveCount(0);
+      await expect(rows.getByRole("link", { name: /^PR #201\b/ })).toBeVisible();
       await person.selectOption("github:cedar");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Garden lanterns");
@@ -993,6 +995,7 @@ for (const mobile of [false, true]) {
       await person.selectOption("github:ivy");
       await expect(rows).toHaveCount(0);
       await person.selectOption("mine");
+      await expect(sheet).toContainText("Your GitHub tasks & bookmarks");
       await expect(rows).toHaveCount(1);
       await expect(view).toHaveValue("Sort by recent activity");
       await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
@@ -1002,7 +1005,8 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("button", { name: "Rooms", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(sheet.getByRole("searchbox")).toHaveValue("lanterns");
       await person.selectOption("all");
-      await expect(recentLink).toBeVisible();
+      await expect(sheet).not.toContainText("Your GitHub tasks & bookmarks");
+      await expect(recentLink).toHaveCount(0);
     });
   });
 }

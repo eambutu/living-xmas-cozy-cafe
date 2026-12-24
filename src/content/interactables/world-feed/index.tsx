@@ -299,7 +299,6 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const [focus, setFocus] = useState<Stage>();
   const [area, setArea] = useState<RoadmapItem["area"]>();
   const searchRef = useRef<HTMLInputElement>(null);
-  const latest = contributor === "all" ? feed.pulls[0] : undefined;
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const availableAreas = areas.filter(name => area === name ||
     stages.some(stage => lanes[stage].some(item => matchesArea(item, name))));
@@ -474,9 +473,11 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
             </div>
           </div>
         </div>
-        {mine ? <span className="factory-latest">{temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}</span> : latest && <a className="factory-latest" href={latest.url} target="_blank" rel="noopener noreferrer">
-          {feed.samplePulls ? "Archived PR" : "Recently updated PR"} #{latest.number} ↗
-        </a>}
+        {mine && (
+          <span className="factory-save-status">
+            {temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}
+          </span>
+        )}
         {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (
