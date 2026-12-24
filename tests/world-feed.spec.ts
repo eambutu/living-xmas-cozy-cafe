@@ -2,6 +2,10 @@ import { expect, test, type Locator } from "@playwright/test";
 import { addCheckHistory, addStageChanges, parseIssue, parsePrompters, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
 import { contributorName, contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import {
+  feedTabs, getFeedTab, initialContributorSelection, networkMatches,
+  parseReceiptIssue, resolveVisibleTab, searchStatusText, selectFeedTab, subscribeFeedTab,
+} from "../src/content/interactables/world-feed/feedView";
 import { parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
@@ -21,6 +25,55 @@ const contributorFeed: WorldFeed = {
       merged: false, state: "open", author: "Cedar", updatedAt: "2026-12-22T12:00:00Z" },
   ],
 };
+
+test("feedView helpers resolve receipt sections, shortcut tabs, network matches, and search status", () => {
+  expect(parseReceiptIssue("#42")).toBe(42);
+  expect(parseReceiptIssue("#0")).toBe(0);
+  expect(parseReceiptIssue("#-5")).toBe(0);
+  expect(parseReceiptIssue("#1.5")).toBe(0);
+  expect(parseReceiptIssue("mine")).toBe(0);
+  expect(parseReceiptIssue(undefined)).toBe(0);
+
+  expect(initialContributorSelection("mine", 0)).toEqual({ value: "mine", label: "" });
+  expect(initialContributorSelection("my-tasks", 0)).toEqual({ value: "mine", label: "" });
+  expect(initialContributorSelection("#77", 77)).toEqual({ value: "mine", label: "" });
+  expect(initialContributorSelection(undefined, 0)).toEqual({ value: "all", label: "" });
+
+  expect(resolveVisibleTab(feedTabs[2], true)).toBe(feedTabs[0]);
+  expect(resolveVisibleTab(feedTabs[1], true)).toBe(feedTabs[1]);
+  expect(resolveVisibleTab(feedTabs[2], false)).toBe(feedTabs[2]);
+
+  const initialTab = getFeedTab();
+  const seen: string[] = [];
+  const unsubscribe = subscribeFeedTab(() => seen.push(getFeedTab()));
+  try {
+    selectFeedTab(feedTabs[1]);
+    expect(getFeedTab()).toBe(feedTabs[1]);
+    expect(seen).toEqual([feedTabs[1]]);
+  } finally {
+    unsubscribe();
+    selectFeedTab(initialTab);
+  }
+
+  const network = {
+    updatedAt: "2026-12-24T00:00:00Z",
+    nodes: [
+      { id: "issue-10", kind: "issue" as const, number: 10, title: "A", stage: "Queued", area: "Factory", author: "github:maple", human: "name:maple", updatedAt: "2026-12-24T00:00:00Z", url: "" },
+      { id: "issue-11", kind: "issue" as const, number: 11, title: "B", stage: "Building", area: "Rooms", author: "github:pine", human: "name:pine", updatedAt: "2026-12-24T00:00:00Z", url: "" },
+      { id: "pr-20", kind: "pr" as const, number: 20, title: "C", stage: "Open PR", area: "Factory", author: "github:cedar", human: "name:cedar", updatedAt: "2026-12-24T00:00:00Z", url: "" },
+    ],
+    edges: [],
+  };
+  expect([...networkMatches(network, { contributor: "all", mine: false, saved: [11] })]).toEqual([]);
+  expect([...networkMatches(network, { contributor: "mine", mine: true, githubLogin: "Maple", saved: [11] })]).toEqual([10, 11]);
+  expect([...networkMatches(network, { contributor: "name:cedar", mine: false, person: "name:cedar", saved: [] })]).toEqual([20]);
+
+  expect(searchStatusText({ hasQuery: false, totalVisible: 5, totalAcrossStages: 5 })).toBe("");
+  expect(searchStatusText({ hasQuery: true, totalVisible: 1, totalAcrossStages: 1 })).toBe("1 matching task");
+  expect(searchStatusText({ hasQuery: true, totalVisible: 3, totalAcrossStages: 3 })).toBe("3 matching tasks");
+  expect(searchStatusText({ hasQuery: true, focus: "Queued", totalVisible: 2, totalAcrossStages: 5 })).toBe("2 in Queued · 5 total");
+  expect(searchStatusText({ hasQuery: true, focus: "Queued", totalVisible: 2, totalAcrossStages: 2 })).toBe("2 matching tasks");
+});
 
 test("contributors credit the requester first and include linked builders without duplicate tasks", () => {
   expect(contributors(contributorFeed)).toEqual([
