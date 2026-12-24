@@ -17,6 +17,7 @@
     "camera.spec.ts",
     "first-person-doors.spec.ts",
     "snowman.spec.ts",
-    "tutorial.spec.ts"
+    "tutorial.spec.ts",
+    "quick-freshen.spec.ts"
   ]
 }
