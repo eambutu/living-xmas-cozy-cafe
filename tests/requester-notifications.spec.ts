@@ -343,7 +343,7 @@ test("decline toast and menu explain older ideas, persist dismissal and open My 
   await expect(toast).toContainText("No closing note available");
   await toast.getByRole("button", { name: "Open My Tasks" }).click();
   const dialog = page.getByRole("dialog", { name: "Devin World Feed" });
-  await expect(dialog.getByRole("button", { name: "2 Declined" })).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByRole("option", { name: "Declined (2)", exact: true })).toBeAttached({ timeout: 20_000 });
   await dialog.getByRole("button", { name: /#101.*Why it was closed/ }).click();
   const reason = dialog.getByRole("blockquote");
   await expect(reason).toBeVisible();

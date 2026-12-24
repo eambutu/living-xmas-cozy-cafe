@@ -449,13 +449,13 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await view.selectOption("Group by stage");
   await expect(rows.first()).toContainText("A book nook");
   await expect(draft).toHaveValue("Please keep this draft");
-  await sheet.getByRole("button", { name: "1 Intake" }).click();
+  await sheet.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Intake (1)" });
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /#104.*A book nook/ })).toHaveAttribute("href", repoUrl + "/issues/104");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await view.selectOption("Sort by recent activity");
-  await sheet.getByRole("button", { name: "1 Open PR" }).click();
+  await sheet.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Open PR (1)" });
   await expect(sheet.getByRole("article")).toHaveCount(1);
   await expect(sheet.getByRole("link", { name: /Light the snowy path/ })).toHaveAttribute("href", issues[2].url);
   await expect(summary).toHaveAttribute("aria-expanded", "true");
@@ -628,7 +628,7 @@ for (const [device, width, height] of [
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const press = (control: Locator) => touch ? control.tap() : control.click();
-      await press(sheet.getByRole("button", { name: "1 Intake" }));
+      await sheet.getByRole("combobox", { name: "Stage", exact: true }).selectOption({ label: "Intake (1)" });
       const summary = sheet.getByRole("button", { name: /Add a fireside book nook/ });
       const link = sheet.getByRole("link", { name: /^Issue #104/ });
       const discussion = sheet.getByRole("region", { name: "Comments on #104" });
@@ -1010,8 +1010,8 @@ for (const mobile of [false, true]) {
       }
       await expect(range.locator("option:checked")).toHaveText("Last 24 hours");
       await expect(rows).toHaveCount(2);
-      await expect(sheet.getByRole("button", { name: "1 Queued", exact: true })).toBeVisible();
-      await expect(sheet.getByRole("button", { name: "1 Open PR", exact: true })).toBeVisible();
+      await expect(sheet.getByRole("option", { name: "Queued (1)", exact: true })).toBeAttached();
+      await expect(sheet.getByRole("option", { name: "Open PR (1)", exact: true })).toBeAttached();
       await page.screenshot({ path: "smoke-screenshots/time-range-" + device + ".png" });
       await sheet.getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");
       await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("name:pine");
@@ -1020,7 +1020,7 @@ for (const mobile of [false, true]) {
       await range.selectOption({ label: "Last hour" });
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Garden lanterns");
-      await expect(sheet.getByRole("button", { name: "0 Queued", exact: true })).toBeVisible();
+      await expect(sheet.getByRole("option", { name: "Queued (0)", exact: true })).toBeAttached();
       await page.clock.fastForward(3_600_000);
       await expect(rows).toHaveCount(0);
       await expect(sheet).toContainText("No matching tasks");
@@ -1089,6 +1089,7 @@ for (const mobile of [false, true]) {
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const person = sheet.getByRole("combobox", { name: "Contributor" });
       const view = sheet.getByRole("combobox", { name: "View" });
+      const stage = sheet.getByRole("combobox", { name: "Stage", exact: true });
       const rows = sheet.getByRole("article");
       await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
       await expect(person).toHaveValue("all");
@@ -1097,11 +1098,14 @@ for (const mobile of [false, true]) {
       await expect(sheet).toContainText("Requested by: Ivy");
       await expect(sheet.getByRole("group", { name: "Filter tasks by area" })).toHaveCount(0);
       await expect(sheet.getByRole("button", { name: /^(Rooms|Social)$/ })).toHaveCount(0);
-      await expect(sheet.getByRole("button", { name: "2 Queued", exact: true })).toBeVisible();
+      await expect(sheet.getByRole("group", { name: "Factory pipeline" })).toHaveCount(0);
+      await expect(stage.locator("option:checked")).toHaveText("All stages (3)");
+      await expect(stage.getByRole("option", { name: "Queued (2)", exact: true })).toBeAttached();
       await expect(rows).toHaveCount(3);
+      await expect(rows.first()).toBeInViewport();
       await page.screenshot({ path: "smoke-screenshots/world-feed-" + device + ".png" });
       await expect(sheet).not.toContainText(/GitHub Ivy|abcdef0|@Maple|Guest ·|\(visitor\)|\(contact\)/i);
-      for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      for (const control of [person, view, stage]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const recentLink = sheet.getByRole("link", { name: /^Recently updated PR #/ });
       await expect(recentLink).toHaveCount(0);
       await expect(rows.getByRole("link", { name: /^PR #201\b/ })).toBeVisible();
@@ -1126,18 +1130,24 @@ for (const mobile of [false, true]) {
         await page.screenshot({ path: "smoke-screenshots/contributor-detail-mobile.png" });
         await summary.tap();
       }
-      const press = (button: Locator) => mobile ? button.tap() : button.click();
       await sheet.getByRole("searchbox").fill("lanterns");
-      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      if (mobile) {
+        await stage.tap();
+        await stage.selectOption({ label: "Queued (1)" });
+      } else {
+        await stage.press("q");
+      }
+      await expect(stage.locator("option:checked")).toHaveText("Queued (1)");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Winter lanterns");
       await person.selectOption("name:ivy");
       await expect(rows).toHaveCount(0);
+      await expect(stage.locator("option:checked")).toHaveText("Queued (0)");
       await person.selectOption("mine");
       await expect(sheet).toContainText("Your GitHub tasks & bookmarks");
       await expect(rows).toHaveCount(1);
       await expect(view).toHaveValue("Sort by recent activity");
-      await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
+      await stage.selectOption({ label: "All stages (2)" });
       await expect(rows.first()).toContainText("Garden lanterns");
       await view.selectOption("Group by stage");
       await expect(rows.first()).toContainText("Winter lanterns");
@@ -1161,7 +1171,7 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   const wall = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(wall).toBeVisible();
   const search = wall.getByRole("searchbox", { name: "Search factory tasks" });
-  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  const pipeline = wall.getByRole("combobox", { name: "Stage", exact: true });
   const playerPos = () => page.evaluate(() => {
     const p = window.cafeScene.getObjectByName("local-player")!.position;
     return [p.x, p.z] as const;
@@ -1173,8 +1183,8 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await page.keyboard.type("rooftop rooms", { delay: 10 });
   await expect(search).toHaveValue("rooftop rooms");
   await expect(wall.getByRole("status")).toContainText("1 matching task");
-  await expect(pipeline.getByRole("button", { name: "1 Building", exact: true })).toBeVisible();
-  await expect(pipeline.getByRole("button", { name: "0 Shipped", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("option", { name: "Building (1)", exact: true })).toBeAttached();
+  await expect(pipeline.getByRole("option", { name: "Shipped (0)", exact: true })).toBeAttached();
   await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
   await expect(wall.locator("article.factory-ticket")).toContainText("Open the rooftop observatory");
 
@@ -1190,20 +1200,20 @@ test("Basement world-feed search filters cards, isolates keyboard shortcuts, and
   await wall.getByRole("button", { name: "Clear search" }).click();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
-  await expect(pipeline.getByRole("button", { name: "5 Shipped", exact: true })).toBeVisible();
+  await expect(pipeline.getByRole("option", { name: "Shipped (5)", exact: true })).toBeAttached();
 
-  // Escape clears search from a stage button without resetting the selected stage.
+  // Escape clears search from the stage picker without resetting the selected stage.
   await search.fill("#19 cozy gameplay");
-  const blocked = pipeline.getByRole("button", { name: "1 Blocked", exact: true });
-  await blocked.click();
-  await expect(blocked).toBeFocused();
+  await pipeline.focus();
+  await pipeline.selectOption({ label: "Blocked (1)" });
+  await expect(pipeline).toBeFocused();
   await expect(wall.locator("article.factory-ticket")).toHaveCount(1);
   await expect(wall.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
   await page.keyboard.press("Escape");
   await expect(wall).toBeVisible();
   await expect(search).toHaveValue("");
   await expect(search).toBeFocused();
-  await expect(pipeline.getByRole("button", { name: "2 Blocked", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(pipeline.locator("option:checked")).toHaveText("Blocked (2)");
   await search.press("Escape");
   await expect(wall).toBeHidden();
 });

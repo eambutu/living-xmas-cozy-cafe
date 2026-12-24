@@ -377,16 +377,6 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
             : `${totalVisible} matching ${totalVisible === 1 ? "task" : "tasks"}`)
           : ""}
       </p>
-      <div className="factory-stages" role="group" aria-label="Factory pipeline">
-        {stages.map(stage => (
-          <button key={stage} data-stage={stage} aria-pressed={focus === stage} onClick={() => {
-            setFocus(focus === stage ? undefined : stage);
-          }}>
-            <b>{filteredLanes[stage].length}</b>
-            <span>{stage}</span>
-          </button>
-        ))}
-      </div>
       {hasQuery && totalVisible === 0 ? (
         <div className="factory-empty">
           <p className="menu-aside">No matching tasks</p>
@@ -458,7 +448,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
               {person && <span aria-hidden="true">{personLabel ?? selection.label}</span>}
             </div>
           </div>
-          {!showNetwork && (
+          {!showNetwork && <>
             <div>
               <label htmlFor="factory-time-range">Time range</label>
               <div className="factory-select">
@@ -469,7 +459,20 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
                 </select>
               </div>
             </div>
-          )}
+            <div>
+              <label htmlFor="factory-stage">Stage</label>
+              <div className="factory-select">
+                <select id="factory-stage" value={focus ?? ""} onChange={({ currentTarget }) => {
+                  setFocus(stages.find(stage => stage === currentTarget.value));
+                }}>
+                  <option value="">All stages ({totalAcrossStages})</option>
+                  {stages.map(stage => (
+                    <option key={stage} value={stage}>{stage} ({filteredLanes[stage].length})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </>}
         </div>
         {mine && (
           <span className="factory-save-status">

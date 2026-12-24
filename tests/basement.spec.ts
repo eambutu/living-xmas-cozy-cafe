@@ -157,9 +157,9 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   const taskLinks = wall.getByRole("article").getByRole("link", { name: "PR #" + latest.number + " ·" });
   await expect(taskLinks.first()).toHaveAttribute("href", latest.url);
   await expect(wall.getByRole("link", { name: /^(Recently updated|Archived) PR #/ })).toHaveCount(0);
-  const pipeline = wall.getByRole("group", { name: "Factory pipeline" });
+  const pipeline = wall.getByRole("combobox", { name: "Stage", exact: true });
   for (const [stage, items] of Object.entries(factory(feed).lanes)) {
-    await expect(pipeline.getByRole("button", { name: items.length + " " + stage, exact: true })).toBeVisible();
+    await expect(pipeline.getByRole("option", { name: `${stage} (${items.length})`, exact: true })).toBeAttached();
   }
   await capture("feed");
   await expect(tabs.getByRole("combobox", { name: "View" })).toHaveValue("Group by stage");
