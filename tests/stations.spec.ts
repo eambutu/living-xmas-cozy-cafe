@@ -210,6 +210,38 @@ test("the selected pastry leaves through the back and rounds the glass into the 
   }))).toEqual({ moving: 0, held: 1 });
 });
 
+test("the second guest pour resumes as soon as the barista lifts the cup", async ({ page }) => {
+  await page.clock.install();
+  const guests: PlayerState[] = ["pip", "jun", "kit"].map((id, i) => ({
+    id, name: id, color: "#387779", hatColor: "#97435a", heldItem: null, rotationY: 0, joinedAt: i,
+    role: i ? null : "bartender", position: i ? [i, 0, -2] : [2.182, 0, -5.01],
+    order: i ? { id, source: "bar-counter", item: "Espresso", phase: "preparing", direct: true } : null,
+  }));
+  let room!: WebSocketRoute;
+  await visit(page, [3.43, 0, -4.99], socket => {
+    room = socket;
+    socket.onMessage(raw => {
+      if (JSON.parse(String(raw)).type !== "join") return;
+      socket.send(JSON.stringify({
+        type: "welcome", selfId: "maple", players: Object.fromEntries(guests.map(g => [g.id, g])),
+        roomState: {}, recentChat: [], settings: initialSettings(),
+      }));
+    });
+  });
+  const pours = () => page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "brewing-mug")
+    .filter(mug => mug.visible).length);
+  await expect.poll(pours).toBe(2);
+  await pauseBeforeWalking(page);
+  const handoff = { baristaId: "pip", startedAt: await page.evaluate(() => Date.now()) };
+  room.send(JSON.stringify({ type: "player_updated", player: { ...guests[0],
+    order: { id: "staff", source: "bar-counter", item: "Hot Cocoa", phase: "preparing", handoff },
+  } }));
+  await expect.poll(pours).toBe(1);
+  await page.clock.fastForward(1600);
+  expect(await pours()).toBe(2);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("barista-handoff"))).toBe(true);
+});
+
 test("a pastry waits in the case until a full counter has a serving spot", async ({ page }) => {
   const guests: PlayerState[] = Array.from({ length: 7 }, (_, i) => ({
     id: "guest" + i, name: "Guest " + i, color: "#387779", hatColor: "#97435a",

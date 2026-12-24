@@ -15,6 +15,6 @@ export function usePreparingServings<T extends Consumable>(menu: readonly T[]) {
   return targets.flatMap(target => {
     if (target.kind !== "serving" || !target.preparing) return [];
     const recipe = menu.find(item => item === target.recipe);
-    return recipe ? [{ id: target.id, recipe, position: target.position }] : [];
+    return recipe ? [{ id: target.id, recipe, position: target.position, handoff: target.handoff }] : [];
   });
 }

@@ -5,6 +5,9 @@ import { useWorld, type ServingHandoff } from "@sdk";
 import { machineAngle, machinePosition, position } from "./layout";
 import { Saucer, type Recipe } from "./Treats";
 
+export const liftedAt = 1350;
+export const placedAt = 2750;
+
 // The left spout is on the barista's right when facing the machine.
 const spout = new Vector3(-0.405, 0.328, 0.56)
   .applyAxisAngle(new Vector3(0, 1, 0), machineAngle)
@@ -31,8 +34,8 @@ export function DrinkHandoff({ recipe, handoff }: { recipe: Recipe; handoff: Ser
     if (!mug?.parent || !stream.current) return;
     const ms = serverNow() - handoff.startedAt;
     const smooth = MathUtils.smoothstep;
-    const lift = smooth(ms, 1050, 1350);
-    const place = smooth(ms, 2140, 2750);
+    const lift = smooth(ms, 1050, liftedAt);
+    const place = smooth(ms, 2140, placedAt);
     const scale = MathUtils.lerp(0.76, 1, lift);
     stream.current.visible = ms < 1050;
     mug.scale.setScalar(scale);
