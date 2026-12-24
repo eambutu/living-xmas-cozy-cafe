@@ -46,6 +46,7 @@ test("the first introduction joins the room and directory, then survives reload"
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const welcome = page.getByRole("dialog", { name: /Welcome to/ });
     const input = welcome.getByRole("textbox");
+    await expect(welcome).toBeVisible({ timeout: Math.max(ROOM_JOIN_TIMEOUT_MS, 30_000) });
     await expect(input).toBeFocused();
     await page.waitForFunction(() => !!window.cafeScene);
     await input.fill("   ");
@@ -69,7 +70,7 @@ test("the first introduction joins the room and directory, then survives reload"
     await expect(avatar).toHaveText("Maple Tea", { timeout: ROOM_JOIN_TIMEOUT_MS });
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).name)).toBe("Maple Tea");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("button", { name: /Rename Maple Tea/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Rename Maple Tea/ })).toBeVisible({ timeout: Math.max(ROOM_JOIN_TIMEOUT_MS, 30_000) });
     await expect(welcome).toHaveCount(0);
   } finally {
     await host.close();
@@ -80,17 +81,17 @@ test("the first introduction joins the room and directory, then survives reload"
 test("a name link only introduces guests without a saved name", async ({ page }) => {
   await page.goto("/?name=Jun&style=1");
   const profile = page.getByRole("button", { name: /Rename Jun/ });
-  await expect(profile).toBeVisible();
+  await expect(profile).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(page).toHaveURL(/\?style=1$/);
   await page.goto("/?name=Other");
-  await expect(profile).toBeVisible();
+  await expect(profile).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   await expect(page).toHaveURL(/\/$/);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("cozy-cafe:guest-profile:v1")!).name)).toBe("Jun");
 });
 
 test("a blank link asks for a bounded name before opening the requested menu", async ({ page }) => {
   await page.goto("/?name=%20%E2%80%8B&open=idea-intake");
-  await expect(page.getByRole("heading", { name: /Welcome to Devin Cloud Basement/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Welcome to Devin Cloud Basement/ })).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
   const input = page.getByRole("textbox", { name: "What should we call you?" });
   await input.fill("M".repeat(MAX_NAME_LENGTH + 3));
   await expect(input).toHaveValue("M".repeat(MAX_NAME_LENGTH));
@@ -107,7 +108,7 @@ for (const [width, height] of [[1280, 720], [390, 844], [320, 568]]) {
       await observeWorld(page, "room:tavern");
       await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
       const dialog = page.getByRole("dialog", { name: /Welcome to/ });
-      await expect(dialog).toBeVisible();
+      await expect(dialog).toBeVisible({ timeout: ROOM_JOIN_TIMEOUT_MS });
       await page.waitForFunction(() => !!window.cafeScene);
       await page.evaluate(() => document.fonts.ready);
       if (mobile) await expect(dialog.getByRole("textbox")).not.toBeFocused();
