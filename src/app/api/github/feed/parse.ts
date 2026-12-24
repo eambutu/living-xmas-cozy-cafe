@@ -688,7 +688,8 @@ export function isTriage(item: Pick<Change, "labels">) {
   return item.labels.some(label => label.toLowerCase() === "status:triage");
 }
 
-const realMoneyPrice = /\p{Sc}\s*\d|\d\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds?)\b)|\b(?:usd|eur|gbp)\s*\d/u;
+const realMoneyPrice = /\p{Sc}\s*\d|\d\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*\d/u;
+const poundOffer = /\b(?:for|only|just|from|costs?)\s+\d+(?:[.,]\d+)?\s+pounds?\b(?!\s+of\b)/;
 
 // The task board can discuss promotions without advertising them in the room.
 export function ideaPreviewPolicy(title: string, credit?: string, needsReview = false) {
@@ -696,7 +697,7 @@ export function ideaPreviewPolicy(title: string, credit?: string, needsReview = 
     if (!text) return false;
     const normalized = fold(text.replace(/\p{Cf}/gu, ""));
     return unsafePublicText(text) || promotionalDecisionText(text) ||
-      couponOffer.test(normalized) || realMoneyPrice.test(normalized);
+      couponOffer.test(normalized) || realMoneyPrice.test(normalized) || poundOffer.test(normalized);
   });
   return hide ? { hideIdeaPreview: true } : {};
 }
