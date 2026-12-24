@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Scenery, type Model } from "../../rooms/tavern/model";
 import { brass, cream, pine, walnut } from "../../rooms/tavern/props";
-import { Saucer, Steam, type Recipe } from "./Treats";
+import { glassBottom, glassFill, icedTop, Saucer, Steam, type Recipe } from "./Treats";
 
 export function prepTime(recipe: Recipe) {
   return recipe.kind === "drink" ? 3200 : 1050;
@@ -43,21 +43,21 @@ function whisk(m: Model) {
 
 function Pour({ recipe }: { recipe: Recipe }) {
   const cocoa = recipe.name === "Hot Cocoa";
-  const tool = cocoa ? whisk : recipe.name === "Espresso" ? mokaPot : kettle;
+  const tool = cocoa ? whisk : recipe.iced || recipe.name === "Espresso" ? mokaPot : kettle;
   const pot = useRef<THREE.Group>(null);
   const stream = useRef<THREE.Mesh>(null);
   const liquid = useRef<THREE.Mesh>(null);
-  const steam = useRef<THREE.Group>(null);
+  const surface = useRef<THREE.Group>(null);
   const start = useRef<number | null>(null);
   useFrame(({ clock }) => {
-    if (!pot.current || !stream.current || !liquid.current || !steam.current) return;
+    if (!pot.current || !stream.current || !liquid.current || !surface.current) return;
     start.current ??= clock.elapsedTime;
     const t = Math.min(1, (clock.elapsedTime - start.current) * 1000 / prepTime(recipe));
     const smooth = THREE.MathUtils.smoothstep;
     const tilt = smooth(t, 0, 0.25) - smooth(t, 0.76, 0.98);
     const flow = smooth(t, 0.18, 0.28) - smooth(t, 0.74, 0.84);
     const fill = cocoa ? smooth(t, 0, 0.34) : smooth(t, 0.2, 0.84);
-    const level = -0.113 + fill * 0.25;
+    const level = recipe.iced ? glassBottom + glassFill * fill : -0.113 + fill * 0.25;
     if (cocoa) {
       const angle = t * 42;
       pot.current.position.set(Math.sin(angle) * 0.051, level + 0.2 * (1 - tilt), Math.cos(angle) * 0.051);
@@ -70,8 +70,15 @@ function Pour({ recipe }: { recipe: Recipe }) {
       stream.current.position.y = (spout + level) / 2;
     }
     pot.current.scale.setScalar(smooth(t, 0, 0.16) - smooth(t, 0.85, 1));
-    liquid.current.position.y = level;
-    steam.current.scale.setScalar(fill);
+    if (recipe.iced) {
+      // The clear tumbler needs a full column of milk, not just the mug's surface.
+      liquid.current.position.y = (glassBottom + level) / 2;
+      liquid.current.scale.y = level - glassBottom;
+      surface.current.position.y = Math.max(glassBottom + 0.03, level);
+    } else {
+      liquid.current.position.y = level;
+      surface.current.scale.setScalar(fill);
+    }
   });
 
   return (
@@ -83,10 +90,10 @@ function Pour({ recipe }: { recipe: Recipe }) {
         <meshStandardMaterial color={recipe.liquid} roughness={0.3} />
       </mesh>
       <mesh ref={liquid}>
-        <cylinderGeometry args={[0.168, 0.168, 0.014, 24]} />
+        <cylinderGeometry args={[0.168, 0.168, recipe.iced ? 1 : 0.014, 24]} />
         <meshStandardMaterial color={recipe.liquid} />
       </mesh>
-      <group ref={steam}><Steam /></group>
+      <group ref={surface}>{recipe.iced ? <Scenery build={icedTop} /> : <Steam />}</group>
     </>
   );
 }

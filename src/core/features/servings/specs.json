@@ -9,6 +9,7 @@
   ],
   "specs": [
     "serving.spec.ts",
+    "iced-lavender-latte.spec.ts",
     "stations.spec.ts",
     "tavern-authority.spec.ts"
   ]
