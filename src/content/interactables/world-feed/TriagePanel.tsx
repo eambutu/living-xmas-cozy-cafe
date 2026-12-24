@@ -14,13 +14,14 @@ export function TriagePanel({
   attention: boolean;
   items?: ReturnType<typeof attentionItems>;
 }) {
-  const { linkedPulls } = factory(feed);
+  const { linkedPulls, dependencies } = factory(feed);
   function row(issue: RoadmapItem | Change, reasons?: string[]) {
     const note = "area" in issue ? issue.triageNote ?? issue.attentionQuestion : undefined;
     const steps = reasons ? attentionSteps(reasons) : [];
     const alert = !("area" in issue) ? issue.regressionAlert : undefined;
     return (
       <TaskRow key={issue.number} item={issue} title={cleanIdeaTitle(issue.title)} linkedPulls={linkedPulls.get(issue.number)}
+        summaryNote={note?.snippet} dependencies={dependencies}
         metadata={(
           <>
             {reasons && <b> · {reasons.join(" · ")}</b>}
