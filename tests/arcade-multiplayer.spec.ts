@@ -291,19 +291,33 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
         const p2Pad = d2.getByRole("group", { name: "Game controls" });
         await p1Pad.getByRole("button", { name: "Start" }).click();
 
-        await expect(p1Pad.getByRole("button", { name: "Pause" })).toBeVisible({ timeout: 10_000 });
-        await expect(p2Pad.getByRole("button", { name: "Playing P2" })).toBeVisible({ timeout: 10_000 });
-        await expect(specPad.getByRole("button", { name: "Watching" })).toBeVisible({ timeout: 10_000 });
+        await Promise.all([
+          expect(p1Pad.getByRole("button", { name: "Pause" })).toBeVisible({ timeout: 10_000 }),
+          expect(p2Pad.getByRole("button", { name: "Playing P2" })).toBeVisible({ timeout: 10_000 }),
+          expect(specPad.getByRole("button", { name: "Watching" })).toBeVisible({ timeout: 10_000 }),
+        ]);
+
+        // In 1-life Lantern Trail, turn P1 up first and then P2 up: P1 starts at y=4 (5 moves
+        // to the top wall) and P2 at y=8 (9 moves), so sequential turns guarantee P2 wins.
+        if (cabinet.slug === "arcade-lantern") {
+          await p1.page.keyboard.press("ArrowUp");
+          await p2.page.keyboard.press("ArrowUp");
+        }
 
         // Spectator sends a cheer; both players and spectator see it without interrupting play.
         await ds.getByRole("button", { name: "Cheer Nice!" }).click();
-        await expect(d1.getByLabel("Spectator cheers feed")).toContainText("Juniper", { timeout: 5_000 });
-        await expect(d2.getByLabel("Spectator cheers feed")).toContainText("Juniper", { timeout: 5_000 });
-        await expect(p1Pad.getByRole("button", { name: "Pause" })).toBeVisible();
+        await Promise.all([
+          expect(d1.getByLabel("Spectator cheers feed")).toContainText("Juniper", { timeout: 5_000 }),
+          expect(d2.getByLabel("Spectator cheers feed")).toContainText("Juniper", { timeout: 5_000 }),
+        ]);
+        if (cabinet.slug === "arcade-lantern") {
+          await expect(p1Pad.getByRole("button", { name: /^(Pause|Rematch)$/ })).toBeVisible();
+        } else {
+          await expect(p1Pad.getByRole("button", { name: "Pause" })).toBeVisible();
+        }
 
         // Drive P1 and P2 inputs so the match finishes cleanly with a clear winner.
         if (cabinet.slug === "arcade-lantern") {
-          await p1.page.keyboard.press("ArrowUp");
           await expect(d1.getByRole("status")).toContainText("pts", { timeout: 60_000 });
         } else if (cabinet.slug === "arcade-sleigh") {
           // Sweep both sleds across all 5 lanes with long enough holds to cross lanes even at low software-WebGL FPS.
@@ -342,6 +356,9 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
             : outcomeText.includes("P2 wins!")
               ? "Cedar"
               : null;
+          if (cabinet.slug === "arcade-lantern") {
+            expect(winnerName).not.toBeNull();
+          }
           const expectedBoard = mergeWins(beforeWins, winnerName, ["Maple", "Cedar"]);
           const expectedMaple = expectedBoard.find(row => row.name === "Maple");
           const expectedCedar = expectedBoard.find(row => row.name === "Cedar");
