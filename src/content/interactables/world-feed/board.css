@@ -5,23 +5,22 @@
 }
 
 [data-overlay="world-feed"] .menu-sheet {
-  /* Back the shortest masthead (40px close button, padding and rule) in pine
-     for browsers that clip content above the scroll origin during bounce. */
-  background: linear-gradient(var(--pine) 0 0) top / 100% 60px no-repeat, var(--paper);
-  scrollbar-gutter: stable;
+  /* Paint the scrollport itself: bounce can clip everything above the origin. */
+  background: var(--grain), linear-gradient(var(--pine) 50%, #f5e2c3 50%);
+  isolation: isolate;
+  overflow-y: scroll;
   /* Keep the sheet composited when switching from a scrolling feed to a short map. */
   will-change: scroll-position;
 }
 [data-overlay="world-feed"] .menu-paper { flex: 1 0 auto; }
 
-/* Continue the masthead's texture above it even on a deep pull. */
-[data-overlay="world-feed"] .menu-masthead::before {
+/* Cover the backing through the paper's 1px border and 7px margins. */
+[data-overlay="world-feed"] .menu-paper::before {
   content: "";
   position: absolute;
-  inset: auto 0 100%;
-  height: 100vh;
-  background: inherit;
-  transform: scaleY(-1);
+  inset: 0 -8px -8px;
+  z-index: -1;
+  background: var(--paper);
   pointer-events: none;
 }
 

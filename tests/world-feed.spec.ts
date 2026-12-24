@@ -669,10 +669,14 @@ for (const [device, width, height] of [
       await expect(sheet).toBeVisible();
       await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
 
-      // Chromium clamps scrollTop at zero. Expose the same gap as a 96px pull.
+      // Chromium clamps scrollTop at zero. Expose a 96px gap and clip anything
+      // painted above the masthead, so the scrollport itself must be green.
       const pull = await sheet.screenshot({
         path: "smoke-screenshots/world-feed-pull-" + device + ".png",
-        style: '[data-overlay="world-feed"] .menu-sheet > * { translate: 0 96px; }',
+        style: `
+          [data-overlay="world-feed"] .menu-sheet > * { translate: 0 96px; }
+          [data-overlay="world-feed"] .menu-masthead { overflow: clip; }
+        `,
       });
       const { gap, margin } = await page.evaluate(async png => {
         const image = new Image();
