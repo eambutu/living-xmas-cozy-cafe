@@ -15,13 +15,23 @@ function shortName(name: string, width: number) {
 }
 
 export function AgentNetwork({ network, matches }: {
-  network: FactoryNetwork;
+  network: FactoryNetwork | null | undefined;
   matches?: Set<number>;
 }) {
   const [byArea, setByArea] = useState(false);
   const [preview, setPreview] = useState<Target>();
   const [pinned, setPinned] = useState<Target>();
-  const { anchors, byHuman, points, hubs, paths } = useMemo(() => networkLayout(network), [network]);
+  const layout = useMemo(() => network && networkLayout(network), [network]);
+  if (!network?.nodes.length || !layout) {
+    return (
+      <p role="status" className="menu-aside mt-6">
+        {network === undefined ? "Drawing the network…" : network === null
+          ? "Agent network offline. Switch views to browse the World Feed archive."
+          : "No recent factory activity yet."}
+      </p>
+    );
+  }
+  const { anchors, byHuman, points, hubs, paths } = layout;
   const { nodes, totals } = network;
   const groups = [...anchors.map(bar => ({ id: bar.id, name: bar.name })), { id: shared, name: shared }];
   const legend = (byArea ? hubs.map(({ area }) => ({ id: area, name: area })) : groups)

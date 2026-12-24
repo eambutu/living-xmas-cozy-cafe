@@ -1,6 +1,35 @@
 import { expect, test } from "@playwright/test";
 import { sampleFeed } from "../src/sdk/worldFeed";
 
+test("a map visit keeps loaded replies and Escape ignores the hidden search", async ({ page }) => {
+  const issue = { ...sampleFeed.issues[0], number: 104, title: "A fireside book nook" };
+  await page.route("**/api/github/feed", route => route.fulfill({ json: {
+    issues: [issue], pulls: [], sampleIssues: false, samplePulls: false,
+  } }));
+  let reads = 0;
+  await page.route("**/api/github/feed?comments=*", route => {
+    reads++;
+    return route.fulfill({ json: {
+      comments: [{ id: reads, author: "Pine", body: "Reply " + reads }], more: reads === 1, hidden: false,
+    } });
+  });
+  await page.goto("/?open=world-feed");
+  const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+  await sheet.getByRole("searchbox").fill("book");
+  await sheet.getByRole("button", { name: /A fireside book nook/ }).click();
+  await sheet.getByRole("button", { name: "Load more comments" }).click();
+  const replies = sheet.getByRole("region", { name: "Comments on #104" }).getByRole("listitem");
+  await expect(replies).toHaveCount(2);
+  const map = sheet.getByRole("button", { name: "Factory map" });
+  await map.click();
+  await sheet.getByRole("button", { name: "Activity", exact: true }).click();
+  await expect(replies).toHaveCount(2);
+  expect(reads).toBe(2);
+  await map.click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+});
+
 for (const mobile of [false, true]) {
   const device = mobile ? "mobile" : "desktop";
   test.describe(device, () => {
