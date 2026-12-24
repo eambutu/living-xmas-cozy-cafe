@@ -662,6 +662,36 @@ for (const [device, width, height] of [
       await expect(link).toBeVisible();
     });
 
+    test("top overscroll continues the green World Feed masthead", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      await expect(sheet).toBeVisible();
+      await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+
+      // Chromium clamps scrollTop at zero. Expose the same gap as a 96px pull.
+      const pull = await sheet.screenshot({
+        path: "smoke-screenshots/world-feed-pull-" + device + ".png",
+        style: '[data-overlay="world-feed"] .menu-sheet > * { translate: 0 96px; }',
+      });
+      const { gap, margin } = await page.evaluate(async png => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.canvas.width = image.width;
+        ctx.canvas.height = image.height;
+        ctx.drawImage(image, 0, 0);
+        const pixel = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        return {
+          gap: [0.1, 0.5, 0.9].flatMap(x => [24, 80].map(y => pixel(image.width * x, y))),
+          margin: pixel(6, image.height * 0.4),
+        };
+      }, pull.toString("base64"));
+      for (const [red, green] of gap) expect(green).toBeGreaterThan(red + 15);
+      expect(margin[0]).toBeGreaterThan(margin[1]); // Parchment still reaches the binding.
+    });
+
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
       // Leave room to scroll down after Playwright centers the first compact PR.
       const extra = Array.from({ length: 12 }, (_, i) => ({
