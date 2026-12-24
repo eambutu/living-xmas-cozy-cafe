@@ -11,9 +11,9 @@ export function useServings(
   patchLocal: (patch: Partial<PlayerState>) => void,
   updateProfile: (patch: ProfilePatch) => void,
   send: (msg: ClientMessage) => void,
-  servingSpots: RoomDefinition["servingSpots"],
+  { slug, servingSpots }: RoomDefinition,
 ) {
-  const [settings, setSettings] = useState(initialSettings);
+  const [settings, setSettings] = useState(() => initialSettings(slug));
   const [slides, setSlides] = useState<Record<string, CoasterSlide>>({});
   useLayoutEffect(() => {
     // A pickup can remove the last mesh sampling an unfinished slide.
@@ -39,7 +39,7 @@ export function useServings(
     pending.current = null;
   }, [send]);
 
-  const resetSettings = useCallback((snapshot?: Settings, selfId = player.current.id) => {
+  const resetSettings = useCallback((snapshot?: Settings, selfId = player.current.id, room = slug) => {
     const handoff = snapshot?.[handoffSlot(selfId)];
     const restored = !!handoff && handoff.id === pending.current;
     if (restored) {
@@ -50,10 +50,10 @@ export function useServings(
     }
     shared.current = !!snapshot;
     pending.current = null;
-    setSettings(snapshot ?? initialSettings());
+    setSettings(snapshot ?? initialSettings(room));
     setSlides({});
     return restored;
-  }, [confirm, player, updateProfile]);
+  }, [confirm, player, slug, updateProfile]);
 
   const disconnectServings = useCallback(() => {
     // Keep the pending request for welcome, but never make a local copy

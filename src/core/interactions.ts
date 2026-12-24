@@ -95,6 +95,7 @@ export function interactionTargets(
   hearth: boolean,
   props: readonly RoomProp[] = [],
   catAway = false,
+  offsiteCounter?: InteractableDefinition,
 ) {
   const targets: Target[] = [];
   let primary: Target | null = null;
@@ -197,6 +198,10 @@ export function interactionTargets(
     if (item.serving) {
       for (const target of servingTargets(item, floor.room, player, guests, settings, canCollect, tasting)) add(target);
     }
+  }
+  // Remote tables share the café menu, not the counter's mesh, stations or tickets.
+  if (offsiteCounter) {
+    for (const target of servingTargets(offsiteCounter, floor.room, player, guests, settings, false, tasting)) add(target);
   }
   if (candles) {
     for (const prop of candleTargets(floor.room, items, hearth, candles, player.id)) {

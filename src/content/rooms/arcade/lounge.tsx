@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { Scenery, type Model, type Seat } from "@sdk";
+import { Scenery, snackTable, type Model, type Seat } from "@sdk";
 
-export const snackTable = { x: -3.1, z: 2.25, width: 0.96, depth: 1.62, rotationY: -0.1 };
 export const sofa = { x: -5.1, z: 2.2, width: 2.9, depth: 1.08, rotationY: Math.PI / 2 - 0.15 };
 const radius = 0.71;
 const height = 0.46;
@@ -84,17 +83,6 @@ function furniture(m: Model) {
       for (const end of [-1, 1]) {
         m.add("pot", "#76402f", [side * 0.36, 0.23, end * 0.65], [0.065, 0.46, 0.065]);
       }
-      m.group([side * 0.12, 0.6, side * 0.47], side === 1 ? 0 : Math.PI, () => {
-        const glaze = side === 1 ? "#cc4240" : "#398579";
-        m.add("drum", "#ffdf9d", [0, 0.015, 0], [0.21, 0.03, 0.21]);
-        m.add("mug", glaze, [0, 0.153, 0], [0.7, 0.7, 0.7]);
-        m.add("ring", glaze, [0.14, 0.16, 0], [0.07, 0.074, 0.12]);
-        m.add("drum", "#53251e", [0, 0.238, 0], [0.118, 0.01, 0.118]);
-        for (const dx of [-0.04, 0.04]) {
-          m.add("cushion", "#fff4df", [dx, 0.25, dx], [0.065, 0.045, 0.065], [0, dx * 10, 0]);
-        }
-        m.add("steam", "#fff3dd", [0, 0.26, 0], [0.17, 0.39, 1]);
-      });
     }
     m.add("drum", "#fff1c9", [0, 0.62, 0], [0.225, 0.04, 0.225]);
     for (let i = 0; i < 3; i++) {

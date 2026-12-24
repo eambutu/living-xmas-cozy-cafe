@@ -98,15 +98,15 @@ export function ServingsProvider({ children }: { children: React.ReactNode }) {
     pending,
     recoveringServing,
     abandonServing,
-  } = useServings(localPlayer, patchLocal, applyProfile, sendSocket, activeRoom.servingSpots);
+  } = useServings(localPlayer, patchLocal, applyProfile, sendSocket, activeRoom);
 
   useLayoutEffect(() => {
     registerServingBridge({ pending, onWelcome: resetSettings });
   }, [registerServingBridge, pending, resetSettings]);
 
   useLayoutEffect(() => {
-    return subscribeRoomEnter(() => {
-      resetSettings();
+    return subscribeRoomEnter((destination) => {
+      resetSettings(undefined, undefined, destination.slug);
     });
   }, [subscribeRoomEnter, resetSettings]);
 

@@ -42,6 +42,7 @@ test("isRelevantVercelBuildPath matches web-build paths and ignores non-web path
     "scripts/check-mobile-parity.mjs",
     "party/protocol.ts",
     "party/protocol/chat.ts",
+    "party/arcade-layout.ts",
     "party/stickers.ts",
     "party/volleyball.ts",
     "./src/sdk/index.ts",

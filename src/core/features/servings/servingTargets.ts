@@ -30,7 +30,8 @@ export function servingTargets(
   const shared = item.slug === sharedCounter;
   const { Component, tray, worktop } = item.serving;
   const menu = item.consumables ?? [];
-  const trayPositions = tray.map(point => toWorld(item.position, point));
+  const atCounter = room.slug === item.roomSlug;
+  const trayPositions = atCounter ? tray.map(point => toWorld(item.position, point)) : [];
   const [x, , z] = player.position;
   const handsFree = !player.heldItem && !player.order?.direct;
   const carryingTreat = menu.some((recipe) => recipe.name === player.heldItem);
@@ -39,7 +40,7 @@ export function servingTargets(
   // Placed dishes always keep their spots. A busy barista can stage
   // tickets along the clear section of the worktop behind the tray.
   const freeSpots = trayPositions.filter((_, i) => !shared || !settings[traySlots[i]]);
-  const ticketSpots = [...freeSpots, ...worktop.map(point => toWorld(item.position, point))];
+  const ticketSpots = atCounter ? [...freeSpots, ...worktop.map(point => toWorld(item.position, point))] : [];
   let index = 0;
   for (const guest of [player, ...others]) {
     const { order } = guest;
