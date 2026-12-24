@@ -219,6 +219,10 @@ test("diagonal steering along the Town Square wall slides past the gate without 
   expect(end[2]).toBe(start[2]);
   expect(walkingThroughDoor(start, end, gate, layout, { x: 1, z: 1 })).toBe(false);
   expect(walkingThroughDoor(end, end, gate, layout, { x: 0, z: 1 })).toBe(true);
+  const drift = walk(end, 0.02, 0.2, layout);
+  expect(drift[0]).toBeGreaterThan(end[0]);
+  expect(drift[2]).toBe(end[2]);
+  expect(walkingThroughDoor(end, drift, gate, layout, { x: 0.1, z: 1 })).toBe(true);
 });
 
 test("tapping the Arcade sill enters even if the route ends with a sideways step", () => {

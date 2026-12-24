@@ -147,11 +147,12 @@ export function walkingThroughDoor(
   if (intent === "floor-tap") return true;
   const forward = -(intent.x * sin + intent.z * cos);
   if (forward <= 0.5 * Math.hypot(intent.x, intent.z)) return false;
-  // A diagonal input can slide sideways once walk() clips it to the wall.
-  // A guest already stopped at the sill can still push straight through.
+  // At the wall, walk() clips the outward step, leaving only stick drift.
+  // Accept near-straight steering, but not a diagonal slide along the wall.
+  if (Math.abs(intent.x * cos - intent.z * sin) <= forward * 0.25) return true;
   const dx = position[0] - start[0];
   const dz = position[2] - start[2];
-  return (dx === 0 && dz === 0) || -(dx * sin + dz * cos) > 0.5 * Math.hypot(dx, dz);
+  return -(dx * sin + dz * cos) > 0.5 * Math.hypot(dx, dz);
 }
 
 export function doorwayArrival(room: RoomDefinition, from: string, floor: Floor) {
