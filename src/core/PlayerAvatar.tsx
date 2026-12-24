@@ -258,7 +258,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
 
   return (
     <group>
-      {incoming && !player.snowballsOff && (
+      {incoming && (
         <SnowballToss key={incoming.at} ball={incoming} target={root} />
       )}
       <group ref={puffs} name="heel-puffs" visible={!hidden}>

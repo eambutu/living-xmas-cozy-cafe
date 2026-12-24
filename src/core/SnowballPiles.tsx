@@ -35,7 +35,7 @@ export function SnowballPiles() {
   const { selfPlayer, stand, walkToFloor } = useWorldContext();
   return snowballPiles(roomSlug).map((position, i) => {
     const id = "snowball-pile-" + i;
-    if (!connected || selfPlayer.snowballsOff || selfPlayer.snowball || selfPlayer.away) {
+    if (!connected || selfPlayer.snowball || selfPlayer.away) {
       return <group key={id} position={position}><Pile /></group>;
     }
     const [x, , z] = position;

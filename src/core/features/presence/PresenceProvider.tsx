@@ -190,8 +190,8 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       const remainingMs = Math.max(0, paused.remainingMs - elapsed);
       return remainingMs > 0 ? { snowball: paused.snowball, remainingMs } : undefined;
     }
-    const { snowball, snowballMeltsAt, snowballsOff } = localPlayer.current;
-    if (!snowball || snowballsOff || snowballMeltsAt === undefined) return undefined;
+    const { snowball, snowballMeltsAt } = localPlayer.current;
+    if (!snowball || snowballMeltsAt === undefined) return undefined;
     const remainingMs = snowballRemainingMs(snowballMeltsAt, activeRoom.slug, serverNow());
     return remainingMs > 0 ? { snowball: "held" as const, remainingMs } : undefined;
   }, [activeRoom.slug, localPlayer, serverNow]);
@@ -304,7 +304,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     setHideWisps(guest.hideWisps);
   }, [patchLocal, setSoundMuted]);
 
-  const { name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff } = selfPlayer;
+  const { name, avatarId, outfit, color, hatColor, preferredActivity } = selfPlayer;
   // A resolved room can render as a preview. Only named guests persist or join.
   // Keep the socket keyed on readiness so later renames stay on the same connection.
   const roomReady = room !== null && !!name;
@@ -318,7 +318,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     // Only replace preferences changed in this tab. Another tab may have
     // saved a different name or character since this one last rendered.
     const saved = readGuestProfile(previous.visitorId);
-    const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff };
+    const appearance = { name, avatarId, outfit, color, hatColor, preferredActivity };
     const next = { ...appearance };
     for (const key of ["name", "avatarId", "color", "hatColor"] as const) {
       const stored = saved.appearance[key];
@@ -329,9 +329,6 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     if (preferredActivity === previous.appearance.preferredActivity) {
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
-    if (snowballsOff === previous.appearance.snowballsOff) {
-      next.snowballsOff = saved.appearance.snowballsOff;
-    }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
     profile.current = { visitorId: saved.visitorId, appearance, soundMuted, hideWisps };
     writeGuestProfile({
@@ -341,7 +338,7 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       soundMuted:
         soundMuted === previous.soundMuted ? saved.soundMuted ?? soundMuted : soundMuted,
     });
-  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, snowballsOff, soundMuted, hideWisps]);
+  }, [roomReady, name, avatarId, outfit, color, hatColor, preferredActivity, soundMuted, hideWisps]);
 
   const restoredTabRoom = useRef<RoomDefinition | null>(null);
   useEffect(() => {

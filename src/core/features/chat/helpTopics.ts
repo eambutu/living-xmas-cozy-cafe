@@ -348,18 +348,17 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
   {
     id: "privacy-guests",
-    title: "Follow guests, sound settings, snowballs, and blocking",
+    title: "Follow guests, sound settings, and blocking",
     chip: "Guests, sound & privacy",
     sampleQuestion: "How do I block someone or mute sound?",
     answer:
-      "Open Guests in the top-right to locate, follow, DM, or Block another guest, or toggle Snowball play. You can also block someone from their chat message or DM thread, and toggle Cafe sound or wisps in Your character (top-right).",
+      "Open Guests in the top-right to locate, follow, DM, or Block another guest. You can also block someone from their chat message or DM thread, and toggle Cafe sound or wisps in Your character (top-right).",
     phrases: [
       "block someone",
       "block a guest",
       "mute sound",
       "turn off sound",
       "follow a guest",
-      "turn off snowballs",
       "stinky wisps",
     ],
     keywords: [
@@ -373,7 +372,6 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "vinyl",
       "follow",
       "locate",
-      "snowball",
       "wisp",
       "guests",
       "participants",
