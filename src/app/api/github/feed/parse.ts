@@ -1,4 +1,4 @@
-import { publicRoom, publicHandle } from "@/sdk/intake";
+import { prompterKey, prompterName, publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type FactoryNetwork, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
 
@@ -427,6 +427,7 @@ function parse(row: Record<string, unknown>, kind: "pull" | "issues"): Change | 
     ...(kind === "issues" && item.state === "closed" && typeof row.closed_at === "string" && Number.isFinite(Date.parse(row.closed_at))
       ? { closedAt: new Date(row.closed_at).toISOString() } : {}),
     author,
+    ...(!publicAuthor(row, author) ? { hideAuthor: true } : {}),
     url: repoUrl + "/" + kind + "/" + item.number,
   };
 }
@@ -644,13 +645,8 @@ function unshippedReason(reason: unknown, labels: string[]) {
   if (reason === "not_planned" || labels.includes("wontfix") || labels.includes("status:declined")) return "declined";
 }
 
-function prompterGithubFallback(row: Record<string, unknown>): string | undefined {
-  if (!record(row.user) || row.user.type === "Bot") return undefined;
-  const login = clean(row.user.login, 64).normalize();
-  const lower = login.toLowerCase();
-  if (!login || lower.endsWith("[bot]") || lower === "ghost" || lower === "guest") return undefined;
-  if (!publicHandle.test(login) || !/\p{L}/u.test(login) || unsafePublicText(login)) return undefined;
-  return login;
+function publicAuthor(row: Record<string, unknown>, login: string) {
+  return record(row.user) && row.user.type !== "Bot" && !unsafePublicText(login);
 }
 
 // Count outcomes on the leaderboard without publishing
@@ -664,14 +660,11 @@ export function parsePrompters(rows: unknown[]): Prompter[] {
     if (!item || seen.has(item.number)) continue;
     const labels = item.labels.map(label => label.toLowerCase());
     if (!labels.includes("intake") || labels.includes("invalid")) continue;
-    const requesterName = requesterLine(row.body)?.split(" · ")[0].trim().replace(/\s+/g, " ").normalize();
-    const validRequester = requesterName && /\p{L}/u.test(requesterName) && requesterName.toLowerCase() !== "guest"
-      ? requesterName
-      : undefined;
-    const name = validRequester ?? prompterGithubFallback(row);
+    const author = record(row.user) ? clean(row.user.login, 64) : "";
+    const name = prompterName(requesterLine(row.body), publicAuthor(row, author) ? author : undefined);
     if (!name) continue;
     seen.add(item.number);
-    const key = name.toLowerCase();
+    const key = prompterKey(name);
     const person = people.get(key) ?? { name, ideas: 0, declined: 0, shipped: [] };
     people.set(key, person);
     person.ideas++;
@@ -756,11 +749,11 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
     const title = promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))
       ? (issue ? "Issue" : "Pull request") : truncateSnippet(item.title, 140);
     targets.set(item.number, issue?.dependsOn ?? item.linkedIssues ?? []);
-    const visitor = issue?.requester?.split(" · ")[0].trim().replace(/\s+/gu, " ").normalize();
-    const login = prompterGithubFallback(row);
-    const guest = visitor && /^guest$/i.test(visitor);
-    const name = guest ? "Guests" : visitor || login;
-    const human = visitor ? "visitor:" + visitor.toLowerCase() : login && "github:" + login.toLowerCase();
+    const contributor = prompterName(issue?.requester, item.hideAuthor ? undefined : item.author);
+    // Keep anonymous activity on the graph, not in the contributor picker.
+    const guest = !contributor && /^guest$/i.test(issue?.requester?.split(" · ")[0].trim() ?? "");
+    const name = guest ? "Guests" : contributor;
+    const human = contributor ? prompterKey(contributor) : guest ? "visitor:guest" : undefined;
     if (human && name) {
       const person = humans.get(human) ?? { id: human, name, count: 0 };
       person.count++;

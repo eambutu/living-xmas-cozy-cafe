@@ -40,7 +40,7 @@ test("network screens public data, attributes humans once and links only visible
   expect(JSON.stringify(graph)).not.toMatch(/crypto|private-handle|abcd1234|Do not echo|followers|coupon|sponsored/i);
   expect(graph.totals).toEqual({ nodes: 8, human: 3, agent: 13, infra: 2 });
   expect(graph.edges).toEqual(expect.arrayContaining([
-    { kind: "human", from: "visitor:pine", to: 1 }, { kind: "human", from: "github:maple", to: 2 },
+    { kind: "human", from: "name:pine", to: 1 }, { kind: "human", from: "name:maple", to: 2 },
     { kind: "agent", from: 2, to: 1, relation: "depends" },
     { kind: "agent", from: 2, to: 6, relation: "depends" },
     { kind: "agent", from: 6, to: 1, relation: "links" },
@@ -161,7 +161,7 @@ for (const mobile of [false, true]) {
       if (!mobile) {
         await legend.getByRole("button", { name: /Pine/ }).hover();
         await expect(figure.locator(".network-detail")).toContainText("Pine");
-        await svg.locator('[data-human="visitor:maple"]').focus();
+        await svg.locator('[data-human="name:maple"]').focus();
         await expect(figure.locator(".network-detail")).toContainText("Maple");
         await node.hover();
         await expect(detail).toHaveAttribute("href", repoUrl + "/issues/101");
@@ -176,14 +176,19 @@ for (const mobile of [false, true]) {
       await (mobile ? toggle.tap() : toggle.click());
       await expect(legend).toContainText("Rooms");
       await expect(node.locator("circle").last()).not.toHaveAttribute("fill", before!);
-      await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("visitor:pine");
+      await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("name:pine");
       await expect(svg.locator('[data-node="102"]')).toHaveAttribute("opacity", "0.18");
       await expect(node).toHaveAttribute("opacity", "1");
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       const contributor = sheet.getByRole("combobox", { name: "Contributor" });
-      await contributor.selectOption("visitor:guest");
+      await expect(contributor.locator("option")).toHaveText(["All contributors", "Mine (0 active)", "Ash", "Maple", "Pine"]);
+      await contributor.selectOption("all");
+      const guests = svg.locator('[data-human="visitor:guest"]');
+      await (mobile ? guests.tap() : guests.click());
+      await expect(guests).toHaveAttribute("aria-pressed", "true");
       await expect(svg.locator('[data-node="104"]')).toHaveAttribute("opacity", "1");
+      await expect(svg.locator('[data-node="102"]')).toHaveAttribute("opacity", "0.18");
       await view.selectOption("Group by stage");
       await expect(contributor).toHaveValue("all");
       await expect(sheet.getByRole("searchbox")).toBeVisible();
