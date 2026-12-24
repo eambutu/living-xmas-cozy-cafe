@@ -418,12 +418,20 @@ export function PlayerActions({ focusChat }: { focusChat: (commands?: boolean) =
   const [wispReadyAt, setWispReadyAt] = useState<number | undefined>(undefined);
   const wispsVisible = wispsAt !== undefined && (serverNow() >= wispsAt || wispReadyAt === wispsAt);
   useEffect(() => {
-    if (wispsAt === undefined) return;
-    const delay = wispsAt - serverNow();
-    if (delay <= 0) return;
-    const timer = window.setTimeout(() => setWispReadyAt(wispsAt), delay);
+    if (wispsAt === undefined || wispsVisible) return;
+    let timer = 0;
+    const schedule = () => {
+      const remaining = wispsAt - serverNow();
+      if (remaining <= 0) {
+        setWispReadyAt(wispsAt);
+        return;
+      }
+      // Recheck every second so server clock resyncs or tab wakeups cannot strand the timer.
+      timer = window.setTimeout(schedule, Math.min(remaining, 1_000));
+    };
+    timer = window.setTimeout(schedule, Math.max(0, Math.min(wispsAt - serverNow(), 1_000)));
     return () => window.clearTimeout(timer);
-  }, [wispsAt, serverNow]);
+  }, [wispsAt, wispsVisible, serverNow]);
   const snowAction = useRef<HTMLButtonElement>(null);
   const snowball = connected && !selfPlayer.snowballsOff && !selfPlayer.away ? activeSnowball : undefined;
   const snowOwnsKey = snowballOwnsInteractKey(snowball, hasSnowballTarget, primary);
