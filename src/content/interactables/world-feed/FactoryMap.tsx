@@ -27,7 +27,7 @@ const stations = [
   },
   {
     name: "Release train",
-    detail: "A batch of merged changes runs through the full test suite.",
+    detail: "The batch waits until the build and full test suite pass.",
     icon: "M5 17V6q0-3 3-3h8q3 0 3 3v11z M5 7h14 M5 12h14 M12 7v5 M8 14.5h1 M15 14.5h1 M8 17l-4 4 M16 17l4 4 M6 20h12",
   },
   {

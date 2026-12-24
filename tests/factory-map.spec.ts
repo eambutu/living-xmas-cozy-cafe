@@ -64,6 +64,8 @@ for (const mobile of [false, true]) {
       expect(new Set(stops.map(stop => stop.x)).size).toBe(mobile ? 1 : 3);
       await expect(figure).toContainText("Both must pass. Builders fix failures.");
       await expect(figure).toContainText("It isn’t live yet.");
+      await expect(figure.getByRole("listitem").filter({ hasText: "Release train" }))
+        .toContainText("waits until the build and full test suite pass");
       await expect(activity).toBeInViewport({ ratio: 1 });
       await expect(map).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: "smoke-screenshots/factory-map-" + device + ".png" });
