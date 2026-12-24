@@ -133,16 +133,20 @@ function inwardAngle(portal: PortalDefinition, { bounds }: Floor) {
 
 // Doors sit beyond the walkable wall. Test intent at the reachable sill,
 // not at the model or anywhere in the much wider prompt radius.
-export function walkingThroughDoor(position: Vec3, dx: number, dz: number, portal: PortalDefinition, floor: Floor) {
+export function walkingThroughDoor(
+  position: Vec3, portal: PortalDefinition, floor: Floor, intent: { x: number; z: number } | "floor-tap",
+) {
   const { minX, maxX, minZ, maxZ } = floor.bounds;
   const x = position[0] - clamp(portal.position[0], minX, maxX);
   const z = position[2] - clamp(portal.position[2], minZ, maxZ);
   const angle = inwardAngle(portal, floor);
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
-  const forward = -(dx * sin + dz * cos);
-  return forward > 0.5 * Math.hypot(dx, dz) &&
-    Math.abs(x * cos - z * sin) <= 0.72 && Math.abs(x * sin + z * cos) <= 0.2;
+  if (Math.abs(x * cos - z * sin) > 0.72 || Math.abs(x * sin + z * cos) > 0.2) return false;
+  // A tap selects the sill itself, not the route planner's last grid step.
+  if (intent === "floor-tap") return true;
+  const forward = -(intent.x * sin + intent.z * cos);
+  return forward > 0.5 * Math.hypot(intent.x, intent.z);
 }
 
 export function doorwayArrival(room: RoomDefinition, from: string, floor: Floor) {

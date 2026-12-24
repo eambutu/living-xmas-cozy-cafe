@@ -291,13 +291,11 @@ export function LocalPlayerController() {
     const arrived = trip && "destination" in trip && trip.floor === floor && !trip.route.length;
     if (dt && !crossing && !paused && !player.seatId && (steering || arrived)) {
       const end = localPlayer.current.position;
-      const towardX = arrived ? end[0] - player.position[0] : dx;
-      const towardZ = arrived ? end[2] - player.position[2] : dz;
       let atDoor = false;
       for (const target of targets) {
         if (target.kind !== "portal" || !target.built || target.blocked) continue;
         const { portal } = target;
-        if (walkingThroughDoor(end, towardX, towardZ, portal, floor)) {
+        if (walkingThroughDoor(end, portal, floor, arrived ? "floor-tap" : input)) {
           // Escape must not restart a crossing while input is still held.
           atDoor = enteredDoor.current || switchRoom(portal.targetRoomSlug, portal);
           break;

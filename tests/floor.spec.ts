@@ -196,15 +196,29 @@ test("every paired doorway accepts an outward stride, not a pass along the wall 
       const { threshold } = doorwayApproach(arrival.position, door, layout)!;
       const dx = -Math.sin(arrival.rotationY);
       const dz = -Math.cos(arrival.rotationY);
-      expect(walkingThroughDoor(threshold, dx, dz, door, layout), door.id).toBe(true);
-      expect(walkingThroughDoor(threshold, 0, 0, door, layout)).toBe(false);
-      expect(walkingThroughDoor(threshold, -dx, -dz, door, layout)).toBe(false);
-      expect(walkingThroughDoor(threshold, dz, -dx, door, layout)).toBe(false);
+      const outward = { x: dx, z: dz };
+      expect(walkingThroughDoor(threshold, door, layout, outward), door.id).toBe(true);
+      expect(walkingThroughDoor(threshold, door, layout, { x: 0, z: 0 })).toBe(false);
+      expect(walkingThroughDoor(threshold, door, layout, { x: -dx, z: -dz })).toBe(false);
+      expect(walkingThroughDoor(threshold, door, layout, { x: dz, z: -dx })).toBe(false);
       const [x, y, z] = threshold;
-      expect(walkingThroughDoor([x - dx, y, z - dz], dx, dz, door, layout)).toBe(false);
-      expect(walkingThroughDoor([x + dz, y, z - dx], dx, dz, door, layout)).toBe(false);
+      expect(walkingThroughDoor([x - dx, y, z - dz], door, layout, outward)).toBe(false);
+      expect(walkingThroughDoor([x + dz, y, z - dx], door, layout, outward)).toBe(false);
     }
   }
+});
+
+test("tapping the Arcade sill enters even if the route ends with a sideways step", () => {
+  const door = tavern.portals!.find((portal) => portal.targetRoomSlug === "arcade")!;
+  const start: Vec3 = [6.76, 0, -2.3];
+  const { threshold } = doorwayApproach(start, door, floor)!;
+  const route = floorRoute(start, threshold, floor)!;
+  const last = route[1];
+  const end = followRoute(start, route, 1, floor);
+  expect(end).toEqual(threshold);
+  expect(walkingThroughDoor(end, door, floor, { x: end[0] - last[0], z: end[2] - last[2] })).toBe(false);
+  expect(walkingThroughDoor(end, door, floor, "floor-tap")).toBe(true);
+  expect(walkingThroughDoor([6.4, 0, -1.75], door, floor, "floor-tap")).toBe(false);
 });
 
 test("the arcade door is in reach across the counter but only opens from the clear aisle", () => {
