@@ -6,6 +6,7 @@
     "party/mentions.ts"
   ],
   "specs": [
+    "chat-presence.spec.ts",
     "chat-reactions.spec.ts",
     "help.spec.ts",
     "intake-commands.spec.ts",

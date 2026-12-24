@@ -102,12 +102,12 @@ test("two guests exchange room and private stickers, rejecting unknown IDs and m
     expect(received).toMatchObject([{ stickerId: "cocoa" }, { stickerId: "nap" }]);
     for (const message of received) expect(message).not.toHaveProperty("text");
 
-    const history = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern`);
+    const lateJoiner = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern`);
     try {
-      const [welcome] = await once(history, "message", { signal: AbortSignal.timeout(5000) });
-      expect(JSON.parse(welcome.data).recentChat).toMatchObject([{ senderName: "Maple", stickerId: "cocoa" }]);
+      const [welcome] = await once(lateJoiner, "message", { signal: AbortSignal.timeout(5000) });
+      expect(JSON.parse(welcome.data).recentChat).toEqual([]);
     } finally {
-      history.close();
+      lateJoiner.close();
     }
   } finally {
     await jun.close();

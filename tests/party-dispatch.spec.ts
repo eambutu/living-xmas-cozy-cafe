@@ -1005,3 +1005,55 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
   for (const h of dispatcher.handlers) h.onClose?.(ctx, "alice", 1000);
   expect(candleHandler.nextAlarmAt?.()).toBeUndefined();
 });
+
+test("chat handler omits pre-arrival history on welcome and clears storage when the room empties", async () => {
+  const { ctx, broadcasts, storage } = createFakeRoomContext("tavern");
+  const dispatcher = createRoomDispatcher();
+  const alice = createFakeRoomConnection("alice").conn;
+  const bob = createFakeRoomConnection("bob").conn;
+
+  await dispatcher.dispatch(ctx, alice, { type: "join", name: "Alice" });
+  await dispatcher.dispatch(ctx, alice, { type: "chat", text: "Earlier chat" });
+  const sent = broadcasts.at(-1)!.msg;
+  if (sent.type !== "chat") throw new Error("Expected a chat message");
+  expect(await loadChatHistory(storage)).toHaveLength(1);
+
+  const bobWelcome: WelcomeDraft = {
+    type: "welcome",
+    selfId: "bob",
+    players: {},
+    recentChat: [],
+    roomState: {},
+    serverTime: Date.now(),
+  };
+  for (const h of dispatcher.handlers) h.onWelcome?.(ctx, bob, bobWelcome);
+  expect(bobWelcome.recentChat).toEqual([]);
+
+  // Even after a simulated hibernation restart, newly connecting guests still get no history.
+  const restarted = createRoomDispatcher();
+  for (const h of restarted.handlers) await h.onStart?.(ctx);
+  const carol = createFakeRoomConnection("carol").conn;
+  const carolWelcome: WelcomeDraft = {
+    type: "welcome",
+    selfId: "carol",
+    players: {},
+    recentChat: [],
+    roomState: {},
+    serverTime: Date.now(),
+  };
+  for (const h of restarted.handlers) h.onWelcome?.(ctx, carol, carolWelcome);
+  expect(carolWelcome.recentChat).toEqual([]);
+
+  // When the last guest leaves, persisted chat history is cleared so stale messages do not linger.
+  for (const h of dispatcher.handlers) h.onClose?.(ctx, alice.id, 1000);
+  ctx.players.delete(alice.id);
+  await Promise.resolve();
+  expect(await loadChatHistory(storage)).toEqual([]);
+  expect(storage.data.has(STORAGE_CHAT_KEY)).toBe(false);
+
+  // After emptying, reactions referencing the cleared message are ignored.
+  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob" });
+  broadcasts.length = 0;
+  await dispatcher.dispatch(ctx, bob, { type: "chat_reaction", messageId: sent.message.id, emoji: "☕" });
+  expect(broadcasts).toHaveLength(0);
+});

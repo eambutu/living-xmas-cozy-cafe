@@ -153,6 +153,14 @@ export async function saveChatHistory(
   }
 }
 
+export async function clearChatHistory(storage: RoomStorage): Promise<void> {
+  try {
+    await storage.delete(STORAGE_CHAT_KEY);
+  } catch {
+    // Keep live room running if storage cleanup fails
+  }
+}
+
 export async function loadHearth(storage: RoomStorage, initial: Hearth): Promise<Hearth> {
   try {
     const saved = await storage.get<Hearth>(STORAGE_HEARTH_KEY);
