@@ -111,7 +111,7 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     expect(new URL(reviewPrefill.fallbackUrl).searchParams.get("labels")).toBe("intake,status:triage,review:needed");
 
     process.env.GITHUB_TOKEN = "test-only";
-    const sentPayloads: { url: string; body: { labels?: string[] } }[] = [];
+    const sentPayloads: { url: string; body: { labels?: string[]; title?: string; body?: string } }[] = [];
     globalThis.fetch = async (input, options) => {
       const body = JSON.parse(String(options?.body ?? "{}"));
       sentPayloads.push({ url: String(input), body });
@@ -140,6 +140,10 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     now += 100;
     const droppedReview = await (await submit({ prompt: reviewPrompt, category: "social" }, "192.0.2.85")).json();
     expect(droppedReview).toMatchObject({ mode: "created", number: 322, queued: false, hideIdeaPreview: true });
+    const droppedPayload = sentPayloads.filter(p => p.url.endsWith("/issues")).at(-1)!.body;
+    const [unrepaired] = parseIssue({ ...issue, ...droppedPayload, number: 322, labels: ["intake"] });
+    expect(unrepaired).toMatchObject({ status: "intake", hideIdeaPreview: true });
+    expect(parseIssue({ ...issue, body: droppedPayload.body })[0].hideIdeaPreview).toBe(true);
     expect(sentPayloads.some(p => p.url.endsWith("/issues/322/labels") && p.body.labels?.includes("review:needed"))).toBe(true);
 
     // Restore full-label echo for allow-tier check.
