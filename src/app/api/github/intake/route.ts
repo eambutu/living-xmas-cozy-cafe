@@ -7,6 +7,7 @@ import {
   resolveValidUserSession,
 } from "@/app/api/auth/github/session";
 import { feedCache } from "../feed/cache";
+import { ideaPreviewPolicy } from "../feed/parse";
 import { invalidateInstallationToken, resolveIntakeAuth, resolvePulseSecret } from "./auth";
 import { scheduleIntakeAuditEvent } from "./audit";
 import { readIdeaResult, retryAfter } from "./guard";
@@ -228,6 +229,7 @@ export async function POST(request: Request) {
                 author,
                 snippet,
                 postedAs: resolvedUser.session.user.login,
+                ...ideaPreviewPolicy(title, resolvedUser.session.user.login, parsed.verdict === "review"),
                 pulse: queued && pulseSecret ? signPulse(issue.number, Date.now(), pulseSecret) : undefined,
               } satisfies Receipt),
               cookiesToSet,
@@ -311,6 +313,7 @@ export async function POST(request: Request) {
             queued,
             author,
             snippet,
+            ...ideaPreviewPolicy(title, author, parsed.verdict === "review"),
             pulse: queued ? signPulse(issue.number, Date.now(), auth.pulseSecret) : undefined,
           } satisfies Receipt),
           cookiesToSet,

@@ -1,4 +1,4 @@
-import { prompterKey, prompterName, publicRoom, publicHandle } from "@/sdk/intake";
+import { MAX_IDEA_LENGTH, prompterKey, prompterName, publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type FactoryNetwork, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
 
@@ -688,12 +688,73 @@ export function isTriage(item: Pick<Change, "labels">) {
   return item.labels.some(label => label.toLowerCase() === "status:triage");
 }
 
+const numberWord = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/g;
+
+function realMoneyPrice(text: string) {
+  // Only the position of an amount matters, not its numeric value.
+  const amounts = text.replace(numberWord, "0").replace(/\d+(?:[.,\s-]+\d+)*/g, "0");
+  if (/\p{Sc}\s*0|0\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*0/u.test(amounts)) return true;
+  // A sales word elsewhere doesn't turn a carrying capacity into a price.
+  return /\b(?:for|at|only|just|from|now|costs?|pay|save|price[d:]?)\s+0\s*pounds?\b(?!\s+of\b)/.test(amounts) ||
+    /\b(?:is|are)\s+0\s*pounds?\s+(?:each|apiece|per|a pair)\b/.test(amounts);
+}
+
+// Review-tier signals: ambiguous or higher-risk product/safety requests that
+// require maintainer judgment before entering automated implementation.
+const ugcMediaUpload = /\b(?:upload(?:s|ing)?|attach(?:es|ing)?|post(?:s|ing)?|shar(?:e|ing)|send(?:s|ing)?|embed(?:s|ding)?|stream(?:s|ing)?|import(?:s|ing)?)\s+(?:custom\s+|user(?:\s+generated)?\s+|their\s+own\s+|your\s+own\s+|any\s+|arbitrary\s+)?(?:images?|photos?|pictures?|pics?|videos?|gifs?|audio(?:\s+files?)?|mp3s?|mp4s?|files?|attachments?|media|recordings?|custom\s+(?:textures?|models?|meshes?|sprites?|avatars?))\b|\b(?:user\s+generated\s+(?:media|images?|videos?|audio|uploads?|content)|(?:image|file|photo|video|audio)\s+uploads?|custom\s+(?:image|photo|video|audio|file)\s+(?:uploads?|sharing)|public\s+chat\s+(?:uploads?|images?|photos?|videos?|gifs?|files?))\b/i;
+const externalApiEmbed = /\b(?:external|third\s+party)\s+(?:apis?|services?|integrations?|embeds?|streams?|feeds?|widgets?|servers?|databases?|webhooks?)\b|\b(?:embed(?:s|ding)?|iframes?|stream(?:s|ing)?|connect(?:s|ing)?\s+(?:to\s+)?|integrate(?:s|d|ing)?\s+(?:with\s+)?|sync(?:s|ing)?\s+(?:with\s+)?|pull(?:s|ing)?\s+(?:from\s+)?|fetch(?:es|ing)?\s+(?:from\s+)?|play(?:s|ing)?\s+(?:from\s+)?)\s*(?:youtube|spotify|twitch|soundcloud|tiktok|discord|instagram|twitter|reddit|apple\s+music|vimeo|external\s+(?:streams?|media|videos?|audio|feeds?))\b|\b(?:youtube|spotify|twitch|soundcloud|tiktok|discord)\s+(?:embed(?:s|ding)?|players?|integrations?|bots?|webhooks?|apis?|stream(?:s|ing)?|bridges?|sync)\b|\b(?:webhooks?|web\s+scraping|scrape\s+(?:websites?|pages?|feeds?))\b/i;
+const destructiveFeatureRemoval = /\b(?:remove|delete|drop|retire|deprecate|shut\s*down|get\s+rid\s+of|tear\s+down|demolish|wipe|reset|clear)\s+(?:(?:the|all|our|this)\s+)?(?:existing\s+)?(?:(?:tavern|arcade|basement|beach|town\s+square|courtyard|rooftop|skating\s+rink|rink|seaside|pavilion|wish\s+tree|guestbook|leaderboard|volleyball|(?:proximity\s+)?voice(?:\s+chat)?|spatial\s+chat|bar\s+counter|jukebox|record\s+player|factory|world\s+feed|idea\s+drop|room\s+map)\b|(?:rooms?|features?|minigames?|mini\s+games?|interactables?|props?|chat|voice|leaderboard|guestbook|progress|saved\s+data|history)\b)/i;
+const authModerationPolicy = /\b(?:auth(?:entication|orization)?|logins?|sign\s+in|oauth|sso|account\s+(?:system|creation|policy)|role\s+based\s+access|permissions?\s+(?:model|policy|system)|moderator\s+(?:roles?|tools?|panel|powers?)|admin\s+(?:panel|roles?|tools?|dashboard|mode)|moderation\s+(?:policy|rules?|queue|tools?|system)|ban\s+list|ip\s+(?:ban|block|tracking|logging|addresses?)|private\s+(?:dms?|direct\s+messages?|whispers?|chat\s+rooms?)|collect\s+(?:emails?|personal\s+data|analytics|telemetry)|require\s+(?:login|sign\s+in|accounts?|verification)|rate\s+limit(?:s|ing)?\s+(?:policy|changes?|rules?)|privacy\s+policy|terms\s+of\s+service)\b/i;
+const borderlineRisk = /\b(?:real\s+money|monetiz(?:e|ation)|paywalls?|subscriptions?|stripe|paypal|checkout|donations?\s+(?:via|with)\s+(?:stripe|paypal|venmo|card)|sponsored\s+(?:content|banners?|ads?)|live\s+(?:webcam|camera|screen\s*shar(?:e|ing))|screen\s*shar(?:e|ing)|record(?:ing)?\s+(?:voice|audio|guests?|chat)|custom\s+(?:html|css|javascript|scripts?)|external\s+links?)\b/i;
+
+export function visitorVariants(confusableFolded: string) {
+  const folded = confusableFolded.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  return [folded, spelled];
+}
+
+export function visitorReviewSignals(variants: string[]) {
+  const reviewSignals: string[] = [];
+  if (variants.some(v => ugcMediaUpload.test(v))) reviewSignals.push("ugc-media-upload");
+  if (variants.some(v => externalApiEmbed.test(v))) reviewSignals.push("external-api-embed");
+  if (variants.some(v => destructiveFeatureRemoval.test(v))) reviewSignals.push("destructive-feature-removal");
+  if (variants.some(v => authModerationPolicy.test(v))) reviewSignals.push("auth-moderation-policy");
+  if (variants.some(v => borderlineRisk.test(v))) reviewSignals.push("borderline-risk");
+  return reviewSignals;
+}
+
+// GitHub may keep intake but drop review:needed. Check the full prompt too:
+// a review signal can fall beyond the 80-character title snippet.
+function needsIdeaReview(title: string, body: unknown) {
+  const prompt = typeof body === "string" ? /^Idea: (.+)$/m.exec(body)?.[1] : undefined;
+  return [title, prompt?.slice(0, MAX_IDEA_LENGTH)].some(text =>
+    text && visitorReviewSignals(visitorVariants(fold(text))).length > 0);
+}
+
+const cryptoPitch = /\b(?:bitcoin|btc|ethereum|eth|altcoins?|cryptocurrenc(?:y|ies)|nfts?|memecoins?)\b/;
+
+// The task board can discuss promotions without advertising them in the room.
+export function ideaPreviewPolicy(title: string, credit?: string, needsReview = false) {
+  const hide = needsReview || [title, credit].some(text => {
+    if (!text) return false;
+    const normalized = fold(text.replace(/\p{Cf}/gu, ""));
+    return unsafePublicText(text) || promotionalDecisionText(text) ||
+      visitorVariants(normalized).some(value => cryptoPitch.test(value)) ||
+      couponOffer.test(normalized) || realMoneyPrice(normalized);
+  });
+  return hide ? { hideIdeaPreview: true } : {};
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
   if (!item) return [];
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
+  const preview = labels.includes("intake")
+    ? ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author),
+        !labels.some(triagedLabel) && needsIdeaReview(item.title, row.body))
+    : {};
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
   if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];
@@ -707,7 +768,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
     const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
     return [{
-      ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...item, ...preview, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
       ...(declineReason ? { declineReason } : {}),
     }];
   }
@@ -725,7 +786,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
       }
     }
   }
-  return [{ ...item, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+  return [{ ...item, ...preview, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
 }
 
 // Keep only recent, feed-eligible items. Don't publish raw labels, intake
