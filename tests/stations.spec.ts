@@ -311,6 +311,7 @@ test.describe("touch counter service", () => {
     const machine = page.getByRole("dialog", { name: "Espresso machine" });
     await expect(machine).toBeVisible({ timeout: 20_000 });
     await expect(machine).toContainText("Hot Cocoa");
+    await expect(machine.getByRole("button", { name: "Matcha Latte" })).toBeEnabled();
     expect(actions).toHaveLength(0);
     expect(moves.at(-1)?.position[0]).toBeCloseTo(2.182, 2);
     expect(moves.at(-1)?.position[2]).toBeCloseTo(-5.01, 2);

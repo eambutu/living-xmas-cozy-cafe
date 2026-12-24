@@ -251,8 +251,9 @@ function BarCounterOverlay({ section, stationId, onClose, setWorking, visitStati
             </>
           )}
         </div>
-      ) : takingOrders ? null : (
+      ) : takingOrders && !machine ? null : (
         <>
+          {takingOrders && <MenuRule>For yourself</MenuRule>}
           {!station && (
             <MenuTabs label="Winter menu">
               {["Drinks", "Pastries"].map((label, index) => (
