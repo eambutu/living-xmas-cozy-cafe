@@ -197,15 +197,28 @@ test("every paired doorway accepts an outward stride, not a pass along the wall 
       const dx = -Math.sin(arrival.rotationY);
       const dz = -Math.cos(arrival.rotationY);
       const outward = { x: dx, z: dz };
-      expect(walkingThroughDoor(threshold, door, layout, outward), door.id).toBe(true);
-      expect(walkingThroughDoor(threshold, door, layout, { x: 0, z: 0 })).toBe(false);
-      expect(walkingThroughDoor(threshold, door, layout, { x: -dx, z: -dz })).toBe(false);
-      expect(walkingThroughDoor(threshold, door, layout, { x: dz, z: -dx })).toBe(false);
+      expect(walkingThroughDoor(arrival.position, threshold, door, layout, outward), door.id).toBe(true);
+      expect(walkingThroughDoor(threshold, threshold, door, layout, outward)).toBe(true);
+      expect(walkingThroughDoor(threshold, threshold, door, layout, { x: 0, z: 0 })).toBe(false);
+      expect(walkingThroughDoor(threshold, threshold, door, layout, { x: -dx, z: -dz })).toBe(false);
+      expect(walkingThroughDoor(threshold, threshold, door, layout, { x: dz, z: -dx })).toBe(false);
       const [x, y, z] = threshold;
-      expect(walkingThroughDoor([x - dx, y, z - dz], door, layout, outward)).toBe(false);
-      expect(walkingThroughDoor([x + dz, y, z - dx], door, layout, outward)).toBe(false);
+      expect(walkingThroughDoor(arrival.position, [x - dx, y, z - dz], door, layout, outward)).toBe(false);
+      expect(walkingThroughDoor(arrival.position, [x + dz, y, z - dx], door, layout, outward)).toBe(false);
     }
   }
+});
+
+test("diagonal steering along the Town Square wall slides past the gate without entering", () => {
+  const square = ALL_ROOMS.find((room) => room.slug === "town-square")!;
+  const layout = buildFloor(square, interactablesFor(ALL_INTERACTABLES, square, new Set()));
+  const gate = square.portals!.find((portal) => portal.targetRoomSlug === "tavern")!;
+  const start: Vec3 = [-0.8, 0, square.bounds.maxZ];
+  const end = walk(start, 0.2, 0.2, layout);
+  expect(end[0]).toBeCloseTo(-0.6);
+  expect(end[2]).toBe(start[2]);
+  expect(walkingThroughDoor(start, end, gate, layout, { x: 1, z: 1 })).toBe(false);
+  expect(walkingThroughDoor(end, end, gate, layout, { x: 0, z: 1 })).toBe(true);
 });
 
 test("tapping the Arcade sill enters even if the route ends with a sideways step", () => {
@@ -216,9 +229,9 @@ test("tapping the Arcade sill enters even if the route ends with a sideways step
   const last = route[1];
   const end = followRoute(start, route, 1, floor);
   expect(end).toEqual(threshold);
-  expect(walkingThroughDoor(end, door, floor, { x: end[0] - last[0], z: end[2] - last[2] })).toBe(false);
-  expect(walkingThroughDoor(end, door, floor, "floor-tap")).toBe(true);
-  expect(walkingThroughDoor([6.4, 0, -1.75], door, floor, "floor-tap")).toBe(false);
+  expect(walkingThroughDoor(last, end, door, floor, { x: end[0] - last[0], z: end[2] - last[2] })).toBe(false);
+  expect(walkingThroughDoor(last, end, door, floor, "floor-tap")).toBe(true);
+  expect(walkingThroughDoor(last, [6.4, 0, -1.75], door, floor, "floor-tap")).toBe(false);
 });
 
 test("the arcade door is in reach across the counter but only opens from the clear aisle", () => {

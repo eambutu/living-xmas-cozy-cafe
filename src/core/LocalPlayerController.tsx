@@ -295,7 +295,7 @@ export function LocalPlayerController() {
       for (const target of targets) {
         if (target.kind !== "portal" || !target.built || target.blocked) continue;
         const { portal } = target;
-        if (walkingThroughDoor(end, portal, floor, arrived ? "floor-tap" : input)) {
+        if (walkingThroughDoor(player.position, end, portal, floor, arrived ? "floor-tap" : input)) {
           // Escape must not restart a crossing while input is still held.
           atDoor = enteredDoor.current || switchRoom(portal.targetRoomSlug, portal);
           break;
