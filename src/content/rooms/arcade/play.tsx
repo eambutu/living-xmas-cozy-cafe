@@ -721,7 +721,7 @@ export function Play({
 
     function stepHost(now: number) {
       let dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
-      last = now;
+      if (now > last) last = now;
 
       if (roleRef.current !== "p1") return;
 
