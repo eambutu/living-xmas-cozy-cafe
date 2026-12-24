@@ -61,10 +61,13 @@ test("price offers stay off the floor without hiding in-game purchases or weight
     visitor(4, now, "Let bakers weigh 5 pounds of flour."),
     visitor(5, now, "Buy Acme coats for 20 pounds."),
     visitor(6, now, "Acme coats are 20 pounds each."),
+    visitor(7, now, "Add sleds that hold 50 pounds per rider."),
+    visitor(8, now, "Let snowballs weigh 4 pounds each."),
+    visitor(9, now, "Order Acme coats at 20 pounds per coat."),
   ];
   expect(issues.every(Boolean)).toBe(true);
   expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)
-    .map(idea => idea.number)).toEqual([4, 3]);
+    .map(idea => idea.number)).toEqual([8, 7, 4, 3]);
 });
 
 test("a clean title cannot carry a sponsor advertisement in its credit", () => {

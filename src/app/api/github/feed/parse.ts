@@ -689,8 +689,13 @@ export function isTriage(item: Pick<Change, "labels">) {
 }
 
 const realMoneyPrice = /\p{Sc}\s*\d|\d\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*\d/u;
-// Unlike currency symbols, "pounds" needs a pricing cue on either side.
-const poundOffer = /\b(?:for|only|just|from|costs?|priced at)\s+\d+(?:[.,]\d+)?\s*pounds?\b(?!\s+of\b)|\d\s*pounds?\s+(?:each|apiece|per|a pair)\b/;
+
+// "Per" and "each" also describe weight. Require sales language or a quoted unit price.
+function poundOffer(text: string) {
+  if (!/\d\s*pounds?\b(?!\s+of\b)/.test(text)) return false;
+  return /\b(?:buy|sell|selling|shop|order|price[ds]?|costs?|sale|deal|discount|pay|save)\b/.test(text) ||
+    /\b(?:is|are|now|only|just|from)\s+\d+(?:[.,]\d+)?\s*pounds?\s+(?:each|apiece|per|a pair)\b/.test(text);
+}
 
 // Review-tier signals: ambiguous or higher-risk product/safety requests that
 // require maintainer judgment before entering automated implementation.
@@ -733,7 +738,7 @@ export function ideaPreviewPolicy(title: string, credit?: string, needsReview = 
     const normalized = fold(text.replace(/\p{Cf}/gu, ""));
     return unsafePublicText(text) || promotionalDecisionText(text) ||
       visitorVariants(normalized).some(value => cryptoPitch.test(value)) ||
-      couponOffer.test(normalized) || realMoneyPrice.test(normalized) || poundOffer.test(normalized);
+      couponOffer.test(normalized) || realMoneyPrice.test(normalized) || poundOffer(normalized);
   });
   return hide ? { hideIdeaPreview: true } : {};
 }
