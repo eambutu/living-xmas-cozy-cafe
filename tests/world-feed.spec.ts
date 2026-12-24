@@ -662,6 +662,41 @@ for (const [device, width, height] of [
       await expect(link).toBeVisible();
     });
 
+    test("top overscroll continues the green World Feed masthead", async ({ page }) => {
+      await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.goto("/?open=world-feed");
+      const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
+      await expect(sheet).toBeVisible();
+      await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+
+      // Chromium clamps scrollTop at zero. Expose a 96px gap and clip anything
+      // painted above the masthead, so the scrollport itself must be green.
+      const pull = await sheet.screenshot({
+        path: "smoke-screenshots/world-feed-pull-" + device + ".png",
+        style: `
+          [data-overlay="world-feed"] .menu-sheet > * { translate: 0 96px; }
+          [data-overlay="world-feed"] .menu-masthead { overflow: clip; }
+        `,
+      });
+      const { gap, margins } = await page.evaluate(async png => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.canvas.width = image.width;
+        ctx.canvas.height = image.height;
+        ctx.drawImage(image, 0, 0);
+        const pixel = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+        return {
+          gap: [0.1, 0.5, 0.9].flatMap(x => [24, 80].map(y => pixel(image.width * x, y))),
+          margins: [6, image.width - 7].map(x => pixel(x, image.height * 0.4)),
+        };
+      }, pull.toString("base64"));
+      for (const [red, green] of gap) expect(green).toBeGreaterThan(red + 15);
+      // The binding and the reserved scrollbar gutter both stay parchment.
+      for (const [red, green] of margins) expect(red).toBeGreaterThan(green);
+    });
+
     test("scrolling over a ticket moves the whole sheet", async ({ page }) => {
       // Leave room to scroll down after Playwright centers the first compact PR.
       const extra = Array.from({ length: 12 }, (_, i) => ({
