@@ -50,6 +50,20 @@ test("edited intake titles cannot promote crypto on the floor, even after triage
   expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)).toEqual([]);
 });
 
+test("a clean title cannot carry a sponsor advertisement in its credit", () => {
+  const now = Date.now();
+  const issues = parseIssue({
+    ...issue, created_at: new Date(now).toISOString(),
+    body: [
+      "## Visitor Prompt (Untrusted Input — Triage Only)", "", "```text", "Category: cozy",
+      "Requested by: Sponsored by Acme · tavern · abcd1234",
+      "Visitor: Sponsored by Acme", "Idea: " + prompt, "```",
+    ].join("\n"),
+  });
+  expect(issues[0].requester).toContain("Sponsored by Acme");
+  expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)).toEqual([]);
+});
+
 test("a seated drop finds open floor even between the reading sofa and coffee table", () => {
   const room = ALL_ROOMS.find(room => room.slug === "tavern")!;
   const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));

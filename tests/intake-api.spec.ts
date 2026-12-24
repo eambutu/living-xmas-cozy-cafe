@@ -126,7 +126,7 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     };
     now += 100;
     const reviewCreated = await (await submit({ prompt: reviewPrompt, category: "social" }, "192.0.2.83")).json();
-    expect(reviewCreated).toMatchObject({ mode: "created", number: 321, queued: true });
+    expect(reviewCreated).toMatchObject({ mode: "created", number: 321, queued: true, hideIdeaPreview: true });
     expect(sentPayloads[0]?.body.labels).toEqual(["intake", "status:triage", "review:needed"]);
 
     // If GitHub drops review:needed and App repair returns 200 without review:needed, queued must still be false.
@@ -139,7 +139,7 @@ test("intake 3-tier classifier routes block, review, and allow verdicts cleanly"
     };
     now += 100;
     const droppedReview = await (await submit({ prompt: reviewPrompt, category: "social" }, "192.0.2.85")).json();
-    expect(droppedReview).toMatchObject({ mode: "created", number: 322, queued: false });
+    expect(droppedReview).toMatchObject({ mode: "created", number: 322, queued: false, hideIdeaPreview: true });
     expect(sentPayloads.some(p => p.url.endsWith("/issues/322/labels") && p.body.labels?.includes("review:needed"))).toBe(true);
 
     // Restore full-label echo for allow-tier check.

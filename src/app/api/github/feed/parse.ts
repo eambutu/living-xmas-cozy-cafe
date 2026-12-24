@@ -688,15 +688,22 @@ export function isTriage(item: Pick<Change, "labels">) {
   return item.labels.some(label => label.toLowerCase() === "status:triage");
 }
 
+// The task board can discuss promotions without advertising them in the room.
+export function ideaPreviewPolicy(title: string, credit?: string, needsReview = false) {
+  const hide = needsReview || [title, credit].some(text => text &&
+    (unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text))));
+  return hide ? { hideIdeaPreview: true } : {};
+}
+
 export function parseIssue(row: unknown): RoadmapItem[] {
   if (!record(row) || "pull_request" in row) return [];
   const item = parse(row, "issues");
   if (!item) return [];
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
-  // Edited titles can stay on the task board without being promoted in the room.
-  const preview = labels.includes("intake") && (unsafePublicText(item.title) ||
-    promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))) ? { hideIdeaPreview: true } : {};
+  const preview = labels.includes("intake")
+    ? ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author))
+    : {};
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
   if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];

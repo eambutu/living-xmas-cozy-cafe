@@ -137,7 +137,7 @@ export async function submitIdea(
     await bookmark(result.number);
     if (idea.handle) saveGithubHandle(idea.handle);
     const { number, snippet, postedAs } = result;
-    if (Number.isSafeInteger(number) && number > 0 && typeof snippet === "string" && snippet) {
+    if (!result.hideIdeaPreview && Number.isSafeInteger(number) && number > 0 && typeof snippet === "string" && snippet) {
       for (const notify of sceneListeners) {
         if (ideaListeners.has(notify)) notify({ number, snippet, postedAs });
       }
