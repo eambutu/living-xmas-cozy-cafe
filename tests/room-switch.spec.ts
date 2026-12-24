@@ -23,7 +23,6 @@ declare global {
   interface Window {
     roomFrames: Frame[];
     roomStop?: (frame: Frame) => boolean;
-    stoolState?: string;
   }
 }
 
@@ -115,8 +114,8 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     await expect(page.getByRole("heading", { name: room.title })).toBeVisible({ timeout: 15_000 });
   }
 
-  // Release the key synchronously inside onAfterRender so a slow software-WebGL
-  // frame cannot overshoot a narrow aisle or bar-stool reach during CDP keyup.
+  // Release the key synchronously on the first rendered frame that moves so
+  // stepManualWalk cannot integrate a second slow frame (> 0.345m) before keyup.
   async function stepX(key: "a" | "d", stopAt?: number) {
     const startX = await page.evaluate(() => window.roomFrames.at(-1)?.position[0]);
     if (startX === undefined) return undefined;
@@ -125,7 +124,7 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
         const cur = frame.position[0];
         const done = stopAt !== undefined
           ? (key === "a" ? cur <= stopAt : cur >= stopAt)
-          : Math.abs(cur - prev) > 0.05;
+          : cur !== prev;
         if (!done) return false;
         window.dispatchEvent(new KeyboardEvent("keyup", { key }));
         return true;
@@ -197,33 +196,12 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   await expect.poll(async () => {
     const x = await page.evaluate(() => window.roomFrames.at(-1)?.position[0]);
     if (x === undefined) return "waiting";
-    const key = x < 1.2 ? "d" : "a";
-    await page.evaluate(({ key, prev }) => {
-      window.stoolState = undefined;
-      window.roomStop = (frame) => {
-        const moved = Math.abs(frame.position[0] - prev);
-        if (moved <= 0.05) return false;
-        const button = document.querySelector<HTMLElement>('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
-        if (!button) {
-          window.stoolState = "stepped";
-          window.dispatchEvent(new KeyboardEvent("keyup", { key }));
-          return true;
-        }
-        const quiet = getComputedStyle(button).opacity === "0";
-        if (!quiet && moved <= 0.8) return false;
-        window.stoolState = quiet ? "quiet" : "visible";
-        window.dispatchEvent(new KeyboardEvent("keyup", { key }));
-        return true;
-      };
-    }, { key, prev: x });
-    await page.keyboard.down(key);
-    try {
-      await page.waitForFunction(() => !window.roomStop, undefined, { timeout: 15_000 });
-    } finally {
-      await page.evaluate(() => { window.roomStop = undefined; });
-      await page.keyboard.up(key);
-    }
-    return await page.evaluate(() => window.stoolState);
+    await stepX(x < 1.2 ? "d" : "a");
+    return await page.evaluate(() => {
+      const button = document.querySelector<HTMLElement>('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
+      if (!button) return "stepped";
+      return getComputedStyle(button).opacity === "0" ? "quiet" : "visible";
+    });
   }, { timeout: 30_000, intervals: [50] }).toBe("quiet");
   // The pointer can also promote a distant window stool as the camera moves.
   const sit = page.getByRole("button", { name: "Sit", exact: true }).and(approaching);
