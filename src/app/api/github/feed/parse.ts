@@ -688,13 +688,15 @@ export function isTriage(item: Pick<Change, "labels">) {
   return item.labels.some(label => label.toLowerCase() === "status:triage");
 }
 
-const realMoneyPrice = /\p{Sc}\s*\d|\d\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*\d/u;
+const numberWord = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/g;
 
-// "Per" and "each" also describe weight. Require sales language or a quoted unit price.
-function poundOffer(text: string) {
-  if (!/\d\s*pounds?\b(?!\s+of\b)/.test(text)) return false;
-  return /\b(?:buy|sell|selling|shop|order|price[ds]?|costs?|sale|deal|discount|pay|save)\b/.test(text) ||
-    /\b(?:is|are|now|only|just|from)\s+\d+(?:[.,]\d+)?\s*pounds?\s+(?:each|apiece|per|a pair)\b/.test(text);
+function realMoneyPrice(text: string) {
+  // Only the position of an amount matters, not its numeric value.
+  const amounts = text.replace(numberWord, "0").replace(/\d+(?:[.,\s-]+\d+)*/g, "0");
+  if (/\p{Sc}\s*0|0\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*0/u.test(amounts)) return true;
+  // A sales word elsewhere doesn't turn a carrying capacity into a price.
+  return /\b(?:for|at|only|just|from|now|costs?|pay|save|price[d:]?)\s+0\s*pounds?\b(?!\s+of\b)/.test(amounts) ||
+    /\b(?:is|are)\s+0\s*pounds?\s+(?:each|apiece|per|a pair)\b/.test(amounts);
 }
 
 // Review-tier signals: ambiguous or higher-risk product/safety requests that
@@ -738,7 +740,7 @@ export function ideaPreviewPolicy(title: string, credit?: string, needsReview = 
     const normalized = fold(text.replace(/\p{Cf}/gu, ""));
     return unsafePublicText(text) || promotionalDecisionText(text) ||
       visitorVariants(normalized).some(value => cryptoPitch.test(value)) ||
-      couponOffer.test(normalized) || realMoneyPrice.test(normalized) || poundOffer(normalized);
+      couponOffer.test(normalized) || realMoneyPrice(normalized);
   });
   return hide ? { hideIdeaPreview: true } : {};
 }

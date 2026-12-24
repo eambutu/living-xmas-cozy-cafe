@@ -54,20 +54,23 @@ test("edited intake titles cannot promote crypto on the floor, even after triage
 
 test("price offers stay off the floor without hiding in-game purchases or weights", () => {
   const now = Date.now();
-  const issues = [
-    visitor(1, now, "Buy Acme coats for $20."),
-    visitor(2, now, "Acme scarves from 12 euros"),
-    visitor(3, now, "Let guests buy scarves with 12 snowflakes."),
-    visitor(4, now, "Let bakers weigh 5 pounds of flour."),
-    visitor(5, now, "Buy Acme coats for 20 pounds."),
-    visitor(6, now, "Acme coats are 20 pounds each."),
-    visitor(7, now, "Add sleds that hold 50 pounds per rider."),
-    visitor(8, now, "Let snowballs weigh 4 pounds each."),
-    visitor(9, now, "Order Acme coats at 20 pounds per coat."),
+  const offers = [
+    "Buy Acme coats for $20.", "Acme scarves from 12 euros",
+    "Buy Acme coats for 20 pounds.", "Acme coats are 20 pounds each.",
+    "Order Acme coats at 20 pounds per coat.", "Acme coats for 20 pounds.",
+    "Acme coats are twenty dollars each.", "Acme coats for twenty-five pounds.",
   ];
-  expect(issues.every(Boolean)).toBe(true);
-  expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)
-    .map(idea => idea.number)).toEqual([8, 7, 4, 3]);
+  const suggestions = [
+    "Let guests buy scarves with 12 snowflakes.", "Let bakers weigh 5 pounds of flour.",
+    "Add sleds that hold 50 pounds per rider.", "Let snowballs weigh 4 pounds each.",
+    "Let guests buy sleds that can carry 50 pounds.",
+  ];
+  for (const text of [...offers, ...suggestions]) {
+    const item = visitor(1, now, text);
+    expect(item, text).toBeDefined();
+    const ideas = recentIdeas({ ...sampleFeed, sampleIssues: false, issues: [item] }, [], now);
+    expect(ideas, text).toHaveLength(offers.includes(text) ? 0 : 1);
+  }
 });
 
 test("a clean title cannot carry a sponsor advertisement in its credit", () => {
