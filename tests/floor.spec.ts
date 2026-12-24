@@ -445,6 +445,22 @@ test("only the selected kettle frames a direct order when two nearby stations se
   ]);
 });
 
+test("leaving the machine detaches the paw without restarting the pour on the tray", () => {
+  const counter = items.find(item => item.slug === "bar-counter")!;
+  const handoff = { startedAt: 1234, baristaId: "jun" };
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: [3, 0, -2], rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+    order: { id: "ticket", item: "Hot Cocoa", source: counter.slug, phase: "preparing", handoff },
+  };
+  const jun: PlayerState = { ...player, id: "jun", order: null, role: "bartender", position: [2.182, 0, -5.01] };
+  const cup = (...others: PlayerState[]) => servingTargets(counter, tavern, player, others, {}, false, false)[0];
+  expect(cup(jun).handoff).toEqual(handoff);
+  expect(cup({ ...jun, position: [3.43, 0, -4.99] }).handoff).toEqual({ startedAt: 1234 });
+  expect(cup().handoff).toEqual({ startedAt: 1234 });
+  expect(cup().action).toBeUndefined();
+});
+
 test("a second counter stages personal tickets independently of the shared saucers", () => {
   const counter: InteractableDefinition = {
     slug: "tea-stand", roomSlug: tavern.slug, title: "Tea", position: [1, 0, 2],

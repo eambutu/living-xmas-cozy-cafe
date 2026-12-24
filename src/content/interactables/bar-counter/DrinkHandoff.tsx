@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MathUtils, Vector3, type Group, type Object3D } from "three";
-import { useWorld, type Order } from "@sdk";
+import { useWorld, type ServingHandoff } from "@sdk";
 import { machineAngle, machinePosition, position } from "./layout";
 import { Saucer, type Recipe } from "./Treats";
 
@@ -10,14 +10,18 @@ const spout = new Vector3(-0.405, 0.328, 0.56)
   .applyAxisAngle(new Vector3(0, 1, 0), machineAngle)
   .add(new Vector3(...machinePosition)).add(new Vector3(...position));
 
-export function DrinkHandoff({ recipe, handoff }: { recipe: Recipe; handoff: NonNullable<Order["handoff"]> }) {
+export function DrinkHandoff({ recipe, handoff }: { recipe: Recipe; handoff: ServingHandoff }) {
   const { selfId, serverNow } = useWorld();
   const scene = useThree(state => state.scene);
   const paw = useRef<Object3D | undefined>(undefined);
   const cup = useRef<Group>(null);
   const stream = useRef<Group>(null);
-  const hand = useMemo(() => new Vector3(), []);
+  const hand = useMemo(() => spout.clone(), []);
   useLayoutEffect(() => {
+    if (!handoff.baristaId) {
+      paw.current = undefined;
+      return;
+    }
     const actor = scene.getObjectByName(handoff.baristaId === selfId ? "local-player" : handoff.baristaId);
     paw.current = actor?.getObjectByName("right-paw");
   }, [scene, selfId, handoff.baristaId]);
@@ -32,12 +36,10 @@ export function DrinkHandoff({ recipe, handoff }: { recipe: Recipe; handoff: Non
     const scale = MathUtils.lerp(0.76, 1, lift);
     stream.current.visible = ms < 1050;
     mug.scale.setScalar(scale);
-    // A hidden avatar has no paw in this client's scene.
-    if (paw.current) {
+    // Finish from the last grip (or the spout) if the barista leaves.
+    if (paw.current && lift > 0) {
       paw.current.getWorldPosition(hand);
       hand.y += 0.31;
-    } else {
-      hand.copy(spout);
     }
     mug.position.lerpVectors(spout, hand, lift);
     mug.parent.worldToLocal(mug.position);

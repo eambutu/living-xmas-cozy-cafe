@@ -163,10 +163,16 @@ export interface Station {
   Component: ComponentType;
 }
 
+/** Keep the original timeline even if the server's barista has left the machine. */
+export interface ServingHandoff {
+  startedAt: number;
+  baristaId?: string;
+}
+
 export interface ServingLayout {
   tray: Vec3[];
   worktop: Vec3[];
-  Component: ComponentType<{ name: string; ready: boolean; remaining?: number; handoff?: Order["handoff"] }>;
+  Component: ComponentType<{ name: string; ready: boolean; remaining?: number; handoff?: ServingHandoff }>;
 }
 
 export interface InteractableDefinition extends Furnishings {
