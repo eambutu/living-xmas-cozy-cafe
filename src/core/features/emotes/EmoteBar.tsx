@@ -57,7 +57,7 @@ export function EmoteBar() {
       if (activeInteractableSlug || activePortalPrompt) return;
       if (event.key.toLowerCase() === "m") {
         if (event.defaultPrevented || event.shiftKey) return;
-        if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log]")) return;
+        if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log], .chat-focus")) return;
         if (!open && hudMenuOpen()) return;
         event.preventDefault();
         setOpen((current) => !current);

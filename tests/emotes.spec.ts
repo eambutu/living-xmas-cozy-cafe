@@ -504,6 +504,16 @@ test("M toggles the emote menu when idle, respects typing and other menus, and s
   await chat.pressSequentially("mocha");
   await expect(chat).toHaveValue("mocha");
   await expect(bar).toBeHidden();
+  await chat.fill("");
+
+  // Pressing M while focused on the chat history toggle keeps chat expanded instead of collapsing it.
+  const expandChat = page.getByRole("button", { name: "Expand chat" });
+  await expandChat.click();
+  const collapseChat = page.getByRole("button", { name: "Collapse chat" });
+  await expect(collapseChat).toBeFocused();
+  await page.keyboard.press("m");
+  await expect(bar).toBeHidden();
+  await expect(collapseChat).toBeVisible();
   await chat.press("Escape");
 
   // Pressing M while another HUD menu (Stickers or Café Menu) is open does not stack menus.
