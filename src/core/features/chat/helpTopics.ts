@@ -151,7 +151,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       "command",
       "slash",
     ],
-    related: ["voice", "privacy-guests"],
+    related: ["voice", "privacy-guests", "emotes-seats"],
   },
   {
     id: "voice",
@@ -261,12 +261,13 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     chip: "Emotes & seats",
     sampleQuestion: "How do I sit down or wave?",
     answer:
-      "Tap the smile button near chat or press 1–9 to play an emote like waving or laughing. Walk up to a chair, stool, or bench and press E (or tap its prompt) to sit; press R to start or put away a seated activity, and press Space to stand up.",
+      "Tap the smile button near chat (or press M) to open the emote menu, or press 1–9 to play an emote like waving or laughing. Walk up to a chair, stool, or bench and press E (or tap its prompt) to sit; press R to start or put away a seated activity, and press Space to stand up.",
     phrases: [
       "sit down",
       "stand up",
       "seated activity",
       "play an emote",
+      "emote menu",
       "how to wave",
       "how to dance",
     ],

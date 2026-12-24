@@ -297,6 +297,7 @@ export function CoreControlsRows({ pointer }: { pointer: "fine" | "coarse" }) {
       <dt>Space</dt><dd>Stand up or activate focused control</dd>
       <dt>/</dt><dd>Show chat commands</dd>
       <dt>Enter</dt><dd>Focus chat, send or return to walking</dd>
+      <dt>M</dt><dd>Open or close the emote menu</dd>
       <dt>1 – 9</dt><dd>Play an emote from the smile menu</dd>
       <dt>Shift</dt><dd>Hold while moving to sprint</dd>
       <dt>Touch</dt><dd>Drag the stick and tap objects</dd>
