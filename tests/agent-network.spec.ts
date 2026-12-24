@@ -176,6 +176,11 @@ for (const mobile of [false, true]) {
       await (mobile ? toggle.tap() : toggle.click());
       await expect(legend).toContainText("Rooms");
       await expect(node.locator("circle").last()).not.toHaveAttribute("fill", before!);
+      await sheet.getByRole("button", { name: "Factory map" }).click();
+      await expect(figure).toBeHidden();
+      await sheet.getByRole("button", { name: "Activity", exact: true }).click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await expect(node).toHaveAttribute("aria-pressed", "true");
       await sheet.getByRole("combobox", { name: "Contributor" }).selectOption("name:pine");
       await expect(svg.locator('[data-node="102"]')).toHaveAttribute("opacity", "0.18");
       await expect(node).toHaveAttribute("opacity", "1");

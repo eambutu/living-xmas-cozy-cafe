@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
+  defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
@@ -12,6 +12,7 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { AgentNetwork } from "./AgentNetwork";
+import { FactoryMap } from "./FactoryMap";
 import { DeclineReasonLine } from "./DeclineReason";
 import { wallActivity, type ActivityStage } from "./activity";
 import { PostedComments } from "./Discussion";
@@ -272,8 +273,9 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const remembered = useTab();
   const [useShortcut, setUseShortcut] = useState(mine);
   const tab = useShortcut && remembered === tabs[2] ? tabs[0] : remembered;
+  const [showMap, setShowMap] = useState(false);
   const showNetwork = tab === tabs[2];
-  const network = useFactoryNetwork(showNetwork);
+  const network = useFactoryNetwork(showNetwork && !showMap);
   const people = contributors(feed, showNetwork ? network : undefined);
   const person = mine || contributor === "all" ? undefined : contributor;
   const personLabel = people.find(([key]) => key === person)?.[1];
@@ -316,6 +318,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
     searchRef.current?.focus();
   }
   useEffect(() => {
+    if (showMap) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       const dialog = searchRef.current?.closest('[role="dialog"]');
@@ -333,7 +336,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [query]);
+  }, [query, showMap]);
   function ticket(item: Change | RoadmapItem, activity?: { stage: Stage; updatedAt: number }) {
     return <Ticket key={item.number} item={item} activity={activity} dependencies={dependencies} linkedPulls={linkedPulls} feed={feed} auth={githubAuth} />;
   }
@@ -413,8 +416,8 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
       )}
     </>
   );
-  return (
-    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+  const activity = (
+    <div hidden={showMap}>
       <div className="factory-tools">
         <div className="factory-filters" role="group" aria-label="World feed">
           <div>
@@ -459,15 +462,19 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
           </button>
         </div>
       )}
-      {!showNetwork ? body : network?.nodes.length ? (
+      {showNetwork ? (
         <AgentNetwork key={contributor} network={network} matches={contributor === "all" ? undefined : matches} />
-      ) : (
-        <p role="status" className="menu-aside mt-6">
-          {network === undefined ? "Drawing the network…" : network === null
-            ? "Agent network offline. Switch views to browse the World Feed archive."
-            : "No recent factory activity yet."}
-        </p>
-      )}
+      ) : body}
+    </div>
+  );
+  return (
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+      <MenuTabs label="World feed sections">
+        <button type="button" aria-pressed={!showMap} onClick={() => setShowMap(false)}>Activity</button>
+        <button type="button" aria-pressed={showMap} onClick={() => setShowMap(true)}>Factory map</button>
+      </MenuTabs>
+      {activity}
+      {showMap && <FactoryMap />}
     </MenuSheet>
   );
 }
