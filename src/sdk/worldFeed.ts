@@ -75,6 +75,7 @@ export interface CommentPage {
 
 export interface RoadmapItem extends Change {
   requester?: string;
+  hideIdeaPreview?: boolean;
   attentionQuestion?: AttentionQuestion;
   dispatchStatus?: DispatchStatus;
   triageNote?: { author: string; snippet: string; url: string; hasQuestion?: boolean };

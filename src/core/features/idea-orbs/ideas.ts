@@ -23,7 +23,7 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
     for (const issue of feed.issues) {
       const preview = ideas.get(issue.number);
       ideas.delete(issue.number);
-      if (!issue.labels.includes("intake") || issue.status === "Declined" ||
+      if (!issue.labels.includes("intake") || issue.hideIdeaPreview || issue.status === "Declined" ||
           issue.labels.some(label => /^(invalid|review:needed)$/i.test(label)) ||
           !issue.createdAt) continue;
       const text = cleanIdeaTitle(issue.title).trim();

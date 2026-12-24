@@ -39,6 +39,17 @@ test("only the four newest public ideas linger, measured from submission rather 
   expect(recentIdeas(feed, local, now + 3_600_000)).toEqual([]);
 });
 
+test("edited intake titles cannot promote crypto on the floor, even after triage", () => {
+  const now = Date.now();
+  const issues = [["intake"], ["intake", "roadmap"]].flatMap((labels, i) => parseIssue({
+    ...issue, number: i + 1, labels, created_at: new Date(now).toISOString(),
+    title: "Visitor idea (general) — Join our crypto trading group",
+    user: { login: "maple", type: "User" },
+  }));
+  expect(issues).toHaveLength(2);
+  expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)).toEqual([]);
+});
+
 test("a seated drop finds open floor even between the reading sofa and coffee table", () => {
   const room = ALL_ROOMS.find(room => room.slug === "tavern")!;
   const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));

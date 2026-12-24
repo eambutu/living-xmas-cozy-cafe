@@ -694,6 +694,9 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (!item) return [];
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
+  // Edited titles can stay on the task board without being promoted in the room.
+  const preview = labels.includes("intake") && (unsafePublicText(item.title) ||
+    promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))) ? { hideIdeaPreview: true } : {};
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
   if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];
@@ -707,7 +710,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     const title = declined && promotionalDecisionText(item.title) ? "Declined idea" : item.title;
     const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
     return [{
-      ...item, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...item, ...preview, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
       ...(declineReason ? { declineReason } : {}),
     }];
   }
@@ -725,7 +728,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
       }
     }
   }
-  return [{ ...item, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+  return [{ ...item, ...preview, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
 }
 
 // Keep only recent, feed-eligible items. Don't publish raw labels, intake
