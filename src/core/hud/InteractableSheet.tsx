@@ -11,6 +11,8 @@ export function InteractableSheet() {
     worldFeed,
     overlaySection,
     overlayStationId,
+    targets,
+    interact,
     panelOnLeft,
     setActiveInteractableSlug,
     setActivePortalPrompt,
@@ -32,6 +34,11 @@ export function InteractableSheet() {
           slug={activeInteractable.slug}
           section={overlaySection}
           stationId={overlayStationId}
+          visitStation={activeInteractable.stations ? (id) => {
+            const station = targets.find(target => target.kind === "station" &&
+              target.item === activeInteractable && target.station.id === id);
+            if (station) interact(station, true);
+          } : undefined}
           setEditingIdea={activeInteractable === ideaIntake ? setEditingIdea : undefined}
           openIdeaIntake={activeInteractable === worldFeed && ideaIntake?.Overlay ? (hasCommentDrafts) => {
             if (hasCommentDrafts && !window.confirm("Discard unsent comments and open Prompt a Change?")) return;

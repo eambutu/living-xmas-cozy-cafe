@@ -277,6 +277,97 @@ test("simultaneous croissants use both shelves before taking staff-side stock", 
 
 test.describe("touch counter service", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("a barista brews a guest ticket at the machine and carries it to the tray", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.clock.install();
+    const order: Order = { source: "bar-counter", item: "Hot Cocoa", id: "cocoa", phase: "queued" };
+    const guest: PlayerState = {
+      id: "jun", name: "Jun", color: "#387779", hatColor: "#97435a", role: null,
+      position: [3, 0, -2], rotationY: Math.PI, heldItem: null, joinedAt: 0, order,
+    };
+    let room!: WebSocketRoute;
+    const actions: ClientMessage[] = [];
+    const moves: Move[] = [];
+    await visit(page, [3.43, 0, -4.99], socket => {
+      room = socket;
+      socket.onMessage(raw => {
+        const msg = JSON.parse(String(raw)) as ClientMessage;
+        if (msg.type === "join") {
+          socket.send(JSON.stringify({
+            type: "welcome", selfId: "maple", players: { jun: guest }, roomState: {},
+            recentChat: [], settings: initialSettings(),
+          }));
+        }
+        if (msg.type === "move") moves.push(msg);
+        if (msg.type === "take_order" || (msg.type === "ns_event" && msg.event === "order_served")) actions.push(msg);
+      });
+    });
+    await page.getByRole("button", { name: "Order", exact: true }).tap();
+    const menu = page.getByRole("dialog", { name: "Winter menu" });
+    await menu.getByRole("button", { name: "Work the counter" }).tap();
+    await page.getByRole("button", { name: "1 order", exact: true }).tap();
+    await expect(menu.getByRole("button", { name: "Serve", exact: true })).toHaveCount(0);
+    await menu.getByRole("button", { name: "Use espresso machine" }).tap();
+    const machine = page.getByRole("dialog", { name: "Espresso machine" });
+    await expect(machine).toBeVisible({ timeout: 20_000 });
+    await expect(machine).toContainText("Hot Cocoa");
+    expect(actions).toHaveLength(0);
+    expect(moves.at(-1)?.position[0]).toBeCloseTo(2.182, 2);
+    expect(moves.at(-1)?.position[2]).toBeCloseTo(-5.01, 2);
+    await pauseBeforeWalking(page);
+    await machine.getByRole("button", { name: "Brew", exact: true }).tap();
+    await expect.poll(() => actions).toMatchObject([{
+      payload: { guestId: guest.id, orderId: order.id, item: order.item, stationId: "espresso-machine" },
+    }]);
+    const update = (ticket: Order) => room.send(JSON.stringify({
+      type: "player_updated", player: { ...guest, order: ticket },
+    }));
+    const handoff = { baristaId: "maple", startedAt: await page.evaluate(() => Date.now()) };
+    update({ ...order, phase: "preparing", stationId: "espresso-machine", handoff });
+    await expect(page.getByRole("button", { name: "Brewing · Hot Cocoa" })).toBeAttached();
+    const pose = () => page.evaluate(() => {
+      const cup = window.cafeScene.getObjectByName("barista-handoff")!;
+      const actor = window.cafeScene.getObjectByName("local-player")!;
+      const paw = actor.getObjectByName("right-paw")!;
+      const saucer = cup.getWorldPosition(cup.position.clone());
+      return {
+        position: saucer.toArray(), distance: saucer.distanceTo(paw.getWorldPosition(paw.position.clone())),
+        pouring: cup.getObjectByName("espresso-stream")!.visible, facing: Math.cos(actor.rotation.y),
+      };
+    });
+    await page.clock.fastForward(400);
+    const pour = await pose();
+    expect(pour.pouring).toBe(true);
+    expect(pour.position[0]).toBeCloseTo(1.68, 1);
+    expect(pour.position[2]).toBeLessThan(-5.7);
+    await page.clock.fastForward(900);
+    await page.clock.fastForward(780);
+    await page.clock.fastForward(32);
+    const carry = await pose();
+    expect(carry.pouring).toBe(false);
+    expect(carry.distance).toBeLessThan(0.13);
+    expect(carry.facing).toBeGreaterThan(0);
+    await page.screenshot({ path: "smoke-screenshots/barista-carry.png" });
+    await page.clock.fastForward(700);
+    const tray = await pose();
+    expect(tray.position[0]).toBeCloseTo(2.99);
+    expect(tray.position[1]).toBeCloseTo(1.298);
+    expect(tray.position[2]).toBeCloseTo(-3.585);
+    expect(await haloOpacity(page, "pickup:jun:cocoa")).toBe(0);
+    await page.screenshot({ path: "smoke-screenshots/barista-tray.png" });
+    update({ ...order, phase: "ready", stationId: "espresso-machine", handoff });
+    await expect(page.getByRole("button", { name: "Make drink" })).toBeAttached();
+    await page.clock.fastForward(32);
+    expect(await page.evaluate(() => ({
+      moving: !!window.cafeScene.getObjectByName("barista-handoff"),
+      plates: window.cafeScene.getObjectByName("pickup:jun:cocoa")!.getObjectsByProperty("name", "saucer").length,
+    }))).toEqual({ moving: false, plates: 1 });
+    // The machine still owns the shortcut, but the cup itself is tappable.
+    const point = await project(page, [2.99, 1.49, -3.585]);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect.poll(() => actions[1]).toMatchObject({ type: "take_order", owner: guest.id, id: order.id });
+  });
+
   test("the top-shelf cake travels to the tray before collection", async ({ page }) => {
     await page.clock.install();
     await visit(page, [3.43, 0, -4.99], recordMoves([]));

@@ -18,6 +18,7 @@ import {
   prepTime,
   readyOrder,
   sharedCounter,
+  startStaffOrder,
   transfer,
 } from "../servings";
 import { KEY_RE, persistRoomStateKey } from "../storage";
@@ -260,13 +261,18 @@ export function createServingsHandler(): ServingsHandler {
           if (ctx.roomName !== "tavern" || msg.event !== "order_served") return "continue";
           // Only the barista on duty can start a queued ticket.
           if (sender.id !== baristaId(ctx.players)) return "drop";
-          const ticket = msg.payload as { guestId?: unknown; orderId?: unknown } | null;
+          const ticket = msg.payload as { guestId?: unknown; orderId?: unknown; stationId?: unknown } | null;
           const guest = typeof ticket?.guestId === "string" ? ctx.players.get(ticket.guestId) : undefined;
           const order = guest?.order;
           if (!guest || order?.source !== sharedCounter || order.phase !== "queued" || order.id !== ticket?.orderId) {
             return "drop";
           }
-          setOrder(ctx, guest, { ...order, phase: "preparing" });
+          // Accepted tickets still work after a kill switch removes the machine.
+          const next = counterClosed
+            ? { ...order, phase: "preparing" as const }
+            : startStaffOrder(order, ctx.players.get(sender.id)!, ticket.stationId, ctx.players.values());
+          if (!next) return "drop";
+          setOrder(ctx, guest, next);
           ctx.broadcast({ type: "player_updated", player: guest });
           return "continue";
         },

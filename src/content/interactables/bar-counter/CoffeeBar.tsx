@@ -185,6 +185,7 @@ export function CoffeeBar() {
 
 export function EspressoMachine() {
   const { players, selfPlayer } = useWorld();
+  const staffPour = Object.values(players).some(({ order }) => order?.phase === "preparing" && order.handoff);
   // A guest's own pour gets the front spout, even with a busy barista.
   const brewing = [selfPlayer, ...Object.values(players).filter((guest) => guest !== selfPlayer)].flatMap(({ order }) => {
     if (order?.source !== "bar-counter" || !order.direct || order.phase !== "preparing") return [];
@@ -194,7 +195,7 @@ export function EspressoMachine() {
   return (
     <group name="espresso-machine" rotation={[0, machineAngle, 0]}>
       <Scenery build={espresso} />
-      {brewing.slice(0, 2).map(({ recipe, order }, i) => (
+      {brewing.slice(0, staffPour ? 1 : 2).map(({ recipe, order }, i) => (
         <group key={order.id} name="brewing-mug" position={[i ? -0.405 : 0.405, 0.328, 0.56]}>
           <group scale={0.76}><recipe.Treat remaining={recipe.portions} /></group>
           <mesh position={[0, 0.196, 0]}>

@@ -125,6 +125,9 @@ export function interactionTargets(
   }
 
   const guests = Object.values(others);
+  const staffOrder = player.role === "bartender" ? guests.find(guest =>
+    guest.order?.phase === "preparing" && guest.order.handoff?.baristaId === player.id
+  )?.order : undefined;
   for (const prop of props) {
     // Rank by footprint so even a high wall fixture is reachable.
     const distance = Math.hypot(x - prop.position[0], z - prop.position[2]);
@@ -167,8 +170,9 @@ export function interactionTargets(
       nearestInteractable = item;
       closestObject = distance;
     }
-    const order = player.order;
-    const recipe = order?.direct && order.source === item.slug
+    const order = staffOrder ?? player.order;
+    const atMachine = order?.phase === "preparing" && order.handoff?.baristaId === player.id;
+    const recipe = (order?.direct || atMachine) && order.source === item.slug
       ? item.consumables?.find(candidate => candidate.name === order.item) : undefined;
     // Older direct orders only identify the recipe. Pick a single matching station.
     const preparing = recipe && item.stations?.find(station =>
@@ -196,7 +200,12 @@ export function interactionTargets(
       nearby: nearby && !ready,
     });
     if (item.serving) {
-      for (const target of servingTargets(item, floor.room, player, guests, settings, canCollect, tasting)) add(target);
+      for (const target of servingTargets(item, floor.room, player, guests, settings, canCollect, tasting)) {
+        // At the machine the spout is closer than the tray. Give the
+        // barista their own finished cup before offering another brew.
+        const ownCup = player.order?.handoff && target.action?.type === "take_order" && target.action.owner === player.id;
+        add(target, ownCup ? 0 : undefined);
+      }
     }
   }
   // Remote tables share the café menu, not the counter's mesh, stations or tickets.

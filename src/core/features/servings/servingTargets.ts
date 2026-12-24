@@ -1,6 +1,6 @@
-import { occupiedWorkspace, sharedCounter, traySlots, type Settings, type Transfer } from "../../../../party/servings";
+import { atEspressoMachine, occupiedWorkspace, sharedCounter, traySlots, type Settings, type Transfer } from "../../../../party/servings";
 import { toWorld } from "../../floor";
-import type { Consumable, InteractableDefinition, RoomDefinition, ServingLayout, PlayerState, Vec3 } from "@/sdk/types";
+import type { Consumable, InteractableDefinition, Order, RoomDefinition, ServingLayout, PlayerState, Vec3 } from "@/sdk/types";
 
 export interface ServingTarget {
   kind: "serving";
@@ -11,6 +11,7 @@ export interface ServingTarget {
   dishId?: string;
   remaining?: number;
   preparing?: boolean;
+  handoff?: Order["handoff"];
   action?: Transfer;
   label: string;
   nearby: boolean;
@@ -51,9 +52,13 @@ export function servingTargets(
     if (!spot) break;
     const own = guest === player;
     const preparing = order.phase === "preparing";
+    const handoff = preparing && order.handoff;
+    const brewer = handoff && (handoff.baristaId === player.id ? player : others.find(p => p.id === handoff.baristaId));
     const available = !preparing && handsFree && (own ? canCollect : shared && inReach(spot));
     targets.push({
       kind: "serving", Component, position: spot, recipe, preparing,
+      handoff: brewer && brewer.role === "bartender" && !brewer.heldItem && atEspressoMachine(brewer)
+        ? order.handoff : undefined,
       id: own ? "pickup:" + item.slug : "pickup:" + guest.id + ":" + order.id,
       action: available ? { type: "take_order", owner: guest.id, id: order.id } : undefined,
       label: "Pick up " + recipe.name,

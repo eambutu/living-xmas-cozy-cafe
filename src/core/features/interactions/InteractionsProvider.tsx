@@ -38,7 +38,7 @@ export interface InteractionsContextValue {
   registerRoomProp: (prop: RoomProp) => () => void;
   primary: Target | null;
   hint: Target | null;
-  interact: (target: Target) => void;
+  interact: (target: Target, fromSheet?: boolean) => void;
 }
 
 const InteractionsContext = createContext<InteractionsContextValue | null>(null);
@@ -207,8 +207,12 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
   );
 
   const interact = useCallback(
-    (target: Target) => {
-      if (activeInteractableSlug || activePortalPrompt || departing) return;
+    (target: Target, fromSheet = false) => {
+      if (activePortalPrompt || departing) return;
+      if (activeInteractableSlug) {
+        if (!fromSheet || target.kind !== "station" || target.item.slug !== activeInteractableSlug) return;
+        setActiveInteractableSlug(null);
+      }
       if (
         target.kind === "portal" &&
         target.built &&

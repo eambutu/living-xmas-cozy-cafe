@@ -86,7 +86,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     phase: 0, typing: 0, walk: 0, sprint: 0, skate: 0, push: 0, bank: 0, sit: seat ? 1 : 0, scootZ: 0, headYaw: 0, headPitch: 0, emote: new EmoteMotion(),
   }));
   const {
-    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor,
+    subscribeNamespaceEvent, stopEmoteSound, activeRoom, slides, directory, localPlayer, selfPlayer, selfId, roomSlug, floor, targets,
     activeInteractableSlug, activePortalPrompt, setSelectedGuestId, serverNow, voice, disabledSlugs, blockGuest, heldConsumable,
   } = useWorldContext();
   const canvas = useThree((state) => state.gl.domElement);
@@ -145,6 +145,9 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     playerId: player.id, isSelf, localCourt, motion, serverNow, subscribeNamespaceEvent, hidden,
   });
   const puffTimes = useMemo(() => [-Infinity, -Infinity, -Infinity], []);
+  const serving = player.role === "bartender" && !player.heldItem && !seat
+    ? targets.find(target => target.kind === "serving" && target.handoff?.baristaId === player.id)
+    : undefined;
 
   useFrame(({ clock, camera }, delta) => {
     if (!root.current || !figure.current || !puffs.current) return;
@@ -191,6 +194,17 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     const angle = poseSource.rotationY - actor.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     actor.rotation.y += turn * (1 - Math.exp(-delta * 16));
+    motion.offer = 0;
+    if (serving?.kind === "serving" && serving.handoff) {
+      const ms = serverNow() - serving.handoff.startedAt;
+      const smooth = THREE.MathUtils.smoothstep;
+      motion.offer = smooth(ms, 700, 1150) - smooth(ms, 2450, 2850);
+      // Present the right paw, not the center of the chest, to the tray.
+      const facing = Math.atan2(serving.position[0] - actor.position.x, serving.position[2] - actor.position.z) - 0.78;
+      const yaw = THREE.MathUtils.euclideanModulo(poseSource.rotationY, 2 * Math.PI);
+      const turnToTray = smooth(ms, 1300, 2070) - smooth(ms, 2690, 3130);
+      actor.rotation.y = THREE.MathUtils.lerp(yaw, facing, turnToTray);
+    }
     if (seat) height.current = seat.height;
     const pose = THREE.MathUtils.damp(motion.sit, seat ? 1 : 0, 10, delta);
     figure.current.position.y = pose * (height.current - SEAT_OFFSET) + Math.sin(pose * Math.PI) * 0.18;

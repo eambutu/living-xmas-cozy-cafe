@@ -6,6 +6,7 @@ export const cupboard: Vec3 = [1.516, 1.22, 0];
 export const workstation = { x: -0.51, z: -1.29, rotationY: -0.22 };
 export const pickup = { x: -0.95, z: 0.115 };
 export const machineAngle = 0.13;
+export const machinePosition: Vec3 = [-1.93, 1.205, -2.63];
 export const seats: Seat[] = [-1.969, -0.608].map((x, i) => ({
   Component: BarStool,
   lookTarget: [x, 1.25, 0.12],

@@ -9,7 +9,9 @@ function sameOrder(a: Order | null | undefined, b: Order | null | undefined): bo
     a.item === b.item &&
     a.phase === b.phase &&
     !!a.direct === !!b.direct &&
-    a.stationId === b.stationId
+    a.stationId === b.stationId &&
+    a.handoff?.baristaId === b.handoff?.baristaId &&
+    a.handoff?.startedAt === b.handoff?.startedAt
   );
 }
 

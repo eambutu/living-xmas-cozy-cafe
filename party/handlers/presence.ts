@@ -62,7 +62,7 @@ function sanitizeOrder(order: Order | null): Order | null {
   const item = sanitizeOptionalString(order.item, 40);
   if (!item) return null;
   const direct = order.direct === true;
-  const stationId = direct && typeof order.stationId === "string" && KEY_RE.test(order.stationId)
+  const stationId = typeof order.stationId === "string" && KEY_RE.test(order.stationId)
     ? order.stationId
     : undefined;
   return { id: order.id, source: order.source, item, phase: order.phase, direct, stationId };
@@ -285,7 +285,9 @@ export function createPresenceHandler(deps: {
                 : servings.isCounterClosed();
               const current = ctx.players.get(sender.id);
               if (!current) return;
-              const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), { counterClosed });
+              const order = requestOrder(current, sanitized, servings.baristaId(ctx.players), {
+                counterClosed, players: ctx.players.values(),
+              });
               if (order !== undefined) {
                 servings.setOrder(ctx, current, order);
               } else if (placingBarOrder && counterClosed) {

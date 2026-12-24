@@ -42,6 +42,7 @@ export interface Motion {
   scootZ: number;
   headYaw: number;
   headPitch: number;
+  offer?: number;
   emote: EmoteMotion;
   court?: CourtPose;
   emoteOrigin?: PlayerState["position"];
@@ -271,6 +272,11 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
       reach.z = THREE.MathUtils.lerp(reach.z, 0.47, typing);
     }
     if (snowball) reach.set(side * 0.52, snowball === "aiming" ? 1.08 : 0.72, 0.38);
+    if (side > 0 && motion.offer) {
+      reach.x = THREE.MathUtils.lerp(reach.x, 0.46, motion.offer);
+      reach.y = THREE.MathUtils.lerp(reach.y, 1.19, motion.offer);
+      reach.z = THREE.MathUtils.lerp(reach.z, 0.3, motion.offer);
+    }
     const sleeveMargin = (model.flippers ? FLIPPER_SLEEVE_BASE_RADIUS : ARM_SLEEVE_BASE_RADIUS) * 0.88;
     pushOutsideFootKeepOut(reach, side, motion.sit, sleeveMargin);
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
