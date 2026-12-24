@@ -608,10 +608,10 @@ test("Factory and My Tasks show expandable Declined notes on phones without coun
   const olderCard = board.getByRole("article").filter({ hasText: older.title });
   await expect(olderCard.getByRole("blockquote")).toBeHidden();
   await olderCard.getByRole("button", { name: /Why it was closed/ }).click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(card.getByRole("blockquote")).toBeVisible();
   await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(card.getByRole("blockquote")).toBeHidden();
   await toggle.press("Enter");
   await expect(card.getByRole("blockquote")).toBeVisible();
