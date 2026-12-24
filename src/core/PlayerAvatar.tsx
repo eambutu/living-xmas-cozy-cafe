@@ -325,6 +325,7 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
             firstPersonCourt={firstPersonCourt}
             firstPersonLaptop={firstPersonLaptop}
             firstPersonDrink={held.firstPersonDrink}
+            servingDrink={!!serving}
             motion={motion}
             snowball={held.snowball}
             snowballMeltsAt={held.snowballMeltsAt}

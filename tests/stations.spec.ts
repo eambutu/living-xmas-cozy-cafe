@@ -324,6 +324,9 @@ test.describe("touch counter service", () => {
       type: "player_updated", player: { ...guest, order: ticket },
     }));
     const handoff = { baristaId: "maple", startedAt: await page.evaluate(() => Date.now()) };
+    room.send(JSON.stringify({
+      type: "player_updated", player: { ...guest, id: "maple", role: "bartender", order: null, snowball: "held" },
+    }));
     update({ ...order, phase: "preparing", stationId: "espresso-machine", handoff });
     await expect(page.getByRole("button", { name: "Brewing · Hot Cocoa" })).toBeAttached();
     const pose = () => page.evaluate(() => {
@@ -333,6 +336,7 @@ test.describe("touch counter service", () => {
       const saucer = cup.getWorldPosition(cup.position.clone());
       return {
         position: saucer.toArray(), distance: saucer.distanceTo(paw.getWorldPosition(paw.position.clone())),
+        snowballPaw: actor.getObjectByName("held-snowball")?.parent?.name,
         pouring: cup.getObjectByName("espresso-stream")!.visible, facing: Math.cos(actor.rotation.y),
       };
     });
@@ -347,6 +351,7 @@ test.describe("touch counter service", () => {
     const carry = await pose();
     expect(carry.pouring).toBe(false);
     expect(carry.distance).toBeLessThan(0.13);
+    expect(carry.snowballPaw).toBe("left-paw");
     expect(carry.facing).toBeGreaterThan(0);
     await page.screenshot({ path: "smoke-screenshots/barista-carry.png" });
     await page.clock.fastForward(700);
@@ -359,6 +364,9 @@ test.describe("touch counter service", () => {
     update({ ...order, phase: "ready", stationId: "espresso-machine", handoff });
     await expect(page.getByRole("button", { name: "Make drink" })).toBeAttached();
     await page.clock.fastForward(32);
+    expect(await page.evaluate(() =>
+      window.cafeScene.getObjectByName("local-player")!.getObjectByName("held-snowball")?.parent?.name,
+    )).toBe("right-paw");
     expect(await page.evaluate(() => ({
       moving: !!window.cafeScene.getObjectByName("barista-handoff"),
       plates: window.cafeScene.getObjectByName("pickup:jun:cocoa")!.getObjectsByProperty("name", "saucer").length,
