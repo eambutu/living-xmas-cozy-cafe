@@ -5,7 +5,7 @@ import { BackSide } from "three";
 import {
   defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
-  useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
+  useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
   contributorName, contributors, dispatchSummary, factory, feedSource, filterLanes, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
@@ -281,7 +281,6 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const receiptNumber = mine && issue > 0 && query === `#${issue}` ? issue : undefined;
   const temporary = receiptNumber !== undefined && !bookmarks.includes(receiptNumber);
   const saved = temporary ? [issue, ...bookmarks] : bookmarks;
-  const { unreadCount } = useFactoryNotifications();
   const { resolved, resolving } = useBookmarkedIssues(feed, saved, temporary ? issue : undefined);
   const { lanes, dependencies, linkedPulls, activeCount, missing } = factory(
     feed,
@@ -431,11 +430,6 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
           </div>
           <div>
             <label htmlFor="factory-contributor">Contributor</label>
-            {unreadCount > 0 && (
-              <span data-testid="my-tasks-unread" className="ml-1 rounded-full bg-[#912f27] px-1 text-[11px] text-[#fff4d9]">
-                {unreadCount}<span className="sr-only"> unread updates in Mine</span>
-              </span>
-            )}
             <div className="factory-select">
               <select id="factory-contributor" value={contributor} onChange={({ currentTarget }) => {
                 setSelection({ value: currentTarget.value, label: currentTarget.selectedOptions[0].label });
