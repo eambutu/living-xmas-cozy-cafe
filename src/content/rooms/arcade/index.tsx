@@ -4,7 +4,7 @@ import { MapEmblem } from "../tavern/MapEmblem";
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { defineRoom, Precipitation, useRoomLighting, useWorldClock, WallLightSwitch, WinterSky, type Seat } from "@sdk";
+import { arcadeServingSpots, defineRoom, Precipitation, snackTable, useRoomLighting, useWorldClock, WallLightSwitch, WinterSky, type Seat } from "@sdk";
 import {
   createArcadeFloorTexture,
   createArcadeRugTexture,
@@ -13,7 +13,7 @@ import {
   createWarmPlasterBrickTexture,
   createWinterAlleyTexture,
 } from "./textures";
-import { beanbagColliders, beanbagSeats, Lounge, snackTable, sofa } from "./lounge";
+import { beanbagColliders, beanbagSeats, Lounge, sofa } from "./lounge";
 import { ArcadeWall } from "./wall";
 import { DiscoFloor } from "./Disco";
 import { bistro } from "./bistro";
@@ -653,6 +653,7 @@ export default defineRoom({
   description:
     "A lantern-lit Japanese winter backroom arcade lounge with wooden retro cabinets, a prize claw machine, fairy lights, and cozy seating.",
   spawnPosition: [0, 0, 1.4],
+  servingSpots: arcadeServingSpots,
   bounds: { minX: -6.8, maxX: 6.8, minZ: -5.2, maxZ: 4.6 },
   interactableFallbacks: {
     "arcade-claw": {

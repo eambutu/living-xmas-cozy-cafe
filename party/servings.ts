@@ -1,3 +1,4 @@
+import { arcadeServingSpots } from "./arcade-layout";
 import { gapSpots, sideSlots, tavernSurfaces as surfaces } from "./tavern-layout";
 import type { Activity, Order, PlayerState } from "./protocol";
 
@@ -64,7 +65,13 @@ export function beginHandoff(
   settings[slot] = { id: transferId, item: item ?? "", portionsLeft };
 }
 
-export function initialSettings(): Settings {
+export function initialSettings(room = "tavern"): Settings {
+  if (room === "arcade") {
+    return Object.fromEntries(Object.keys(arcadeServingSpots).map(slot => [
+      slot, { id: slot, item: "Hot Cocoa" },
+    ]));
+  }
+  if (room !== "tavern") return {};
   const settings: Settings = {
     "coffee-left": { id: "tea", item: "Matcha Latte" },
     "coffee-right": { id: "slice", item: "Strawberry Shortcake" },
@@ -143,6 +150,10 @@ for (const side of ["left", "right"]) {
 
 function withinReach(player: PlayerState, slot: string) {
   const [x, , z] = player.position;
+  if (Object.hasOwn(arcadeServingSpots, slot)) {
+    const [sx, , sz] = arcadeServingSpots[slot];
+    return Math.hypot(x - sx, z - sz) <= 1.85;
+  }
   if (traySlots.includes(slot)) return Math.hypot(x - 3.94, z + 3.7) <= 3.85;
   for (const table of surfaces.tables) {
     if (slot.startsWith(table.id + "-")) return Math.hypot(x - table.x, z - table.z) <= 2.7;

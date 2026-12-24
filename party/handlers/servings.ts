@@ -26,6 +26,10 @@ import type { NamespaceEventHook, NamespaceStateHook } from "./namespace";
 export const BARISTA_KEY = "bartender";
 const MAX_DEPARTED = 64;
 
+function hasSharedSettings(ctx: RoomContext) {
+  return ctx.roomName === "tavern" || ctx.roomName === "arcade";
+}
+
 interface Inventory {
   settings: ReturnType<typeof initialSettings>;
   departed: Map<string, { item: string; portionsLeft?: number }>;
@@ -59,7 +63,7 @@ export interface ServingsHandler extends RoomFeatureHandler {
 }
 
 export function createServingsHandler(): ServingsHandler {
-  let settings = initialSettings();
+  let settings: Inventory["settings"] = {};
   let barista: string | null = null;
   let counterClosed = false;
   let lastKillSwitchCheckAt = 0;
@@ -74,7 +78,7 @@ export function createServingsHandler(): ServingsHandler {
   let departed: Inventory["departed"] = new Map();
 
   function saveInventory(ctx: RoomContext) {
-    if (ctx.roomName !== "tavern") return;
+    if (!hasSharedSettings(ctx)) return;
     return ctx.storage.put("inventory", { settings, departed, counterClosed });
   }
 
@@ -228,7 +232,7 @@ export function createServingsHandler(): ServingsHandler {
       let heldItem = rawHeldItem;
       let portionsLeft = rawPortionsLeft;
       let isCarried = isMenuItem(heldItem);
-      const handoff = ctx.roomName === "tavern" ? settings[handoffSlot(senderId)] : undefined;
+      const handoff = settings[handoffSlot(senderId)];
       const served = departed.get(senderId);
       if (departed.delete(senderId)) void saveInventory(ctx);
       if (previous) {
@@ -295,13 +299,13 @@ export function createServingsHandler(): ServingsHandler {
       };
     },
     async onStart(ctx) {
-      if (ctx.roomName === "tavern") {
+      if (hasSharedSettings(ctx)) {
         const inventory = await ctx.storage.get<Inventory>("inventory");
-        if (inventory) {
-          settings = inventory.settings;
-          departed = inventory.departed;
-          counterClosed = Boolean(inventory.counterClosed);
-        }
+        settings = inventory?.settings ?? initialSettings(ctx.roomName);
+        departed = inventory?.departed ?? new Map();
+        counterClosed = Boolean(inventory?.counterClosed);
+      }
+      if (ctx.roomName === "tavern") {
         // Older rooms persisted server-owned counter keys. The room now owns them.
         const counter = ctx.roomState.get(sharedCounter);
         if (counter) {
@@ -332,8 +336,8 @@ export function createServingsHandler(): ServingsHandler {
       draft.readyAt = prep.get(id);
     },
     onWelcome(ctx, _conn, welcome) {
+      if (hasSharedSettings(ctx)) welcome.settings = settings;
       if (ctx.roomName === "tavern") {
-        welcome.settings = settings;
         welcome.roomState[sharedCounter] = {
           ...welcome.roomState[sharedCounter],
           [BARISTA_KEY]: baristaClaim(ctx.players),
@@ -345,6 +349,17 @@ export function createServingsHandler(): ServingsHandler {
     onClose(ctx, connId) {
       if (barista === connId) changeBaristaHolder(ctx, connId, false);
       const leaving = ctx.players.get(connId);
+      // Top up empty places for the next group, keeping any shared partial cups.
+      if (ctx.roomName === "arcade" && leaving && ctx.players.size === 1) {
+        const empty = Object.keys(settings).filter(slot => settings[slot] === null);
+        if (empty.length) {
+          const fresh = initialSettings("arcade");
+          for (const slot of empty) settings[slot] = fresh[slot];
+          void saveInventory(ctx);
+          // A socket may already have its welcome but not yet have sent join.
+          ctx.broadcast({ type: "serving_changed", settings });
+        }
+      }
       const order = readyOrder(leaving?.order);
       if (leaving?.heldItem && isMenuItem(leaving.heldItem) && !carried.has(connId)) {
         if (departed.size >= MAX_DEPARTED) departed.delete(departed.keys().next().value!);
@@ -386,8 +401,10 @@ export function createServingsHandler(): ServingsHandler {
       }
       if (msg.type !== "set_down" && msg.type !== "take_order" && msg.type !== "take_dish") return;
       const player = ctx.players.get(sender.id);
-      const withinLimit = player && ctx.roomName === "tavern" && ctx.checkEventRateLimit(sender.id);
+      const sharedRoom = hasSharedSettings(ctx);
+      const withinLimit = player && sharedRoom && ctx.checkEventRateLimit(sender.id);
       const allowed = withinLimit &&
+        (msg.type !== "take_order" || ctx.roomName === "tavern") &&
         typeof msg.transferId === "string" && KEY_RE.test(msg.transferId);
       const owner = msg.type === "take_order" ? ctx.players.get(msg.owner) : undefined;
       const result = !allowed || (msg.type === "set_down" && carried.has(sender.id))
@@ -395,7 +412,7 @@ export function createServingsHandler(): ServingsHandler {
         : transfer(msg, settings, player, owner, ctx.players.values());
       if (!player || !result) {
         ctx.send(sender, { type: "serving_denied" });
-        if (player && ctx.roomName === "tavern") {
+        if (player && sharedRoom) {
           // Allow one correction on overflow, not a full snapshot per denied request.
           if (withinLimit || ctx.consumeRateLimitOverflow(sender.id)) {
             ctx.send(sender, { type: "player_updated", player });

@@ -11,6 +11,7 @@ import React, {
   useState,
 } from "react";
 import type { InteractableDefinition, PortalDefinition, Station } from "@/sdk/types";
+import { sharedCounter } from "../../../../party/servings";
 import { seatRoute, stationRoute } from "../../floor";
 import { interactionTargets, portalAccess, type RoomProp, type Target } from "../../interactions";
 import { useCatClock } from "../../useCafeCat";
@@ -182,6 +183,9 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
         fireplace,
         roomProps.filter((prop) => prop.roomSlug === activeRoom.slug),
         catAway,
+        activeRoom.servingSpots && !disabledSlugs.has(sharedCounter)
+          ? allInteractables.find(item => item.slug === sharedCounter && item.roomSlug !== activeRoom.slug)
+          : undefined,
       ),
     [
       selfPlayer,
@@ -189,6 +193,8 @@ export function InteractionsProvider({ children }: { children: React.ReactNode }
       floor,
       portals,
       activeRoom,
+      allInteractables,
+      disabledSlugs,
       roomInteractables,
       canCollect,
       settings,

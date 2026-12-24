@@ -25,6 +25,7 @@ export const VERCEL_BUILD_PATHS = [
   // Shared party modules imported directly by src/
   "party/protocol.ts",
   "party/protocol/**",
+  "party/arcade-layout.ts",
   "party/cafe-cat.ts",
   "party/candles.ts",
   "party/disco-ball.ts",
