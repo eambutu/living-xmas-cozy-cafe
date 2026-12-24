@@ -92,6 +92,15 @@ test("a friend can pick up the same partly sipped mug from the lounge table", as
   }
 });
 
+test("the floating pickup and set-down prompts take mouse clicks", async ({ page }) => {
+  await page.routeWebSocket("**/parties/**", socket => socket.close());
+  await visit(page);
+  await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
+  await expect.poll(() => saucers(page)).toEqual({ front: false, back: true, held: true });
+  await page.getByRole("button", { name: "Set down Hot Cocoa" }).click();
+  await expect.poll(() => saucers(page)).toEqual({ front: true, back: true, held: false });
+});
+
 test.describe("touch", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
