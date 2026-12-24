@@ -217,9 +217,14 @@ export function PastryCupboard() {
     const recipe = pastries.find(pastry => pastry.name === order.item);
     return recipe ? [{ id: "direct:" + guest.id + ":" + order.id, recipe, guest }] : [];
   });
-  const preparing = [...direct, ...counter];
-  // Keep the display instanced and rebuild only when a slot changes.
-  const taken = preparing.reduce((mask, { recipe }) => mask | (1 << pastries.indexOf(recipe)), 0);
+  // Claim each displayed saucer once. Extra portions come from the staff side.
+  let taken = 0;
+  let reserve = 0;
+  const preparing = [...direct, ...counter].map(ticket => {
+    const slot = shelves.findIndex(({ recipe }, i) => recipe === ticket.recipe && !(taken & (1 << i)));
+    if (slot >= 0) taken |= 1 << slot;
+    return <PastryPickup key={ticket.id} {...ticket} slot={slot >= 0 ? slot : shelves.length + reserve++} />;
+  });
   const display = useCallback((m: Model) => {
     shelves.forEach(({ recipe, x, y, yaw, scale }, i) => {
       if (taken & (1 << i)) return;
@@ -243,7 +248,7 @@ export function PastryCupboard() {
     <group>
       <Scenery build={pastryCase} />
       <Scenery build={display} />
-      {preparing.map(ticket => <PastryPickup key={ticket.id} {...ticket} />)}
+      {preparing}
       <group name="cupboard-glass" position={[0, 1.045, 0.46]}>
         <mesh position={[0, -0.49, 0]}>
           <planeGeometry args={[2.202, 0.975]} />

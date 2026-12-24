@@ -237,6 +237,33 @@ test("a pastry waits in the case until a full counter has a serving spot", async
   await expect.poll(display).toEqual({ shutter: 0, moving: 1 });
 });
 
+test("simultaneous croissants use both shelves before taking staff-side stock", async ({ page }) => {
+  await page.clock.install();
+  let room: WebSocketRoute;
+  await visit(page, [5.01, 0, -2.15], socket => {
+    room = socket;
+    recordMoves([])(socket);
+  });
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("cupboard-door"));
+  await pauseBeforeWalking(page);
+  for (const id of ["jun", "pip", "ivy"]) {
+    const player: PlayerState = {
+      id, name: id, color: "#387779", hatColor: "#97435a", role: null,
+      position: [5, 0, -2], rotationY: Math.PI, heldItem: null, joinedAt: 0,
+      order: { id, source: "bar-counter", phase: "preparing", item: "Butter Croissant", direct: id === "jun" },
+    };
+    room!.send(JSON.stringify({ type: "player_updated", player }));
+  }
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").length)).toBe(3);
+  await page.clock.fastForward(32);
+  const plates = await page.evaluate(() =>
+    window.cafeScene.getObjectsByProperty("name", "pastry-pickup").map(dish => dish.position.toArray()));
+  expect(plates).toContainEqual([-0.78, 0.117, 0.11]);
+  expect(plates).toContainEqual([0.78, 0.599, 0.11]);
+  expect(plates.filter(([, , z]) => z < -0.46)).toHaveLength(1);
+});
+
 test.describe("touch counter service", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
   test("the top-shelf cake travels to the tray before collection", async ({ page }) => {

@@ -25,16 +25,17 @@ function server(m: Model) {
 const caseOrigin = new Vector3(...position).add(new Vector3(...cupboard));
 const { smoothstep, lerp } = MathUtils;
 
-type Pickup = { recipe: Recipe } & ({ guest: PlayerState } | { position: Vec3 });
+type Pickup = { recipe: Recipe; slot: number } & ({ guest: PlayerState } | { position: Vec3 });
 
 export function PastryPickup(ticket: Pickup) {
-  const { recipe } = ticket;
+  const { recipe, slot } = ticket;
   const guest = "guest" in ticket ? ticket.guest : undefined;
   const plate = useRef<Group>(null);
   const paddle = useRef<Group>(null);
   const start = useRef<number | null>(null);
   const destination = useMemo(() => new Vector3(), []);
-  const shelf = shelves.find(slot => slot.recipe === recipe)!;
+  const shelf = shelves[slot % shelves.length];
+  const staffSide = slot >= shelves.length;
 
   useFrame(({ clock }) => {
     const dish = plate.current;
@@ -69,7 +70,7 @@ export function PastryPickup(ticket: Pickup) {
     // before crossing in front of the fixed glass.
     const x = lerp(lerp(shelf.x, front ? -1.55 : destination.x, turn), destination.x, offer);
     const y = lerp(lerp(shelf.y + 0.026 * lift, 0.68, turn), destination.y, settle);
-    const z = lerp(lerp(0.11, -0.85, pull), destination.z, pass);
+    const z = lerp(staffSide ? -1.38 : lerp(0.11, -0.85, pull), destination.z, pass);
     dish.position.set(x, y, z);
     const yaw = guest ? Math.atan2(Math.sin(guest.rotationY), Math.cos(guest.rotationY)) : 0;
     dish.rotation.set(guest ? 0.25 * settle : 0, lerp(shelf.yaw, yaw, turn), 0, "YXZ");
