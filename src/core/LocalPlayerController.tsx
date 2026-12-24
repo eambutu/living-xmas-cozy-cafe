@@ -9,7 +9,7 @@ import { onBeachCourt } from "@/sdk/beachCourt";
 import { useWorldContext } from "./WorldProvider";
 import { useMovement } from "./features/movement/MovementProvider";
 import {
-  followRoute, guestRoute,
+  followRoute, guestRoute, walkingThroughDoor,
   MAX_FRAME, MAX_STEP, MOVE_SPEED, SPRINT_SPEED,
 } from "./floor";
 import { isSkating } from "./stride";
@@ -42,7 +42,8 @@ export function LocalPlayerController() {
     followingGuest, stopFollowing, followRoom,
   } = useWorldContext();
   const { camera, size } = useThree();
-  const { firstPerson, touchSprint, pendingHeadTurns } = useMovement();
+  const { firstPerson, touchSprint, pendingHeadTurns, switchRoom } = useMovement();
+  const enteredDoor = useRef(false);
   const heading = useRef(0);
   const wasWalking = useRef(false);
   const routeSpeed = useRef(MOVE_SPEED);
@@ -284,6 +285,24 @@ export function LocalPlayerController() {
       if (!player.seatId && (moved || wasWalking.current)) moveLocalPlayer(nextPosition, player.rotationY, null, coasting);
       wasWalking.current = false;
     }
+
+    // Only a deliberate walk (keys, stick or a floor destination) can enter.
+    // Never divert a follow/seat route, an arrival step or a skating glide.
+    const arrived = trip && "destination" in trip && trip.floor === floor && !trip.route.length;
+    if (dt && !crossing && !paused && !player.seatId && (steering || arrived)) {
+      const end = localPlayer.current.position;
+      let atDoor = false;
+      for (const target of targets) {
+        if (target.kind !== "portal" || !target.built || target.blocked) continue;
+        const { portal } = target;
+        if (walkingThroughDoor(player.position, end, portal, floor, arrived ? "floor-tap" : input)) {
+          // Escape must not restart a crossing while input is still held.
+          atDoor = enteredDoor.current || switchRoom(portal.targetRoomSlug, portal);
+          break;
+        }
+      }
+      enteredDoor.current = atDoor;
+    } else if (!steering) enteredDoor.current = false;
 
     // Orbit around the guest at seats facing the back wall. Interpolate the
     // angle itself so the camera stays outside the bear throughout the arc.

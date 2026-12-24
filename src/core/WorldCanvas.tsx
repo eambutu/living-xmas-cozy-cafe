@@ -13,44 +13,12 @@ import { LocalPlayerController } from "./LocalPlayerController";
 import { directionalShadows, isCompactViewport } from "@/sdk/style";
 import { atmosphere, WorldClockContext, worldHour } from "@/sdk/worldClock";
 import { WorldTargets } from "./WorldTargets";
+import { PortalModel } from "./features/interactions/PortalModel";
 import { SnowballPiles } from "./SnowballPiles";
 import type { ServingTarget } from "./features/servings/servingTargets";
 import type { Target } from "./interactions";
 
 const invisibleHitMaterial = new MeshBasicMaterial({ visible: false });
-
-function PortalMarker({ targetExists }: { targetExists: boolean }) {
-  return (
-    <group>
-      <mesh position={[0, 1.35, 0]} castShadow>
-        <boxGeometry args={[2.04, 2.86, 0.22]} />
-        <meshStandardMaterial color="#643622" />
-      </mesh>
-      <mesh position={[0, 1.29, 0.12]}>
-        <boxGeometry args={[1.76, 2.58, 0.08]} />
-        <meshStandardMaterial color="#466350" />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <group key={side} position={[side * 0.374, 0, 0.169]}>
-          <mesh position={[0, 0.451, 0]}>
-            <boxGeometry args={[0.63, 0.57, 0.045]} />
-            <meshStandardMaterial color="#324d42" />
-          </mesh>
-          {[1.227, 2.036].map((y) => (
-            <mesh key={y} position={[0, y, 0]}>
-              <boxGeometry args={[0.669, 0.714, 0.026]} />
-              <meshStandardMaterial color="#96b3be" emissive={targetExists ? "#b47533" : "#3c4562"} />
-            </mesh>
-          ))}
-        </group>
-      ))}
-      <mesh position={[-0.73, 1.08, 0.24]}>
-        <sphereGeometry args={[0.091, 12, 8]} />
-        <meshStandardMaterial color="#e7b95e" />
-      </mesh>
-    </group>
-  );
-}
 
 function PlacedServing({ target }: { target: ServingTarget }) {
   const group = React.useRef<Group>(null);
@@ -91,13 +59,8 @@ function TargetModel({ target }: { target: Target }) {
       return kit && <kit.Candle height={target.height} burning={target.burning} changedAt={candleTimes[target.wick]} />;
     case "lighter":
       return kit && <kit.LighterStand available={target.available} />;
-    case "portal": {
-      const Door = target.portal.Component;
-      if (Door) {
-        return <ModuleErrorBoundary moduleSlug={target.portal.id} mode="3d"><Door /></ModuleErrorBoundary>;
-      }
-      return <PortalMarker targetExists={target.built} />;
-    }
+    case "portal":
+      return <PortalModel target={target} />;
     case "seat": {
       const { height, rotationY, backrest, Component } = target.seat;
       if (Component) {

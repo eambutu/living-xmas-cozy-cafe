@@ -1,5 +1,9 @@
 "use client";
 
+import { useFrame } from "@react-three/fiber";
+import { useRef, type RefObject } from "react";
+import type { Group } from "three";
+
 // Low garden gate in the Tavern's back wall. Rendered in the portal's local
 // space, where +Z faces into the square. It stays about a metre tall so the
 // follow camera, which looks north from behind the gate, sees guests over it.
@@ -12,9 +16,21 @@ const PINE = "#305944";
 const BRASS = "#ddaa58";
 const CRANBERRY = "#b13d35";
 
-export function TavernGate() {
+export function TavernGate({ opening }: { opening: RefObject<number> }) {
+  const left = useRef<Group>(null);
+  const right = useRef<Group>(null);
+  useFrame(() => {
+    const angle = opening.current * Math.PI / 2;
+    if (left.current) left.current.rotation.y = angle;
+    if (right.current) right.current.rotation.y = -angle;
+  });
   return (
     <group>
+      {/* Keep the gap tappable when the pickets swing away. */}
+      <mesh position-y={0.48}>
+        <boxGeometry args={[1.84, 0.96, 0.04]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       {[-1, 1].map((side) => (
         <group key={side} position={[side * 1.08, 0, 0]}>
           <mesh position-y={0.62} castShadow receiveShadow>
@@ -35,9 +51,8 @@ export function TavernGate() {
           </mesh>
         </group>
       ))}
-      {/* Two picket leaves, latched shut. */}
       {[-1, 1].map((side) => (
-        <group key={side} position={[side * 0.92, 0, 0]}>
+        <group key={side} ref={side < 0 ? left : right} position={[side * 0.92, 0, 0]}>
           {[0.18, 0.62].map((y) => (
             <mesh key={y} position={[-side * 0.42, y + 0.1, 0]} castShadow>
               <boxGeometry args={[0.84, 0.07, 0.04]} />

@@ -14,7 +14,7 @@ const hints = {
   ),
   interact: "Try a seat, switch or prop. Tap its prompt or press E nearby.",
   greet: "Say hello in nearby chat, tap the smile to emote, or press 1 to wave.",
-  door: "Explore another room. Walk up to a door and tap its prompt or press E.",
+  door: "Explore another room. Walk through a door, tap its prompt or press E.",
   idea: "Have a wish for the Tavern? Visit the Factory Idea Drop or type /change in chat.",
 };
 
