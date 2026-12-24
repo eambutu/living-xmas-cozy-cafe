@@ -23,7 +23,7 @@ function cardPosition(object: Object3D, camera: Camera, { width, height }: { wid
   return [Math.max(inset, Math.min(width - inset, x + side)), y < 210 ? y + 94 : y - 94];
 }
 
-function IdeaOrb({ idea, age }: { idea: RecentIdea; age: number }) {
+function IdeaOrb({ idea, age, interactive }: { idea: RecentIdea; age: number; interactive: boolean }) {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState(false);
@@ -57,7 +57,7 @@ function IdeaOrb({ idea, age }: { idea: RecentIdea; age: number }) {
         <sphereGeometry args={[0.145, 16, 10]} />
         <meshLambertMaterial color="#ffcf72" emissive={active ? "#ffda84" : "#c07025"} />
       </mesh>
-      <Html center position-y={0.11} zIndexRange={[4, 3]}>
+      {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}>
         <button ref={button} type="button" aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
           aria-describedby={active ? id : undefined}
           className="grid size-11 cursor-pointer place-items-center rounded-full text-lg text-[#fffbe1] drop-shadow-[0_1px_2px_#a24e12] focus-visible:outline-2"
@@ -69,8 +69,8 @@ function IdeaOrb({ idea, age }: { idea: RecentIdea; age: number }) {
             e.stopPropagation();
             setActive(e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === "mouse" || !active);
           }}>✦</button>
-      </Html>
-      {active && (
+      </Html>}
+      {interactive && active && (
         <Html center position-y={0.11} calculatePosition={cardPosition} zIndexRange={[10, 9]} style={{ pointerEvents: "none" }}>
           <div role="tooltip" id={id} className={`${hudParchment} w-[min(264px,calc(100vw-24px))] rounded-2xl px-4 py-3 text-sm leading-snug shadow-lg`}>
             <div className="mb-1 flex items-center gap-2 text-xs text-[#36624d]">
@@ -112,9 +112,9 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
     <>
       {wisp > 0 && <IdeaWisp key={wisp} actor={actor} floor={floor} basement={basement}
         restingSpot={landing?.position} onDone={onDone} />}
-      {!activeInteractableSlug && !activePortalPrompt && spots.map(({ idea, position }) => (
+      {spots.map(({ idea, position }) => (
         <group key={idea.number} name={"idea-orb:" + idea.number} position={position}>
-          <IdeaOrb idea={idea} age={now - idea.created} />
+          <IdeaOrb idea={idea} age={now - idea.created} interactive={!activeInteractableSlug && !activePortalPrompt} />
         </group>
       ))}
     </>

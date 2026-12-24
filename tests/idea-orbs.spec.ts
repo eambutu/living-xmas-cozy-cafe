@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
 import { buildFloor, canStand } from "../src/core/floor";
@@ -89,6 +89,15 @@ test("a seated drop finds open floor even between the reading sofa and coffee ta
   expect(Math.hypot(position[0] - seat.x, position[2] - seat.z)).toBeLessThan(3);
 });
 
+// Keep fixture delivery independent of the feed timeout during software WebGL startup.
+function mockFeed(page: Page, issues: typeof sampleFeed.issues) {
+  return page.addInitScript(feed => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (input, init) =>
+      input === "/api/github/feed" ? Response.json(feed) : fetch(input, init);
+  }, { ...sampleFeed, sampleIssues: false, issues });
+}
+
 test("guests can hover and focus a public idea without exposing contact or receipt details", async ({ page }) => {
   const now = Date.now();
   const ideas = [
@@ -96,8 +105,7 @@ test("guests can hover and focus a public idea without exposing contact or recei
     visitor(102, now - 240_000, "Leave a tiny saucer of milk out for the café cat."),
     visitor(103, now - 360_000, "Hang little golden bells above the doorway."),
   ];
-  await page.route("**/api/github/feed", route =>
-    route.fulfill({ json: { ...sampleFeed, sampleIssues: false, issues: ideas } }));
+  await mockFeed(page, ideas);
   await observeWorld(page);
   await page.goto("/?style=2");
   const orb = page.getByRole("button", { name: "Inspect idea #101 by Juniper" });
@@ -125,8 +133,7 @@ test.describe("touch idea inspection", () => {
   test("all four public ideas can be tapped without hitting the walk stick", async ({ page }) => {
     const now = Date.now();
     const issues = [1, 2, 3, 4].map(n => visitor(n, now - n * 60_000, "A tiny paper crane " + n));
-    await page.route("**/api/github/feed", route =>
-      route.fulfill({ json: { ...sampleFeed, sampleIssues: false, issues } }));
+    await mockFeed(page, issues);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
@@ -164,12 +171,13 @@ test.describe("touch idea inspection", () => {
     await button("Send request to factory").tap();
     await expect(button("Submit another")).toBeVisible();
     await impact();
-    await button("Close").tap();
-    const orb = page.getByRole("button", { name: "Inspect idea #123 by Guest" });
-    await expect(orb).toBeVisible({ timeout: 15_000 });
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-wisp"));
     expect(await page.evaluate(() => window.cafeScene.getObjectByName("idea-orb:123")?.position.toArray()))
       .toEqual(await page.evaluate(() => Reflect.get(window, "orbLanding")));
+    const orb = page.getByRole("button", { name: "Inspect idea #123 by Guest" });
+    await expect(orb).toBeHidden();
+    await button("Close").tap();
+    await expect(orb).toBeVisible({ timeout: 15_000 });
     await orb.tap();
     const card = page.getByRole("tooltip").filter({ hasText: prompt });
     await expect(card).toBeInViewport({ ratio: 1 });
