@@ -1006,7 +1006,7 @@ test("createRoomDispatcher wires all CozyRoomServer handlers without conflicts a
   expect(candleHandler.nextAlarmAt?.()).toBeUndefined();
 });
 
-test("chat handler omits pre-arrival history on welcome and clears storage when the room empties", async () => {
+test("chat handler omits pre-arrival history on welcome while keeping reaction targets across reconnects", async () => {
   const { ctx, broadcasts, storage } = createFakeRoomContext("tavern");
   const dispatcher = createRoomDispatcher();
   const alice = createFakeRoomConnection("alice").conn;
@@ -1044,16 +1044,18 @@ test("chat handler omits pre-arrival history on welcome and clears storage when 
   for (const h of restarted.handlers) h.onWelcome?.(ctx, carol, carolWelcome);
   expect(carolWelcome.recentChat).toEqual([]);
 
-  // When the last guest leaves, persisted chat history is cleared so stale messages do not linger.
-  for (const h of dispatcher.handlers) h.onClose?.(ctx, alice.id, 1000);
+  // When the sole guest briefly disconnects and rejoins, their prior reaction is cleared
+  // on disconnect, while the message remains reactable on reconnect.
+  await dispatcher.dispatch(ctx, alice, { type: "chat_reaction", messageId: sent.message.id, emoji: "❤️" });
+  for (const h of dispatcher.handlers) h.onClose?.(ctx, alice.id, 1006);
   ctx.players.delete(alice.id);
   await Promise.resolve();
-  expect(await loadChatHistory(storage)).toEqual([]);
-  expect(storage.data.has(STORAGE_CHAT_KEY)).toBe(false);
+  expect((await loadChatHistory(storage))[0].reactions).toEqual({});
 
-  // After emptying, reactions referencing the cleared message are ignored.
-  await dispatcher.dispatch(ctx, bob, { type: "join", name: "Bob" });
+  await dispatcher.dispatch(ctx, alice, { type: "join", name: "Alice" });
   broadcasts.length = 0;
-  await dispatcher.dispatch(ctx, bob, { type: "chat_reaction", messageId: sent.message.id, emoji: "☕" });
-  expect(broadcasts).toHaveLength(0);
+  await dispatcher.dispatch(ctx, alice, { type: "chat_reaction", messageId: sent.message.id, emoji: "☕" });
+  expect(broadcasts).toEqual([
+    { msg: { type: "chat_reaction", messageId: sent.message.id, reactions: { alice: "☕" } } },
+  ]);
 });
