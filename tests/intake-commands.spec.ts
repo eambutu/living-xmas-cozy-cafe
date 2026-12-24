@@ -308,7 +308,8 @@ test("/factory search preserves My Tasks and stage filters, isolates typing, and
   await page.keyboard.type("cocoa", { delay: 10 });
   await expect(board.locator("article.factory-ticket")).toHaveCount(1);
   await expect(board.locator("article.factory-ticket")).toContainText("Make a wish over midnight cocoa");
-  await expect(board.locator("article.factory-ticket")).toContainText("Requested by: Maple · tavern · abcd1234");
+  await expect(board.locator("article.factory-ticket")).toContainText("Requested by: Maple");
+  await expect(board.locator("article.factory-ticket")).not.toContainText("abcd1234");
   await expect(pipeline.getByRole("button", { name: "1 Blocked", exact: true })).toBeVisible();
   await expect(pipeline.getByRole("button", { name: "0 Building", exact: true })).toBeVisible();
   await expect(board).not.toContainText("Issue #999");

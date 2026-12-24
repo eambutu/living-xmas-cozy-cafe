@@ -4,6 +4,7 @@
     "src/app/api/github/feed/**",
     "src/sdk/worldFeed.ts",
     "src/sdk/useWorldFeed.ts",
+    "src/sdk/useBookmarkedIssues.ts",
     "src/sdk/exports/factoryNetwork.ts"
   ],
   "specs": [

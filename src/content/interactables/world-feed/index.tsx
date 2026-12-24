@@ -8,7 +8,7 @@ import {
   useFactoryNotifications, useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
 import {
-  contributors, dispatchSummary, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
+  contributorName, contributors, dispatchSummary, factory, feedSource, filterLanes, matchesArea, matchesMissingIssue, pullLabel, recentActivity, searchTokens, stages,
   type Feed, type Stage,
 } from "./factory";
 import { AgentNetwork } from "./AgentNetwork";
@@ -162,6 +162,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
 }) {
   const issue = "area" in item;
   const sample = issue && feed.sampleIssues;
+  const name = contributorName(item);
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
   const commentTargets = auth.configured && !(issue ? sample : feed.samplePulls)
     ? [item, ...prs].filter(target => target.state === "open") : [];
@@ -182,8 +183,7 @@ function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
           {pr.title !== item.title && " · " + pr.title}
         </span>
       ))}
-      {issue && item.requester && <span> · Requested by: {item.requester}</span>}
-      <span> · {sample ? "Sample issue" : "@" + item.author}</span>
+      {sample ? <span> · Sample issue</span> : name && <span> · {issue ? "Requested by: " : "@"}{name}</span>}
       {issue && !sample && item.state === "open" && !prs.length && !dispatch && (
         <span> · {feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</span>
       )}
@@ -274,13 +274,7 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const tab = useShortcut && remembered === tabs[2] ? tabs[0] : remembered;
   const showNetwork = tab === tabs[2];
   const network = useFactoryNetwork(showNetwork);
-  const people = contributors(feed);
-  if (showNetwork && network) {
-    const known = new Set(people.map(([key]) => key));
-    for (const { id, name } of network.humans) {
-      if (!known.has(id)) people.push([id, id.startsWith("github:") ? "@" + name : name + " (visitor)"]);
-    }
-  }
+  const people = contributors(feed, showNetwork ? network : undefined);
   const person = mine || contributor === "all" ? undefined : contributor;
   const personLabel = people.find(([key]) => key === person)?.[1];
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
@@ -314,15 +308,11 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
     + (mine ? filteredMissing.length : 0);
   const matches = new Set<number>();
   if (showNetwork && contributor !== "all") {
-    if (person?.startsWith("contact:")) {
-      const byContact = filterLanes(lanes, { contributor: person, sampleIssues: feed.sampleIssues });
-      for (const item of Object.values(byContact).flat()) matches.add(item.number);
-    }
     const login = githubAuth.signedIn && githubAuth.user?.login;
-    const author = mine ? login && "github:" + login.toLowerCase() : person;
+    const author = login && "github:" + login.toLowerCase();
     for (const node of network?.nodes ?? []) {
-      if ((author && (node.human === author || node.author === author)) ||
-          (mine && node.kind === "issue" && saved.includes(node.number))) matches.add(node.number);
+      const personal = (author && node.author === author) || (node.kind === "issue" && saved.includes(node.number));
+      if (mine ? personal : node.human === person) matches.add(node.number);
     }
   }
   function clearSearch() {
@@ -445,7 +435,6 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
             <div className="factory-select">
               <select id="factory-view" value={tab} onChange={event => {
                 setUseShortcut(false);
-                if (showNetwork && contributor === "visitor:guest") setSelection({ value: "all", label: "" });
                 select(tabs[event.target.selectedIndex]);
               }}>
                 {tabs.map(name => <option key={name}>{name}</option>)}
@@ -579,11 +568,12 @@ function display(feed: Feed) {
       c.fillText(clipTitle(c, cleanIdeaTitle(item.title), 880), 625, y + 50);
       c.font = "30px monospace";
       c.fillStyle = "#aedaf3";
+      const name = contributorName(item);
       const detail = "area" in item
         ? "Issue #" + item.number + " · " + item.area
-          + (item.requester ? " · Requested by: " + item.requester : "")
+          + (name ? " · Requested by: " + name : "")
           + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
-        : "PR #" + item.number + " · @" + item.author;
+        : "PR #" + item.number + (name ? " · @" + name : "");
       c.fillText(clipTitle(c, detail, 880), 625, y + 89);
     });
   });

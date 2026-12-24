@@ -1,7 +1,8 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { addCheckHistory, addStageChanges, parseIssue, parsePull } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addStageChanges, parseIssue, parsePrompters, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
-import { contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { contributorName, contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
+import { parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { project } from "./world";
@@ -12,7 +13,7 @@ const contributorFeed: WorldFeed = {
   sampleIssues: false, samplePulls: false,
   issues: [
     { ...garden, author: "Maple", requester: "Pine · tavern · GitHub Ivy · abcdef00" },
-    { ...garden, number: 102, author: "maple", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
+    { ...garden, number: 102, author: "maple", requester: "Pine · basement · abcdef02", title: "Winter lanterns", updatedAt: "2026-12-21T12:00:00Z" },
     { ...garden, number: 103, title: "Warm the cider", area: "Social", requester: "Guest · tavern · abcdef01" },
   ],
   pulls: [
@@ -21,14 +22,15 @@ const contributorFeed: WorldFeed = {
   ],
 };
 
-test("contributors include requester handles, authors and linked builders without duplicate tasks", () => {
-  expect(contributors(contributorFeed).map(([key]) => key).sort()).toEqual([
-    "contact:ivy", "github:cedar", "github:ivy", "github:maple", "visitor:pine",
+test("contributors credit the requester first and include linked builders without duplicate tasks", () => {
+  expect(contributors(contributorFeed)).toEqual([
+    ["name:cedar", "Cedar"], ["name:ivy", "Ivy"], ["name:pine", "Pine"],
   ]);
   const { lanes, linkedPulls } = factory(contributorFeed);
-  for (const contributor of ["github:cedar", "visitor:pine", "contact:ivy"]) {
+  for (const contributor of ["name:cedar", "name:pine"]) {
     expect(filterLanes(lanes, { contributor, linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
   }
+  expect(filterLanes(lanes, { contributor: "name:ivy", linkedPulls })["Open PR"]).toEqual([]);
   const mine = factory(contributorFeed, "My Tasks", [101, 103, 999], [], "MaPlE");
   expect(mine.activeCount).toBe(3);
   expect(mine.missing).toEqual([999]);
@@ -45,9 +47,9 @@ test("a real contributor named sample never inherits the fictional roadmap", () 
   const pull = { ...contributorFeed.pulls[0], author: "sample" };
   const feed = { ...sampleFeed, samplePulls: false, pulls: [pull] };
   const { lanes } = factory(feed);
-  expect(contributors(feed)).toEqual([["github:sample", "@sample"]]);
+  expect(contributors(feed)).toEqual([["name:sample", "sample"]]);
   expect(Object.values(filterLanes(lanes, { sampleIssues: true })).flat()).toHaveLength(feed.issues.length + 1);
-  const contributor = "github:sample";
+  const contributor = "name:sample";
   expect(Object.values(filterLanes(lanes, { contributor, sampleIssues: true })).flat()).toEqual([pull]);
   const issue = { ...garden, author: "sample" };
   const live = factory({ ...contributorFeed, issues: [issue], pulls: [] });
@@ -78,24 +80,54 @@ test("Mine counts an authored follow-up PR once even on a closed or resolved tas
   }
 });
 
-test("an explicit GitHub contact named Guest is distinct from the visitor placeholder", () => {
+test("anonymous requests fall back to the author, never the optional contact", () => {
   const issue = { ...garden, requester: "Guest · tavern · GitHub Guest · abcdef03" };
   const feed = { ...contributorFeed, issues: [issue], pulls: [] };
-  expect(contributors(feed)).toEqual([["github:ivy", "@Ivy"], ["contact:guest", "Guest (contact)"]]);
-  expect(filterLanes(factory(feed).lanes, { contributor: "contact:guest" }).Queued).toEqual([issue]);
+  expect(contributors(feed)).toEqual([["name:ivy", "Ivy"]]);
+  expect(filterLanes(factory(feed).lanes, { contributor: "name:ivy" }).Queued).toEqual([issue]);
   expect(factory(feed, "My Tasks", [], [], "Guest").activeCount).toBe(0);
 });
 
-test("matching visitor names and contacts never claim another GitHub user's tasks", () => {
+test("matching display names group publicly without claiming another GitHub user's tasks", () => {
   const visitor = { ...garden, number: 105, author: "Birch", requester: "IVY · tavern · GitHub Ivy · abcdef02" };
   const feed = { ...contributorFeed, issues: [garden, visitor], pulls: [] };
   const { lanes } = factory(feed);
   expect(factory(feed, "My Tasks", [], [], "ivy").lanes.Queued).toEqual([garden]);
-  expect(filterLanes(lanes, { contributor: "github:ivy" }).Queued).toEqual([garden]);
-  for (const contributor of ["visitor:ivy", "contact:ivy"]) {
-    expect(filterLanes(lanes, { contributor }).Queued).toEqual([visitor]);
-  }
+  expect(factory(feed, "My Tasks", [], [], "Birch").lanes.Queued).toEqual([visitor]);
+  expect(contributors(feed)).toEqual([["name:ivy", "Ivy"]]);
+  expect(filterLanes(lanes, { contributor: "name:ivy" }).Queued).toEqual([garden, visitor]);
   expect(factory(feed, "My Tasks", [105], [], "ivy").activeCount).toBe(2);
+});
+
+test("Factory and the prompt leaderboard normalize the same names and screen unsafe fallbacks", () => {
+  const rows = [
+    ["  Cafe\u0301    Pine ", "Maple"], ["CAFÉ Pine", "Other"], ["123", "Ivy"], ["Guest", "ivy"],
+    ["Guest", "Automation", "Bot"], ["Guest", "app[bot]"], ["Guest", "ghost"], ["Guest", "guest"],
+    ["Guest", "1234"], ["Guest", "free-crypto"], ["Guest", "bad--handle"],
+  ].map(([name, login, type], i) => ({
+    number: 200 + i, title: "Winter garden", state: "open", updated_at: garden.updatedAt,
+    labels: ["roadmap", "intake"], user: { login, type },
+    body: [
+      "## Visitor Prompt (Untrusted Input — Triage Only)", "", "```text", "Category: cozy",
+      "Requested by: " + name + " · tavern · GitHub Contact · abcdef01", "Visitor: " + name, "Idea: A garden", "```",
+    ].join("\n"),
+  }));
+  const feed = { ...contributorFeed, issues: rows.flatMap(parseIssue), pulls: [] };
+  expect(feed.issues).toHaveLength(rows.length);
+  const options = contributors(feed);
+  expect(options.map(([, name]) => name)).toEqual(parsePrompters(rows).map(person => person.name));
+  expect(options).toEqual([["name:café pine", "Café Pine"], ["name:ivy", "Ivy"]]);
+  const { lanes } = factory(feed);
+  expect(filterLanes(lanes, { contributor: "name:café pine" }).Queued).toEqual(feed.issues.slice(0, 2));
+});
+
+test("old shipped bookmarks keep requester names but require screening for author fallback", () => {
+  const shipped = { ...garden, url: repoUrl + "/issues/101", status: "Shipped", state: "closed", author: "Automation" };
+  const read = (fields: object) => parseBookmarkSnapshots(JSON.stringify({ 101: { ...shipped, ...fields } })).get(101)!;
+  expect(contributorName(read({}))).toBeUndefined();
+  expect(contributorName(read({ requester: contributorFeed.issues[0].requester }))).toBe("Pine");
+  expect(contributorName(read({ hideAuthor: true }))).toBeUndefined();
+  expect(contributorName(read({ hideAuthor: false, author: "Ivy" }))).toBe("Ivy");
 });
 
 test("Factory lists open triage issues as intake without treating proposals as ready work", () => {
@@ -199,6 +231,7 @@ function activityFeed(): WorldFeed {
   ].flatMap(parseIssue);
   issues[2].stageChanges = [{ stage: "Building", at: at(45) }, { stage: "Queued", at: at(33) }];
   issues[3].stageChanges = [{ stage: "Queued", at: at(52) }, { stage: "Queued", at: at(55) }];
+  issues[3].requester = contributorFeed.issues[0].requester;
   const [pull] = parsePull({ ...row, number: 47, title: "Add window seats to the reading nook", body: "Closes #43", created_at: at(40) });
   return { sampleIssues: false, samplePulls: false, issues, pulls: [
     { ...pull, checks: "passed", stageChanges: [
@@ -318,7 +351,9 @@ test("the curved TV paints four stage changes and all counts instead of mode tab
   await expect.poll(screen).toContain("Issue #45");
   const lines = (await screen()).split("\n");
   expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Checks passed", "→ Shipped", "→ Building"]);
-  expect(lines).toContain("PR #47 · @ghost");
+  expect(lines).toContain("PR #47");
+  expect(lines).toContain("Issue #45 · Social · Requested by: Pine");
+  expect(lines.join(" ")).not.toMatch(/@ghost|abcdef00|GitHub Ivy/);
   expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Blocked", "2 Queued", "1 Building", "0 Open PR",
     "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped", "0 Declined"]);
   expect(lines).not.toContain("All issues");
@@ -925,13 +960,13 @@ for (const mobile of [false, true]) {
         await view.press("ArrowDown");
       }
       await expect(view).toHaveValue("Sort by recent activity");
-      await person.selectOption("github:" + author);
+      await person.selectOption("name:" + author);
       await expect(sheet.getByRole("article")).toHaveCount(1);
       expect((await person.boundingBox())!.y).toBeCloseTo(top, 0);
       expect((await view.boundingBox())!.y).toBeCloseTo(viewTop, 0);
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
       const label = sheet.locator(".factory-select span");
-      await expect(label).toHaveText("@" + author);
+      await expect(label).toHaveText(author);
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       for (const control of [person, view]) {
@@ -942,8 +977,8 @@ for (const mobile of [false, true]) {
       feed = contributorFeed;
       await page.clock.fastForward(60_000);
       await expect(sheet.getByRole("article")).toHaveCount(0);
-      await expect(person.locator("option:checked")).toHaveText("@" + author);
-      await expect(label).toHaveText("@" + author);
+      await expect(person.locator("option:checked")).toHaveText(author);
+      await expect(label).toHaveText(author);
       await person.selectOption("mine");
       await expect(sheet).toContainText("/change <idea>");
       await expect(sheet).not.toContainText("No tasks here");
@@ -970,15 +1005,18 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
       await expect(person).toHaveValue("all");
       await expect(view).toHaveValue("Group by stage");
-      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "@Cedar", "@Ivy", "@Maple", "Ivy (contact)", "Pine (visitor)"]);
+      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Cedar", "Ivy", "Pine"]);
+      await expect(sheet).toContainText("Requested by: Ivy");
+      await expect(sheet).not.toContainText(/GitHub Ivy|abcdef0|@Maple|Guest ·|\(visitor\)|\(contact\)/i);
       for (const control of [person, view]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const recentLink = sheet.getByRole("link", { name: /^Recently updated PR #/ });
       await expect(recentLink).toHaveCount(0);
       await expect(rows.getByRole("link", { name: /^PR #201\b/ })).toBeVisible();
-      await person.selectOption("github:cedar");
+      await person.selectOption("name:cedar");
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Garden lanterns");
-      await person.selectOption("github:maple");
+      await expect(rows).toContainText("Requested by: Pine");
+      await person.selectOption("name:pine");
       await expect(recentLink).toHaveCount(0);
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText("Winter lanterns");
@@ -986,13 +1024,22 @@ for (const mobile of [false, true]) {
       await expect(rows.first()).toContainText("Garden lanterns");
       await expectTaskList(sheet, 2);
       await page.screenshot({ path: "smoke-screenshots/contributors-" + device + ".png" });
+      if (mobile) {
+        const summary = rows.first().getByRole("button", { name: /Garden lanterns/ });
+        await summary.tap();
+        await expect(summary).toHaveAttribute("aria-expanded", "true");
+        await summary.scrollIntoViewIfNeeded();
+        await expect(summary).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: "smoke-screenshots/contributor-detail-mobile.png" });
+        await summary.tap();
+      }
       const press = (button: Locator) => mobile ? button.tap() : button.click();
       await press(sheet.getByRole("button", { name: "Rooms", exact: true }));
       await sheet.getByRole("searchbox").fill("lanterns");
       await press(sheet.getByRole("button", { name: "1 Queued", exact: true }));
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("Winter lanterns");
-      await person.selectOption("github:ivy");
+      await person.selectOption("name:ivy");
       await expect(rows).toHaveCount(0);
       await person.selectOption("mine");
       await expect(sheet).toContainText("Your GitHub tasks & bookmarks");
