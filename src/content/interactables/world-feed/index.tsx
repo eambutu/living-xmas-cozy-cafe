@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BackSide } from "three";
 import {
-  defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, paint, postGitHubComment, repoUrl,
+  defineInteractable, MAX_GITHUB_COMMENT_LENGTH, MenuAction, MenuSheet, MenuTabs, paint, postGitHubComment, repoUrl,
   cleanIdeaTitle, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth, usePainting, useWorldFeed,
   useSubmittedIssues, type Change, type FeedComment, type InteractableOverlayProps, type RoadmapItem,
 } from "@sdk";
@@ -12,6 +12,7 @@ import {
   type Feed, type Stage,
 } from "./factory";
 import { AgentNetwork } from "./AgentNetwork";
+import { FactoryMap } from "./FactoryMap";
 import { DeclineReasonLine } from "./DeclineReason";
 import { wallActivity, type ActivityStage } from "./activity";
 import { PostedComments } from "./Discussion";
@@ -272,7 +273,8 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
   const remembered = useTab();
   const [useShortcut, setUseShortcut] = useState(mine);
   const tab = useShortcut && remembered === tabs[2] ? tabs[0] : remembered;
-  const showNetwork = tab === tabs[2];
+  const [showMap, setShowMap] = useState(false);
+  const showNetwork = !showMap && tab === tabs[2];
   const network = useFactoryNetwork(showNetwork);
   const people = contributors(feed, showNetwork ? network : undefined);
   const person = mine || contributor === "all" ? undefined : contributor;
@@ -413,8 +415,8 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
       )}
     </>
   );
-  return (
-    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+  const activity = (
+    <>
       <div className="factory-tools">
         <div className="factory-filters" role="group" aria-label="World feed">
           <div>
@@ -468,6 +470,15 @@ function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayPr
             : "No recent factory activity yet."}
         </p>
       )}
+    </>
+  );
+  return (
+    <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
+      <MenuTabs label="World feed sections">
+        <button type="button" aria-pressed={!showMap} onClick={() => setShowMap(false)}>Activity</button>
+        <button type="button" aria-pressed={showMap} onClick={() => setShowMap(true)}>Factory map</button>
+      </MenuTabs>
+      {showMap ? <FactoryMap /> : activity}
     </MenuSheet>
   );
 }

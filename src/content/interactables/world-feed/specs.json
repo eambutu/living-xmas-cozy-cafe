@@ -1,6 +1,7 @@
 {
   "specs": [
     "world-feed.spec.ts",
+    "factory-map.spec.ts",
     "agent-network.spec.ts",
     "factory-triage.spec.ts",
     "factory-health.spec.ts",
