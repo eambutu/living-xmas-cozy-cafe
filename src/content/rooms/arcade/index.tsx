@@ -16,7 +16,6 @@ import {
 import { beanbagColliders, beanbagSeats, Lounge, sofa } from "./lounge";
 import { ArcadeWall } from "./wall";
 import { DiscoFloor } from "./Disco";
-import { bistro } from "./bistro";
 
 const WALNUT = "#633826";
 const CHESTNUT = "#965334";
@@ -30,8 +29,8 @@ const SAGE_LIGHT = "#708747";
 const cabinetXs = [-4.2, -1.6, 1, 3.6];
 const stoolOffsets = [[-1.08, 0.1], [1.08, -0.1], [0, 1.08]] as const;
 const stools: Seat[] = stoolOffsets.map(([x, z], i) => ({
-  id: "bistro-" + i, x: bistro.x + x, z: bistro.z + z, height: 0.705,
-  rotationY: Math.atan2(-x, -z), lookTarget: [bistro.x, 1, bistro.z],
+  id: "bistro-" + i, x: 4.6 + x, z: 1.8 + z, height: 0.705,
+  rotationY: Math.atan2(-x, -z), lookTarget: [4.6, 1, 1.8],
 }));
 const cushions: Seat[] = [-0.56, 0.56].map((offset, i) => ({
   id: "sofa-" + i, x: sofa.x + offset * Math.cos(sofa.rotationY), z: sofa.z - offset * Math.sin(sofa.rotationY),
@@ -301,11 +300,11 @@ function ArcadeBistroTable({
         <meshStandardMaterial color={WALNUT} roughness={0.85} />
       </mesh>
       {/* Table candle & pastry plate */}
-      <mesh position={[-0.17, 1.09, -0.67]}>
+      <mesh position={[0, 1.09, 0]}>
         <cylinderGeometry args={[0.05, 0.05, 0.17, 8]} />
         <meshStandardMaterial color={CREAM} />
       </mesh>
-      <mesh position={[-0.17, 1.2, -0.67]}>
+      <mesh position={[0, 1.2, 0]}>
         <sphereGeometry args={[0.042, 8, 8]} />
         <meshStandardMaterial
           color="#fde047"
@@ -313,8 +312,8 @@ function ArcadeBistroTable({
           emissiveIntensity={1.5}
         />
       </mesh>
-      <mesh position={[0.14, 1.02, -0.68]}>
-        <cylinderGeometry args={[0.12, 0.1, 0.03, 12]} />
+      <mesh position={[0.32, 1.03, 0.18]}>
+        <cylinderGeometry args={[0.2, 0.18, 0.03, 12]} />
         <meshStandardMaterial color={CREAM} roughness={0.4} />
       </mesh>
       {/* Warm cafe stools */}
@@ -592,7 +591,7 @@ function BackroomArcadeRoom() {
       {/* Cozy lounge seating (spawn [0, 0, 1.4] and portal path stay wide open) */}
       <Lounge />
       <DiscoFloor />
-      <ArcadeBistroTable position={[bistro.x, 0, bistro.z]} />
+      <ArcadeBistroTable position={[4.6, 0, 1.8]} />
 
       {/* Knitted winter pouf near the snowy window */}
       <mesh position={[5.9, 0.24, 3.65]} castShadow receiveShadow>
@@ -668,13 +667,13 @@ export default defineRoom({
     sofa,
     snackTable,
     ...beanbagColliders,
-    bistro,
+    { x: 4.6, z: 1.8, radius: 0.84 },
     ...stools.map(({ x, z }) => ({ x, z, radius: 0.24 })),
     { x: 5.9, z: 3.65, radius: 0.54 },
   ],
   seats: [
     ...cushions, ...stools, ...beanbagSeats,
-    { id: "pouf", x: 5.9, z: 3.65, height: 0.48, rotationY: -2.4, lookTarget: [bistro.x, 1, bistro.z] },
+    { id: "pouf", x: 5.9, z: 3.65, height: 0.48, rotationY: -2.4, lookTarget: [4.6, 1, 1.8] },
   ],
   ambientColor: "#ffe3ce",
   skyColor: "#633826",
