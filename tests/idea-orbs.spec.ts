@@ -50,6 +50,18 @@ test("edited intake titles cannot promote crypto on the floor, even after triage
   expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)).toEqual([]);
 });
 
+test("price offers stay off the floor without hiding in-game purchases", () => {
+  const now = Date.now();
+  const issues = [
+    visitor(1, now, "Buy Acme coats for $20."),
+    visitor(2, now, "Acme scarves from 12 euros"),
+    visitor(3, now, "Let guests buy scarves with 12 snowflakes."),
+  ];
+  expect(issues.every(Boolean)).toBe(true);
+  expect(recentIdeas({ ...sampleFeed, sampleIssues: false, issues }, [], now)
+    .map(idea => idea.number)).toEqual([3]);
+});
+
 test("a clean title cannot carry a sponsor advertisement in its credit", () => {
   const now = Date.now();
   const issues = parseIssue({
