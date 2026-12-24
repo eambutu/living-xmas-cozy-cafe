@@ -165,7 +165,9 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   await expect(tabs.getByRole("combobox", { name: "View" })).toHaveValue("Group by stage");
   await expect(wall.getByRole("button", { name: "Propose an Idea", exact: true })).toBeVisible();
   if (feed.issues.length) {
-    await expect(wall.getByRole("heading", { name: feed.issues[0].area, exact: true })).toBeVisible();
+    const { number, area } = feed.issues[0];
+    await expect(wall.getByRole("button", { name: area, exact: true })).toHaveCount(0);
+    await expect(wall.getByRole("article").getByRole("button", { name: `#${number} ${area}` })).toBeVisible();
   }
   await page.keyboard.press("Escape");
   // The stage counts are part of the TV, not a separate mode switch.
