@@ -297,10 +297,13 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
           expect(specPad.getByRole("button", { name: "Watching" })).toBeVisible({ timeout: 10_000 }),
         ]);
 
-        // In 1-life Lantern Trail, turn P1 right away so the round finishes with a decisive winner
-        // instead of both players hitting opposite walls in a draw if the cheer round-trip is slow.
+        // In 1-life Lantern Trail, turn both players up right away: P1 starts at y=4 (5 moves
+        // to the top wall) and P2 at y=8 (9 moves), so P2 wins decisively regardless of timing.
         if (cabinet.slug === "arcade-lantern") {
-          await p1.page.keyboard.press("ArrowUp");
+          await Promise.all([
+            p1.page.keyboard.press("ArrowUp"),
+            p2.page.keyboard.press("ArrowUp"),
+          ]);
         }
 
         // Spectator sends a cheer; both players and spectator see it without interrupting play.
@@ -355,6 +358,9 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
             : outcomeText.includes("P2 wins!")
               ? "Cedar"
               : null;
+          if (cabinet.slug === "arcade-lantern") {
+            expect(winnerName).not.toBeNull();
+          }
           const expectedBoard = mergeWins(beforeWins, winnerName, ["Maple", "Cedar"]);
           const expectedMaple = expectedBoard.find(row => row.name === "Maple");
           const expectedCedar = expectedBoard.find(row => row.name === "Cedar");
