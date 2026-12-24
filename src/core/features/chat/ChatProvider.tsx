@@ -91,29 +91,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     });
 
     const unsubWelcome = subscribeMessage("welcome", (msg) => {
-      if (msg.recentChat.length > 0) {
-        recentIds = new Set();
-        const history = msg.recentChat.filter(({ id }) => {
-          if (recentIds.has(id)) return false;
-          recentIds.add(id);
-          return true;
-        });
-        setRawChat(history);
-      } else {
-        setRawChat((prev) => {
-          let changed = false;
-          const next = prev.map((m) => {
-            if (!m.reactions) return m;
-            const entries = Object.entries(m.reactions).filter(([reactorId]) =>
-              Object.hasOwn(msg.players, reactorId),
-            );
-            if (entries.length === Object.keys(m.reactions).length) return m;
-            changed = true;
-            return { ...m, reactions: entries.length > 0 ? Object.fromEntries(entries) : undefined };
-          });
-          return changed ? next : prev;
-        });
-      }
+      recentIds = new Set();
+      const history = msg.recentChat.filter(({ id }) => {
+        if (recentIds.has(id)) return false;
+        recentIds.add(id);
+        return true;
+      });
+      setRawChat(history);
       welcomed = true;
     });
 
