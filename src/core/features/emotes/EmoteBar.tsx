@@ -58,7 +58,7 @@ export function EmoteBar() {
       if (event.key.toLowerCase() === "m") {
         if (event.defaultPrevented || event.shiftKey) return;
         if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=textbox], [role=log], .chat-focus")) return;
-        if (!open && hudMenuOpen()) return;
+        if (!open && (hudMenuOpen() || document.querySelector('button[data-chat-bubble][aria-expanded="true"]'))) return;
         event.preventDefault();
         setOpen((current) => !current);
         trigger.current?.focus();
