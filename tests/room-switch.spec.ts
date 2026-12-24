@@ -22,6 +22,8 @@ interface Frame {
 declare global {
   interface Window {
     roomFrames: Frame[];
+    roomStop?: (frame: Frame) => boolean;
+    stoolState?: string;
   }
 }
 
@@ -46,7 +48,7 @@ test.beforeEach(async ({ page }) => {
         const players = scene.children.find((child) => child.name.startsWith("players:"));
         const bear = players?.getObjectByName("local-player");
         if (!players || !bear) return;
-        window.roomFrames.push({
+        const frame: Frame = {
           shaderDiagnostics: renderer.debug.checkShaderErrors,
           room: players.name.slice("players:".length),
           guests: players.children.length,
@@ -57,7 +59,9 @@ test.beforeEach(async ({ page }) => {
           yaw: camera.rotation.y,
           pitch: camera.rotation.x,
           veil: Number(getComputedStyle(document.querySelector('[data-testid="room-veil"]')!).opacity),
-        });
+        };
+        window.roomFrames.push(frame);
+        if (window.roomStop?.(frame)) window.roomStop = undefined;
       };
     });
   });
@@ -111,17 +115,57 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
     await expect(page.getByRole("heading", { name: room.title })).toBeVisible({ timeout: 15_000 });
   }
 
+  // Release the key synchronously inside onAfterRender so a slow software-WebGL
+  // frame cannot overshoot a narrow aisle or bar-stool reach during CDP keyup.
+  async function stepX(key: "a" | "d", stopAt?: number) {
+    const startX = await page.evaluate(() => window.roomFrames.at(-1)?.position[0]);
+    if (startX === undefined) return undefined;
+    await page.evaluate(({ key, prev, stopAt }) => {
+      window.roomStop = (frame) => {
+        const cur = frame.position[0];
+        const done = stopAt !== undefined
+          ? (key === "a" ? cur <= stopAt : cur >= stopAt)
+          : Math.abs(cur - prev) > 0.05;
+        if (!done) return false;
+        window.dispatchEvent(new KeyboardEvent("keyup", { key }));
+        return true;
+      };
+    }, { key, prev: startX, stopAt });
+    await page.keyboard.down(key);
+    try {
+      await page.waitForFunction(() => !window.roomStop, undefined, { timeout: 15_000 });
+    } finally {
+      await page.evaluate(() => { window.roomStop = undefined; });
+      await page.keyboard.up(key);
+    }
+    return await page.evaluate(() => window.roomFrames.at(-1)?.position[0]);
+  }
+
+  async function walkToX(minX: number, maxX: number) {
+    await expect.poll(async () => {
+      const x = await page.evaluate(() => window.roomFrames.at(-1)?.position[0]);
+      if (x === undefined) return false;
+      if (x >= minX && x <= maxX) return true;
+      const key = x > maxX ? "a" : "d";
+      const distance = x > maxX ? x - maxX : minX - x;
+      const next = await stepX(key, distance > 2.5 ? (key === "a" ? maxX + 1.5 : minX - 1.5) : undefined);
+      return next !== undefined && next >= minX && next <= maxX;
+    }, { timeout: 45_000, intervals: [50] }).toBe(true);
+  }
+
   await page.goto("/?room=arcade&style=1", { waitUntil: "domcontentloaded" });
   await checkSpawn(arcade, arcade.spawnPosition);
   await switchTo(tavern);
   await checkSpawn(tavern, tavernMat, true);
-  // Cross the aisle first to clear the sofa along the east wall.
-  await page.keyboard.down("a");
-  await page.waitForFunction(() => (window.roomFrames.at(-1)?.position[0] ?? Infinity) < 0.5);
-  await page.keyboard.up("a");
+  // Cross into the clear north-south aisle (-0.95..0.53) so walking south
+  // clears both the east-wall sofa/tables and the communal oak table.
+  await walkToX(-0.7, 0.4);
   await page.keyboard.down("s");
-  await page.waitForFunction((z) => window.roomFrames.at(-1)?.position[2] === z, tavern.bounds.maxZ);
-  await page.keyboard.up("s");
+  try {
+    await page.waitForFunction((z) => window.roomFrames.at(-1)?.position[2] === z, tavern.bounds.maxZ);
+  } finally {
+    await page.keyboard.up("s");
+  }
   await page.keyboard.down("d");
   await page.waitForFunction((x) => window.roomFrames.at(-1)?.position[0] === x, tavern.bounds.maxX);
   expect(await page.evaluate(() => window.roomFrames.at(-1)?.position))
@@ -145,11 +189,42 @@ test("a deep link uses spawn and menu switches from a corner or seat land on the
   // The stools are directly west of the arcade door. Park the pointer off the
   // floor so it cannot promote a distant stool while walking west.
   await page.mouse.move(1, 1);
-  await page.keyboard.down("a");
-  // Stop as soon as a stool comes into reach. Its prompt stays quiet in motion.
+  // Stop just outside stool reach, then step in bounded increments (<= 0.345m
+  // per step via synchronous onAfterRender keyup) so slow frames cannot
+  // overshoot both stools before the quiet-in-motion prompt is observed.
+  await walkToX(4.6, 5.2);
   const approaching = page.locator('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
-  await expect(approaching).toHaveCSS("opacity", "0", { timeout: 15_000 });
-  await page.keyboard.up("a");
+  await expect.poll(async () => {
+    const x = await page.evaluate(() => window.roomFrames.at(-1)?.position[0]);
+    if (x === undefined) return "waiting";
+    const key = x < 1.2 ? "d" : "a";
+    await page.evaluate(({ key, prev }) => {
+      window.stoolState = undefined;
+      window.roomStop = (frame) => {
+        const moved = Math.abs(frame.position[0] - prev);
+        if (moved <= 0.05) return false;
+        const button = document.querySelector<HTMLElement>('button[data-target^="seat:bar-counter."][aria-keyshortcuts="E"]');
+        if (!button) {
+          window.stoolState = "stepped";
+          window.dispatchEvent(new KeyboardEvent("keyup", { key }));
+          return true;
+        }
+        const quiet = getComputedStyle(button).opacity === "0";
+        if (!quiet && moved <= 0.8) return false;
+        window.stoolState = quiet ? "quiet" : "visible";
+        window.dispatchEvent(new KeyboardEvent("keyup", { key }));
+        return true;
+      };
+    }, { key, prev: x });
+    await page.keyboard.down(key);
+    try {
+      await page.waitForFunction(() => !window.roomStop, undefined, { timeout: 15_000 });
+    } finally {
+      await page.evaluate(() => { window.roomStop = undefined; });
+      await page.keyboard.up(key);
+    }
+    return await page.evaluate(() => window.stoolState);
+  }, { timeout: 30_000, intervals: [50] }).toBe("quiet");
   // The pointer can also promote a distant window stool as the camera moves.
   const sit = page.getByRole("button", { name: "Sit", exact: true }).and(approaching);
   await expect(sit).toBeVisible({ timeout: 15_000 });
