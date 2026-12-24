@@ -52,7 +52,8 @@ export interface Furnishings {
 }
 
 export interface PortalDefinition {
-  Component?: ComponentType;
+  /** Read opening.current in useFrame for the door swing (0 closed, 1 open). */
+  Component?: ComponentType<{ opening: RefObject<number> }>;
   id: string;
   label: string;
   position: Vec3;

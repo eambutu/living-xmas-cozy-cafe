@@ -131,6 +131,20 @@ function inwardAngle(portal: PortalDefinition, { bounds }: Floor) {
   return nearest === z - minZ ? 0 : Math.PI;
 }
 
+// Doors sit beyond the walkable wall. Test intent at the reachable sill,
+// not at the model or anywhere in the much wider prompt radius.
+export function walkingThroughDoor(position: Vec3, dx: number, dz: number, portal: PortalDefinition, floor: Floor) {
+  const { minX, maxX, minZ, maxZ } = floor.bounds;
+  const x = position[0] - clamp(portal.position[0], minX, maxX);
+  const z = position[2] - clamp(portal.position[2], minZ, maxZ);
+  const angle = inwardAngle(portal, floor);
+  const sin = Math.sin(angle);
+  const cos = Math.cos(angle);
+  const forward = -(dx * sin + dz * cos);
+  return forward > 0.5 * Math.hypot(dx, dz) &&
+    Math.abs(x * cos - z * sin) <= 0.72 && Math.abs(x * sin + z * cos) <= 0.2;
+}
+
 export function doorwayArrival(room: RoomDefinition, from: string, floor: Floor) {
   const { minX, maxX, minZ, maxZ } = floor.bounds;
   for (const portal of room.portals ?? []) {

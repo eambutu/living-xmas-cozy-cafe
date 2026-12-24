@@ -90,7 +90,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     chip: "Rooms & map",
     sampleQuestion: "How do I switch rooms?",
     answer:
-      "Walk up to any doorway and press E (or tap its prompt) to step through, or open Menu in the top-left corner and choose Rooms or Map to travel directly to another room.",
+      "Doors open as you approach. Walk straight through, press E or tap the prompt. To travel directly, open Menu in the top-left corner and choose Rooms or Map.",
     phrases: [
       "switch room",
       "change room",

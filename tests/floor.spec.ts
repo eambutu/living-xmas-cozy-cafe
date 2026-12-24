@@ -8,7 +8,7 @@ import { NET_X } from "../src/content/rooms/beach/aim";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { interactionTargets, orderCameraTarget, portalAccess, snowballOwnsInteractKey, type Target } from "../src/core/interactions";
 import { servingTargets } from "../src/core/features/servings/servingTargets";
-import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, interactablesFor, seatRoute, stationRoute, restorePosition, walk } from "../src/core/floor";
+import { buildFloor, canStand, doorwayApproach, doorwayArrival, findSeat, floorRoute, followRoute, interactablesFor, seatRoute, stationRoute, restorePosition, walk, walkingThroughDoor } from "../src/core/floor";
 import type { InteractableDefinition, PlayerState, Vec3 } from "../src/sdk/types";
 
 const tavern = ALL_ROOMS.find((room) => room.slug === "tavern")!;
@@ -185,6 +185,25 @@ test("the barista can reach both stations without stepping off duty", () => {
       expect(point[2]).toBeLessThan(bar.position[2] - 0.75);
     }
     expect(stationRoute(spot, spot, floor)).toEqual([]);
+  }
+});
+
+test("every paired doorway accepts an outward stride, not a pass along the wall or a step into the room", () => {
+  for (const room of ALL_ROOMS) {
+    const layout = buildFloor(room, interactablesFor(ALL_INTERACTABLES, room, new Set()));
+    for (const door of room.portals ?? []) {
+      const arrival = doorwayArrival(room, door.targetRoomSlug, layout)!;
+      const { threshold } = doorwayApproach(arrival.position, door, layout)!;
+      const dx = -Math.sin(arrival.rotationY);
+      const dz = -Math.cos(arrival.rotationY);
+      expect(walkingThroughDoor(threshold, dx, dz, door, layout), door.id).toBe(true);
+      expect(walkingThroughDoor(threshold, 0, 0, door, layout)).toBe(false);
+      expect(walkingThroughDoor(threshold, -dx, -dz, door, layout)).toBe(false);
+      expect(walkingThroughDoor(threshold, dz, -dx, door, layout)).toBe(false);
+      const [x, y, z] = threshold;
+      expect(walkingThroughDoor([x - dx, y, z - dz], dx, dz, door, layout)).toBe(false);
+      expect(walkingThroughDoor([x + dz, y, z - dx], dx, dz, door, layout)).toBe(false);
+    }
   }
 });
 
