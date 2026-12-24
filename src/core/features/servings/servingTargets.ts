@@ -44,10 +44,10 @@ export function servingTargets(
   const ticketSpots = atCounter ? [...freeSpots, ...worktop.map(point => toWorld(item.position, point))] : [];
   const tickets = [player, ...others].filter(({ order }) =>
     order?.source === item.slug && !order.direct && order.phase !== "queued");
-  // A dish can arrive mid-pour. Reserve the latest handoff's spot through pickup.
+  // Keep the viewer's own pickup, then the latest handoffs if a dish arrives mid-pour.
   if (shared && tickets.length > ticketSpots.length) {
-    const startedAt = ({ order }: PlayerState) => order?.handoff?.startedAt ?? -1;
-    tickets.sort((a, b) => startedAt(b) - startedAt(a));
+    const priority = (guest: PlayerState) => guest === player ? Infinity : guest.order?.handoff?.startedAt ?? -1;
+    tickets.sort((a, b) => priority(b) - priority(a));
   }
   let index = 0;
   for (const guest of tickets) {

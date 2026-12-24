@@ -478,6 +478,24 @@ test("leaving the machine detaches the paw without restarting the pour on the tr
   });
 });
 
+test("a guest can still pick up their pastry when staff drinks fill the counter", () => {
+  const counter = items.find(item => item.slug === "bar-counter")!;
+  const player: PlayerState = {
+    id: "pip", name: "Pip", role: null, position: [3, 0, -2], rotationY: 0,
+    color: "#333333", hatColor: "#333333", heldItem: null, joinedAt: 0,
+    order: { id: "pastry", item: "Butter Croissant", source: counter.slug, phase: "ready" },
+  };
+  const drinks: PlayerState[] = Array.from({ length: 6 }, (_, i) => ({
+    ...player, id: String(i), order: {
+      id: String(i), item: "Espresso", source: counter.slug, phase: i === 5 ? "preparing" : "ready",
+      handoff: { baristaId: "jun", startedAt: i * 3200 },
+    },
+  }));
+  const targets = servingTargets(counter, tavern, player, drinks, {}, true, false);
+  expect(targets[0].action).toEqual({ type: "take_order", owner: "pip", id: "pastry" });
+  expect(targets[1].id).toBe("pickup:5:5");
+});
+
 test("a second counter stages personal tickets independently of the shared saucers", () => {
   const counter: InteractableDefinition = {
     slug: "tea-stand", roomSlug: tavern.slug, title: "Tea", position: [1, 0, 2],
