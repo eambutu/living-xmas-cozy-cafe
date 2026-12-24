@@ -297,13 +297,11 @@ test.describe.serial("live 2-player matches, rematches, spectator cheers, and le
           expect(specPad.getByRole("button", { name: "Watching" })).toBeVisible({ timeout: 10_000 }),
         ]);
 
-        // In 1-life Lantern Trail, turn both players up right away: P1 starts at y=4 (5 moves
-        // to the top wall) and P2 at y=8 (9 moves), so P2 wins decisively regardless of timing.
+        // In 1-life Lantern Trail, turn P1 up first and then P2 up: P1 starts at y=4 (5 moves
+        // to the top wall) and P2 at y=8 (9 moves), so sequential turns guarantee P2 wins.
         if (cabinet.slug === "arcade-lantern") {
-          await Promise.all([
-            p1.page.keyboard.press("ArrowUp"),
-            p2.page.keyboard.press("ArrowUp"),
-          ]);
+          await p1.page.keyboard.press("ArrowUp");
+          await p2.page.keyboard.press("ArrowUp");
         }
 
         // Spectator sends a cheer; both players and spectator see it without interrupting play.
