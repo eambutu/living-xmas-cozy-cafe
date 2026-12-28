@@ -100,6 +100,16 @@ test("Factory triage screens advertising even in trusted replies", () => {
   expect(parseDecisionNote(replies, item)).toBeUndefined();
   expect(parseTrustedQuestion(replies, true)).toBeUndefined();
   expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
+  const input = { ...item, state: "open" as const, labels: ["status:needs-input"], dependsOn: [] };
+  const withdrawn = { ...owner, updated_at: "2026-12-20T12:00:00Z", body: "No reply needed." };
+  const filtered = [replies[0], withdrawn, replies[1]];
+  const safe = { ...input, triageNote: parseDecisionNote(filtered, input), attentionQuestion: parseTrustedQuestion(filtered) };
+  expect(guestGuidance(safe, false, [])?.reply).toBeFalsy();
+  expect(attentionItems({ issues: [safe], pulls: [], sampleIssues: false, samplePulls: false })).toEqual([]);
+  expect(safe.triageNote?.snippet).toBe(withdrawn.body);
+  const queued = { ...owner, updated_at: "2026-12-20T14:00:00Z", body: "Still queued." };
+  expect(parseDecisionNote([...filtered, queued], input)?.guestReply).toBe(false);
+  expect(parseDecisionNote([...replies, queued], input)?.earlierRequest).toBeUndefined();
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
   const promoAlert = parseRegressionAlert([{
     ...owner,

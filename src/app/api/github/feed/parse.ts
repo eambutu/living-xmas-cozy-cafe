@@ -158,6 +158,7 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
     candidates.push({ row: entry, time });
   }
   candidates.sort((a, b) => b.time - a.time);
+  let withdrawalsOnly = false;
   for (const { row, time } of candidates) {
     if (typeof row.body !== "string" || isAutomatedComment(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
@@ -168,11 +169,12 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
     const full = paragraphs.replace(/\n/g, " ");
     if (!full) continue;
     if (unsafePublicText(full) || promotionalDecisionText(full)) {
-      // Don't revive a stale question when the dashboard requires the latest reply.
-      if (mode === "latest" || mode === "decision") return;
+      if (mode === "latest") return;
+      // A filtered update cannot reopen a request or erase an explicit withdrawal.
+      if (mode === "decision") withdrawalsOnly = true;
       continue;
     }
-    yield { row, time, author, full, paragraphs };
+    yield { row, time, author, full, paragraphs, withdrawalsOnly };
   }
 }
 
@@ -229,11 +231,16 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
   // and timestamp used to deduplicate notifications.
   let latest: RoadmapItem["triageNote"];
   const continuing = /^(?:(?:the |this )?(?:issue|task|idea|request) is |we['’]re )?(?:(?:still )?queued|still (?:pending|waiting|on hold|blocked)|waiting (?:on|for))\b/i;
-  for (const { author, full, paragraphs } of trustedComments(comments, "decision")) {
+  for (const { author, full, paragraphs, withdrawalsOnly } of trustedComments(comments, "decision")) {
     if (item.state === "closed" && full.endsWith("?")) continue;
     const instruction = guestInstruction(paragraphs);
     // A question for staff is not a withdrawal of a guest's pending request.
     const carriesRequest = (!instruction || instruction.staffOnly) && continuing.test(full);
+    if (withdrawalsOnly) {
+      if (item.state !== "open") break;
+      if (carriesRequest) continue;
+      if (!instruction || instruction.reply || instruction.staffOnly) break;
+    }
     if (latest) {
       // Never reach past an intervening confirmation for an old request.
       if (carriesRequest) continue;
