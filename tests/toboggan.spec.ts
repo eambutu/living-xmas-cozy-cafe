@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { finish, gate, spacing, type Run } from "../src/content/interactables/toboggan/course";
 import { createGame } from "../src/content/interactables/toboggan/game";
+import { displayLane } from "../src/content/interactables/toboggan/slope";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, waitForParty } from "./world";
 
@@ -46,6 +47,16 @@ test("independent sleds can share bells and finish together or win outright", ()
   }
 });
 
+test("overlapping sleds stay distinct and inside their scored lanes", () => {
+  for (const [red, blue] of [[2.49, 2.49], [1.51, 1.5], [2.49, 2.5], [3.51, 3.49], [0, 0], [4, 4]]) {
+    const first = displayLane(red, blue, false);
+    const second = displayLane(blue, red, true);
+    expect(Math.abs(first - Math.round(red))).toBeLessThan(0.5);
+    expect(Math.abs(second - Math.round(blue))).toBeLessThan(0.5);
+    expect(Math.abs(first - second)).toBeGreaterThan(0.6);
+  }
+});
+
 function game(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Toboggan Run" });
   const pad = dialog.getByRole("group", { name: "Game controls" });
@@ -65,11 +76,10 @@ test.describe("touch", () => {
         color: "#387779", hatColor: "#97435a",
       }));
     }, RELOAD_SNAPSHOT_KEY);
-    await page.goto("/?room=town-square");
+    await page.goto("/?room=town-square", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !!window.cafeScene?.getObjectByName("halo:toboggan"));
     const ride = page.getByRole("button", { name: /Ride the toboggan/ });
     await expect(ride).toBeInViewport();
-    await page.screenshot({ path: "smoke-screenshots/toboggan-entry.png" });
     await ride.tap();
     const { dialog, key } = game(page);
     await key("Join").tap();

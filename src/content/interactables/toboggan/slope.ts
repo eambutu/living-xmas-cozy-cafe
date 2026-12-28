@@ -96,14 +96,28 @@ function obstacle(c: Canvas, tile: string) {
   }
 }
 
-function sled(c: Canvas, player: Rider, second: boolean, distance: number, paired: boolean, offset: number) {
+// Separate overlapping jerseys without crossing the divider used for scoring.
+export function displayLane(lane: number, other: number, second: boolean) {
+  const halfGap = 16 / width;
+  if (Math.abs(lane - other) >= 2 * halfGap) return lane;
+  const centre = Math.round(lane);
+  const margin = 0.5 - halfGap - 1 / width;
+  const midpoint = (lane + other) / 2;
+  const anchor = centre === Math.round(other)
+    ? clamp(midpoint, centre - margin, centre + margin)
+    : midpoint;
+  return anchor + (lane < other || (lane === other && !second) ? -halfGap : halfGap);
+}
+
+function sled(c: Canvas, player: Rider, second: boolean, distance: number, other: Rider | null) {
   const color = second ? "#1767a2" : red;
   const trim = second ? "#77f6d9" : gold;
   const age = distance % spacing;
   const feedback = player.lastGain >= 0 && distance >= spacing && distance < finish && age < 9;
   const bump = feedback && !player.lastGain;
   c.save();
-  c.translate(160 + (player.lane - 2) * width + offset, baseline);
+  const lane = other ? displayLane(player.lane, other.lane, second) : player.lane;
+  c.translate(160 + (lane - 2) * width, baseline);
   box(c, "#627fa599", -17, -5, 34, 12, 6);
   c.save();
   c.rotate(player.lean * 0.23 + (bump ? Math.sin(age) * 0.35 : 0));
@@ -129,7 +143,7 @@ function sled(c: Canvas, player: Rider, second: boolean, distance: number, paire
   c.restore();
   c.textAlign = "center";
   c.font = "bold 11px sans-serif";
-  if (paired) {
+  if (other) {
     box(c, color, -12, 14, 24, 15, 6);
     c.fillStyle = snow;
     c.fillText(second ? "P2" : "P1", 0, 25);
@@ -196,11 +210,8 @@ export function drawSlope(c: Canvas, run: Run) {
     c.restore();
   }
   flakes(c, distance * 3);
-  // Keep both jerseys visible even when riders take the same line.
-  const gap = blue ? (first.lane - blue.lane) * width : width;
-  const offset = Math.max(0, 32 - Math.abs(gap)) / 2 * (gap <= 0 ? -1 : 1);
-  sled(c, first, false, distance, !!blue, offset);
-  if (blue) sled(c, blue, true, distance, true, -offset);
+  sled(c, first, false, distance, blue);
+  if (blue) sled(c, blue, true, distance, first);
   box(c, "#263650", 7, 7, 62, 18, 8);
   c.fillStyle = snow;
   c.font = "bold 12px monospace";
