@@ -211,7 +211,7 @@ function guestInstruction(full: string) {
     if (released.test(line)) return { reply: false, sentence };
     if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
   }
-  if (staffQuestion) return { reply: false, sentence: staffQuestion };
+  if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
 }
 
 function instructionExcerpt(sentence: string) {
@@ -232,9 +232,11 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
   for (const { author, full, paragraphs } of trustedComments(comments, "decision")) {
     if (item.state === "closed" && full.endsWith("?")) continue;
     const instruction = guestInstruction(paragraphs);
+    // A question for staff is not a withdrawal of a guest's pending request.
+    const carriesRequest = (!instruction || instruction.staffOnly) && continuing.test(full);
     if (latest) {
       // Never reach past an intervening confirmation for an old request.
-      if (!instruction && continuing.test(full)) continue;
+      if (carriesRequest) continue;
       if (!instruction) break;
       latest.guestReply = instruction.reply;
       if (instruction.reply) latest.earlierRequest = { author, snippet: instructionExcerpt(instruction.sentence) };
@@ -245,9 +247,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
     if (instruction?.reply && !snippet.includes(instruction.sentence)) {
       latest.requestExcerpt = instructionExcerpt(instruction.sentence);
     }
-    if (instruction || item.state !== "open") break;
-    // Only a continuing status can carry a request past a newer comment.
-    if (!continuing.test(full)) break;
+    if (item.state !== "open" || !carriesRequest) break;
   }
   return latest;
 }

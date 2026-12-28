@@ -293,6 +293,13 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   const continuing = guestGuidance({ ...issue, triageNote: parseDecisionNote(history, issue) }, false, []);
   expect(continuing?.earlier?.snippet).toBe(history[0].body);
   expect(continuing?.reply).toBe(true);
+  const staffUpdate = { ...history[1], body: "Still waiting for your screenshot. Builder: can you rerun CI?" };
+  const mixed = parseDecisionNote([history[0], staffUpdate], hold);
+  expect(guestGuidance({ ...hold, triageNote: mixed }, false, [])?.earlier?.snippet).toBe(history[0].body);
+  expect(mixed?.snippet).toBe(staffUpdate.body);
+  expect(parseDecisionNote([staffUpdate], hold)?.guestReply).toBe(false);
+  const withdrawnUpdate = { ...staffUpdate, body: "Still blocked. No reply needed. Builder: can you rerun CI?" };
+  expect(parseDecisionNote([history[0], withdrawnUpdate], hold)?.guestReply).toBe(false);
   const confirmed = [history[0], { ...history[1], body: "Got it, queuing this now." }];
   expect(guestGuidance({ ...issue, triageNote: parseDecisionNote(confirmed, issue) }, false, [])?.reply).toBeFalsy();
   const acknowledged = [history[0], { ...history[1], body: "Thanks, we have the screenshot now." }];
