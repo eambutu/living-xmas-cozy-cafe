@@ -18,6 +18,16 @@ function clearRetryTimer() {
   }
 }
 
+function scheduleRetry() {
+  if (!listeners.size || !lastFailed || retryTimer !== undefined) return;
+  const delay = Math.min(60_000, 2000 * 2 ** retryAttempts);
+  retryAttempts++;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    if (listeners.size && lastFailed && !inFlight) void refresh();
+  }, delay);
+}
+
 // A room event alone cannot prove that GitHub accepted an idea.
 export async function confirmIntake(pulse: string, sender: string) {
   if (typeof pulse !== "string" || !/^\d{1,16}\.\d{13}\.[\w-]{43}$/.test(pulse)) return false;
@@ -50,14 +60,20 @@ async function refresh(pulse?: string) {
     next = await response.json() as WorldFeed;
     ok = true;
   } catch {
-    if (pulse) return false;
+    if (pulse) {
+      if (lastFailed) scheduleRetry();
+      return false;
+    }
     // Use the local archive while GitHub is unavailable.
   } finally {
     inFlight--;
   }
   // A later fetch owns the displayed list. Each verified receipt still
   // confirms its own issue, even if the GitHub list is temporarily offline.
-  if (started < lastApplied) return !!pulse;
+  if (started < lastApplied) {
+    if (lastFailed && !inFlight) scheduleRetry();
+    return !!pulse;
+  }
   lastApplied = started;
   feed = next;
   if (ok) {
@@ -66,14 +82,7 @@ async function refresh(pulse?: string) {
     clearRetryTimer();
   } else {
     lastFailed = true;
-    if (listeners.size && retryTimer === undefined) {
-      const delay = Math.min(60_000, 2000 * 2 ** retryAttempts);
-      retryAttempts++;
-      retryTimer = setTimeout(() => {
-        retryTimer = undefined;
-        if (listeners.size && lastFailed && !inFlight) void refresh();
-      }, delay);
-    }
+    scheduleRetry();
   }
   listeners.forEach(notify => notify());
   return true;
