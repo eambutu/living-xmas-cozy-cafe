@@ -312,6 +312,12 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   const released = { ...input, triageNote: polite, dependsOn: [] };
   const releasedFeed = { issues: [released], pulls: [], sampleIssues: false, samplePulls: false };
   const pending = [{ ...owner, body: earlier.snippet }, { ...history[1], body: note.snippet }];
+  const scheduled = [pending[0], { ...history[1], body: "Queued for tomorrow." }];
+  const queued = guestGuidance({ ...input, triageNote: parseDecisionNote(scheduled, input),
+    attentionQuestion: parseTrustedQuestion(scheduled) }, false, []);
+  expect(queued?.earlier?.snippet).toBe(earlier.snippet);
+  expect(queued?.note?.snippet).toBe(scheduled[1].body);
+  expect(parseDecisionNote([{ ...owner, body: "No reply needed." }, scheduled[1]], input)?.guestReply).toBe(false);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
     attentionQuestion: parseTrustedQuestion(pending) };
   expect(guestGuidance(waiting, false, [])?.earlier?.snippet).toBe(earlier.snippet);

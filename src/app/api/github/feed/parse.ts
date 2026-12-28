@@ -228,7 +228,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
   // Keep the dashboard's earlier instructions separate from the question
   // and timestamp used to deduplicate notifications.
   let latest: RoadmapItem["triageNote"];
-  const continuing = /^(?:(?:the |this )?(?:issue|task|idea|request) is |we['’]re )?(?:still (?:queued|pending|waiting|on hold|blocked)|waiting (?:on|for))\b/i;
+  const continuing = /^(?:(?:the |this )?(?:issue|task|idea|request) is |we['’]re )?(?:(?:still )?queued|still (?:pending|waiting|on hold|blocked)|waiting (?:on|for))\b/i;
   for (const { author, full, paragraphs } of trustedComments(comments, "decision")) {
     if (item.state === "closed" && full.endsWith("?")) continue;
     const instruction = guestInstruction(paragraphs);
