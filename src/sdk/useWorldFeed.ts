@@ -3,9 +3,31 @@ import { sampleFeed, type CommentPage, type FactoryNetwork, type Prompter, type 
 
 let feed = sampleFeed;
 let timer: number | undefined;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let retryAttempts = 0;
+let inFlight = 0;
+let lastFailed = false;
 const listeners = new Set<() => void>();
 let recentPulses: { sender: string; receipt: string; time: number }[] = [];
 let lastApplied = -Infinity;
+
+function clearRetryTimer() {
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+}
+
+function scheduleRetry() {
+  if (!listeners.size || !lastFailed || retryTimer !== undefined) return;
+  const delay = 2000 * 2 ** retryAttempts;
+  if (delay >= 60_000) return;
+  retryAttempts++;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    if (listeners.size && lastFailed && !inFlight) void refresh();
+  }, delay);
+}
 
 // A room event alone cannot prove that GitHub accepted an idea.
 export async function confirmIntake(pulse: string, sender: string) {
@@ -28,6 +50,8 @@ export async function confirmIntake(pulse: string, sender: string) {
 async function refresh(pulse?: string) {
   const started = performance.now();
   let next = sampleFeed;
+  let ok = false;
+  inFlight++;
   try {
     const response = await fetch("/api/github/feed", {
       headers: pulse ? { "x-intake-pulse": pulse } : undefined,
@@ -35,15 +59,32 @@ async function refresh(pulse?: string) {
     });
     if (!response.ok) throw new Error("Feed unavailable");
     next = await response.json() as WorldFeed;
+    ok = true;
   } catch {
-    if (pulse) return false;
+    if (pulse) {
+      if (lastFailed) scheduleRetry();
+      return false;
+    }
     // Use the local archive while GitHub is unavailable.
+  } finally {
+    inFlight--;
   }
   // A later fetch owns the displayed list. Each verified receipt still
   // confirms its own issue, even if the GitHub list is temporarily offline.
-  if (started < lastApplied) return !!pulse;
+  if (started < lastApplied) {
+    if (lastFailed && !inFlight) scheduleRetry();
+    return !!pulse;
+  }
   lastApplied = started;
   feed = next;
+  if (ok) {
+    lastFailed = false;
+    retryAttempts = 0;
+    clearRetryTimer();
+  } else {
+    lastFailed = true;
+    scheduleRetry();
+  }
   listeners.forEach(notify => notify());
   return true;
 }
@@ -53,10 +94,17 @@ function subscribe(notify: () => void) {
   if (listeners.size === 1) {
     void refresh();
     timer = window.setInterval(refresh, 60_000);
+  } else if (lastFailed && !inFlight) {
+    clearRetryTimer();
+    void refresh();
   }
   return () => {
     listeners.delete(notify);
-    if (!listeners.size) window.clearInterval(timer);
+    if (!listeners.size) {
+      window.clearInterval(timer);
+      clearRetryTimer();
+      retryAttempts = 0;
+    }
   };
 }
 

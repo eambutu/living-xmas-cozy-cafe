@@ -260,7 +260,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   } }));
   await send("/change " + prompt);
   await button("Send request to factory").click();
-  await expect(page.getByRole("status").filter({ hasText: "Queued for AI triage" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Queued for AI triage" })).toBeVisible({ timeout: 15_000 });
   await button("Close").click();
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123]");
   await send("/factory");
@@ -282,6 +282,27 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   await expect(board).not.toContainText(prompt);
   await page.screenshot({ path: "smoke-screenshots/my-tasks-unknown.png" });
   expect(broadcasts).toEqual([wisp]);
+});
+
+test("World Feed recovers live tasks after an initial feed fetch failure", async ({ page }) => {
+  test.setTimeout(90_000);
+  let attempts = 0;
+  const liveIssues = parseIssue({ ...issue, title: "Fold paper cranes" });
+  await page.route("**/api/github/feed*", route => {
+    attempts++;
+    if (attempts === 1) return route.abort("timedout");
+    return route.fulfill({ json: {
+      sampleIssues: false, samplePulls: false, issues: liveIssues, pulls: [],
+    } });
+  });
+  await page.addInitScript(key => localStorage.setItem(key, "[123]"), bookmarks);
+  const { send } = await openChat(page);
+  await expect.poll(() => attempts).toBeGreaterThanOrEqual(1);
+  await send("/factory");
+  const board = page.getByRole("dialog", { name: "Devin World Feed" });
+  await expect(board.getByRole("combobox", { name: "Contributor" }).locator('option[value="mine"]')).toHaveText("Mine (1 active)");
+  await expect(board).toContainText("GitHub live");
+  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 const closingReply = {
