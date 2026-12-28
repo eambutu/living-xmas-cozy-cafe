@@ -20,7 +20,8 @@ function clearRetryTimer() {
 
 function scheduleRetry() {
   if (!listeners.size || !lastFailed || retryTimer !== undefined) return;
-  const delay = Math.min(60_000, 2000 * 2 ** retryAttempts);
+  const delay = 2000 * 2 ** retryAttempts;
+  if (delay >= 60_000) return;
   retryAttempts++;
   retryTimer = setTimeout(() => {
     retryTimer = undefined;
