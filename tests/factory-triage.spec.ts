@@ -88,6 +88,7 @@ test("Factory triage screens advertising even in trusted replies", () => {
   for (const body of [
     "Sponsored by Acme Coffee.", "Use coupon code WINTER.", "Use coupon-code WINTER.",
     "Sponsored in part by Acme Coffee.", "Use coupon codes WINTER and SNOW at checkout.",
+    "Can you redeem your voucher?", "Please enter code MAPLE at checkout.",
   ]) {
     expect(parseDecisionNote([{ ...owner, body }], item)).toBeUndefined();
     expect(parseTrustedQuestion([{ ...owner, body: body + " Interested?" }])).toBeUndefined();
@@ -110,6 +111,9 @@ test("Factory triage screens advertising even in trusted replies", () => {
   const queued = { ...owner, updated_at: "2026-12-20T14:00:00Z", body: "Still queued." };
   expect(parseDecisionNote([...filtered, queued], input)?.guestReply).toBe(false);
   expect(parseDecisionNote([...replies, queued], input)?.earlierRequest).toBeUndefined();
+  const offer = { ...owner, body: "Garden path. ".repeat(170) + "Can you redeem your voucher?" };
+  expect(parseDecisionNote([offer], input)).toBeUndefined();
+  expect(parseDecisionNote([offer, queued], input)?.earlierRequest).toBeUndefined();
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
   const promoAlert = parseRegressionAlert([{
     ...owner,

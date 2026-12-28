@@ -168,7 +168,7 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
       .map(part => clean(part, limit)).filter(Boolean).join("\n").slice(0, limit);
     const full = paragraphs.replace(/\n/g, " ");
     if (!full) continue;
-    if (unsafePublicText(full) || promotionalDecisionText(full)) {
+    if (unsafePublicText(full) || promotionalDecisionText(full) || couponOffer.test(fold(full))) {
       if (mode === "latest") return;
       // A filtered update cannot reopen a request or erase an explicit withdrawal.
       if (mode === "decision") withdrawalsOnly = true;
