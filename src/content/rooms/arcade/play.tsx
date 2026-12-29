@@ -36,7 +36,6 @@ export interface Round {
 }
 
 interface PlayProps extends InteractableOverlayProps {
-  eyebrow?: string;
   title: string;
   hint: string;
   fourWay?: boolean;
@@ -164,7 +163,6 @@ interface Handlers {
 }
 
 export function Play({
-  eyebrow = "Backroom Arcade",
   slug, title, hint, fourWay, maxPlayers = 1, multiplayerMode, createGame, attract, drawSnapshot, onClose,
 }: PlayProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -903,7 +901,7 @@ export function Play({
           };
 
   return (
-    <MenuSheet title={title} eyebrow={eyebrow} onClose={onClose} className={styles.sheet}>
+    <MenuSheet title={title} eyebrow="Backroom Arcade" onClose={onClose} className={styles.sheet}>
       <div className={styles.lobby} role="region" aria-label="Cabinet lobby">
         <div className={styles.slots}>
           <span className={role === "p1" ? styles.slotSelf : lobby.p1 ? styles.slotFilled : styles.slotOpen}>
