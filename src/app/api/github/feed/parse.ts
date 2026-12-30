@@ -231,12 +231,31 @@ function receiptSubjects(clause: string) {
   return list ? deliverySubjects(list).filter(item => item !== undefined) : [];
 }
 
+const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
+const request = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
+
+function requestClauses(line: string) {
+  const parts = line.split(/([,;—–]| - | (?:and|but|then) )/i);
+  const clauses = [parts[0].trim()];
+  for (let i = 1; i < parts.length; i += 2) {
+    const part = parts[i + 1].trim().replace(/^(?:(?:and|but|then) )+/i, "");
+    if (!part) continue;
+    if (request.test(part) || staff.test(part) || /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
+        /^got it$/i.test(clauses.at(-1)!) || receiptSubjects(part).length || /[;—–]| - /.test(parts[i])) {
+      clauses.push(part);
+    } else {
+      // Keep lists such as "a screenshot, logs and a video" together.
+      clauses[clauses.length - 1] += parts[i] + part;
+    }
+  }
+  const addressed = clauses.findIndex(part => staff.test(part));
+  return addressed < 0 ? clauses : clauses.slice(0, addressed);
+}
+
 // Read the latest standalone instruction before truncation. A status update alone
 // does not override an explicit input label; a withdrawal or matched receipt does.
 function guestInstruction(full: string, screened = false, received = new Set<string>()) {
-  const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
   const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
-  const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
   // Keep the first step attached to its heading even across a blank line.
   const text = full.replace(/\b((?:steps )?to reproduce|reproduction steps):\n/gi, "$1: ");
   let staffQuestion: string | undefined;
@@ -250,24 +269,23 @@ function guestInstruction(full: string, screened = false, received = new Set<str
     }
     const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
     if (released.test(line)) return { reply: false, sentence, withdrawal: line };
-    const clauses = line.split(/[,;—–]| - |\s+but\s+/i).map(part => part.trim());
-    const subjects = advanceThanks.test(line) ? [] : clauses.flatMap(receiptSubjects);
-    const followUp = clauses.slice(1).map(part => part.replace(/^(?:but|and)\s+/i, ""))
-      .find((part, i) => request.test(part) && !staff.test(clauses[i]) &&
-        (subjects.length > 0 || /^please\s/i.test(part)));
-    if (line.endsWith("?") || (request.test(line) && !subjects.includes("reply")) || followUp) {
-      if (!requestAnswered(followUp || line, received)) return { reply: true, sentence: followUp || sentence };
-      answered ??= sentence;
-      continue;
-    }
-    if (clauses.some(part => /^got it[.!]*$/i.test(part))) return { reply: false, sentence };
-    if (subjects.length) {
-      for (const subject of subjects) {
-        received.add(subject);
-        // A specific receipt also satisfies an unqualified request, not the reverse.
-        received.add(subject.split(" ", 1)[0]);
+    const advance = advanceThanks.test(line);
+    for (const clause of requestClauses(line).reverse()) {
+      const subjects = advance ? [] : receiptSubjects(clause);
+      const question = clause.endsWith("?") || (line.endsWith("?") && /^(?:who|what|where|when|why|how|which)\b/i.test(clause));
+      if (question || (request.test(clause) && !subjects.length)) {
+        if (!requestAnswered(clause, received)) return { reply: true, sentence };
+        answered ??= sentence;
+      } else if (/^got it[.!]*$/i.test(clause)) {
+        return { reply: false, sentence };
+      } else if (subjects.length) {
+        for (const subject of subjects) {
+          received.add(subject);
+          // A specific receipt also satisfies an unqualified request, not the reverse.
+          received.add(subject.split(" ", 1)[0]);
+        }
+        receipt ??= sentence;
       }
-      receipt ??= sentence;
     }
   }
   if (answered) return { reply: false, sentence: answered };

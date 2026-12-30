@@ -418,6 +418,17 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(answeredBy(kitchen, "We received a video of the lobby.")?.guestReply).toBe(true);
   expect(answeredBy(kitchen, "We received a video of the kitchen.")?.guestReply).toBe(false);
   expect(answeredBy("Please send a video.", "We received a video from the lobby.")?.guestReply).toBe(false);
+  for (const body of ["Please send logs, then please upload a video.", "Please send logs; please send a video.",
+    "Please send logs and attach a video."]) {
+    expect(answeredBy(body, "Video received.")?.guestReply, body).toBe(true);
+    expect(answeredBy(body, "We received the logs and video.")?.guestReply, body).toBe(false);
+  }
+  const mixedAsk = "Could you confirm the room and send the logs?";
+  expect(answeredBy(mixedAsk, "Thanks for your reply.")?.guestReply).toBe(true);
+  expect(answeredBy(mixedAsk, "Logs received.")?.guestReply).toBe(true);
+  expect(answeredBy(mixedAsk, "Thanks for your reply. Logs received.")?.guestReply).toBe(false);
+  expect(decision("Please send the logs; thanks for your reply.").guestReply).toBe(true);
+  expect(answeredBy("Please send the logs; thanks for your reply.", "Logs received.")?.guestReply).toBe(false);
   expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
     ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
