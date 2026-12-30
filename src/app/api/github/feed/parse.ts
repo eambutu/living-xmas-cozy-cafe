@@ -228,7 +228,11 @@ function guestInstruction(full: string, screened = false) {
     const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
     if (released.test(line)) return { reply: false, sentence, withdrawal: line };
     if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
-    if (confirmsReceipt(line)) return { reply: false, sentence };
+    if (confirmsReceipt(line)) {
+      const followUp = line.split(/[,;—–]\s*(?:(?:but|and)\s+)?/i).slice(1).find(part => request.test(part));
+      if (followUp) return { reply: true, sentence: followUp };
+      return { reply: false, sentence };
+    }
   }
   if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
 }
