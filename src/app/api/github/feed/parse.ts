@@ -215,16 +215,18 @@ function deliverySubjects(list: string) {
   });
 }
 
+const delivery = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please )?(?:upload|post|send|share|attach|provide|reply with) (?:us )?(.+)$/i;
+
 function requestAnswered(line: string, received: Set<string>) {
   if (!received.size) return false;
   // Match the objects of delivery requests, not incidental words in a question.
-  const delivery = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please )?(?:upload|post|send|share|attach|provide|reply with) (?:us )?(.+)$/i;
   const objects = delivery.exec(line)?.[1];
   if (objects) return deliverySubjects(objects).every(item => item !== undefined && received.has(item));
   return received.has("answer") || received.has("reply");
 }
 
 function passiveSubjects(clause: string) {
+  if (delivery.test(clause)) return [];
   // Accept a time of delivery, but not a continuation such as "received later will be reviewed".
   const confirmation = /^(.+?) (?:was |were )?received(?: (?:this (?:morning|afternoon|evening)|last night|today|yesterday|earlier|just now|now))?[.!]*$/i;
   const list = confirmation.exec(clause)?.[1];
@@ -254,8 +256,9 @@ function requestClauses(line: string) {
     const part = normalize(parts[i + 1]);
     if (!part) continue;
     const previous = clauses[clauses.length - 1];
-    const separateReceipt = passiveSubjects(parts[i - 1].trim()).length > 0 ||
-      (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean));
+    // "Send a screenshot and the logs received yesterday" is one request.
+    const separateReceipt = !delivery.test(previous) && (passiveSubjects(parts[i - 1].trim()).length > 0 ||
+      (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean)));
     if (request.test(part) || staff.test(part) || (line.endsWith("?") && questionStart.test(part)) ||
         /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
         /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {
