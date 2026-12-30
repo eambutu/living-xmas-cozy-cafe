@@ -362,6 +362,11 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(decision("We have the screenshot, but please send the logs.").guestReply).toBe(true);
   expect(decision("Screenshot received; please share the logs.").guestReply).toBe(true);
   expect(decision("Builder, please share the logs.").guestReply).not.toBe(true);
+  const logs = { ...owner, body: "Please send the logs." };
+  const advance = { ...history[1], body: "Thanks for the logs in advance." };
+  const expected = parseDecisionNote([logs, advance], input);
+  expect(guestGuidance({ ...input, triageNote: expected }, false, [])?.reply).toBe(true);
+  expect(expected?.earlierRequest?.snippet).toBe(logs.body);
   expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
     ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),

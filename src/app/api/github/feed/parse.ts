@@ -202,7 +202,10 @@ export function parseTriageNoteWithFull(
   }
 }
 
+const advanceThanks = /\b(?:thanks|thank you)\b[^.!?]*\bin advance\b/i;
+
 function confirmsReceipt(sentence: string) {
+  if (advanceThanks.test(sentence)) return false;
   const receipt = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (?:the |your )?(?:screenshots?|details?|logs?|reply|answer|info(?:rmation)?)\b/i;
   const passive = /^(?:the |your )?(?:screenshots?|details?|logs?|reply|answer) (?:was |were )?received\b/i;
   return sentence.split(/[,;:—–]| - /).some(part => {
@@ -256,7 +259,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
     if (item.state === "closed" && full.endsWith("?")) continue;
     const instruction = guestInstruction(paragraphs);
     // A question for staff is not a withdrawal of a guest's pending request.
-    const carriesRequest = (!instruction || instruction.staffOnly) && continuing.test(full);
+    const carriesRequest = (!instruction || instruction.staffOnly) && (continuing.test(full) || advanceThanks.test(full));
     if (withdrawalsOnly) {
       if (item.state !== "open") break;
       if (carriesRequest) continue;
