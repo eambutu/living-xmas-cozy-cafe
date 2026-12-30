@@ -245,7 +245,8 @@ function requestClauses(line: string) {
     const part = normalize(parts[i + 1]);
     if (!part) continue;
     const previous = clauses[clauses.length - 1];
-    const separateReceipt = receiptSubjects(part).length && !deliverySubjects(previous).every(Boolean);
+    const separateReceipt = receiptSubjects(part).length > 0 &&
+      (receiptSubjects(previous).length > 0 || !deliverySubjects(previous).every(Boolean));
     if (request.test(part) || staff.test(part) || (line.endsWith("?") && questionStart.test(part)) ||
         /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
         /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {
