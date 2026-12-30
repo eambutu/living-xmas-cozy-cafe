@@ -233,7 +233,7 @@ function passiveSubjects(clause: string, requireAuxiliary = false) {
   if (!match || (requireAuxiliary && !match[2])) return [];
   const [, list, auxiliary] = match;
   // A relative clause like "the error you received" is part of the requested item.
-  if (!auxiliary && /\b(?:you|we|i|they|he|she|it)$/i.test(list)) return [];
+  if (/\b(?:that|which|who)$/i.test(list) || (!auxiliary && /\b(?:you|we|i|they|he|she|it)$/i.test(list))) return [];
   return deliverySubjects(list).filter(item => item !== undefined);
 }
 
