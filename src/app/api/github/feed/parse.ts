@@ -233,17 +233,21 @@ function receiptSubjects(clause: string) {
 }
 
 const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
+const questionStart = /^(?:who|what|where|when|why|how|which|is|are|was|were|do|does|did|have|has|had|can|could|will|would|should)\b/i;
 const request = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
 
 function requestClauses(line: string) {
   const parts = line.split(/([,;—–]| - | (?:and|but|then) )/i);
-  const clauses = [parts[0].trim()];
+  const normalize = (part: string) => part.trim().replace(/^(?:(?:and|but|then|also) )+/i, "")
+    .replace(/^(please|(?:can|could|would) you) also /i, "$1 ");
+  const clauses = [normalize(parts[0])];
   for (let i = 1; i < parts.length; i += 2) {
-    const part = parts[i + 1].trim().replace(/^(?:(?:and|but|then) )+/i, "");
+    const part = normalize(parts[i + 1]);
     if (!part) continue;
     const previous = clauses[clauses.length - 1];
     const separateReceipt = receiptSubjects(part).length && !deliverySubjects(previous).every(Boolean);
-    if (request.test(part) || staff.test(part) || /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
+    if (request.test(part) || staff.test(part) || (line.endsWith("?") && questionStart.test(part)) ||
+        /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
         /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {
       clauses.push(part);
     } else {
@@ -275,7 +279,7 @@ function guestInstruction(full: string, screened = false, received = new Set<str
     const advance = advanceThanks.test(line);
     for (const clause of requestClauses(line).reverse()) {
       const subjects = advance ? [] : receiptSubjects(clause);
-      const question = clause.endsWith("?") || (line.endsWith("?") && /^(?:who|what|where|when|why|how|which)\b/i.test(clause));
+      const question = clause.endsWith("?") || (line.endsWith("?") && questionStart.test(clause));
       if (question || (request.test(clause) && !subjects.length)) {
         if (!requestAnswered(clause, received)) return { reply: true, sentence };
         answered ??= sentence;

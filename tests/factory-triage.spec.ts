@@ -428,6 +428,14 @@ test("Factory guidance uses the latest public request and does not infer unclaim
     expect(answeredBy(body, "We received the logs and video.")?.guestReply, body).toBe(false);
   }
   const mixedAsk = "Could you confirm the room and send the logs?";
+  for (const question of ["Did it crash", "Is it still happening", "Can you reproduce this"]) {
+    const ask = question + ", and can you send the logs?";
+    expect(answeredBy(ask, "Logs received.")?.guestReply, ask).toBe(true);
+    expect(answeredBy(ask, "Logs received. Thanks for answering.")?.guestReply, ask).toBe(false);
+  }
+  const extra = "Please send the logs; also attach a video.";
+  expect(answeredBy(extra, "Logs received.")?.guestReply).toBe(true);
+  expect(answeredBy(extra, "Logs and video received.")?.guestReply).toBe(false);
   expect(answeredBy(mixedAsk, "Thanks for your reply.")?.guestReply).toBe(true);
   expect(answeredBy(mixedAsk, "Logs received.")?.guestReply).toBe(true);
   expect(answeredBy(mixedAsk, "Thanks for your reply. Logs received.")?.guestReply).toBe(false);
