@@ -245,6 +245,7 @@ function receiptSubjects(clause: string) {
 }
 
 const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
+const pendingDelivery = /(?:^|[,;—–-]\s*)(?:still )?(?:pending|missing|outstanding)[.!]*$/i;
 const questionStart = /^(?:who|what|where|when|why|how|which|is|are|was|were|do|does|did|have|has|had|can|could|will|would|should)\b/i;
 const request = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
 
@@ -257,6 +258,11 @@ function requestClauses(line: string) {
     const part = normalize(parts[i + 1]);
     if (!part) continue;
     const previous = clauses[clauses.length - 1];
+    if (pendingDelivery.test(part)) {
+      // A trailing status qualifies the item before it, even after "received".
+      clauses[clauses.length - 1] += " " + part;
+      continue;
+    }
     // "Send a screenshot and the logs received yesterday" is one request.
     const separateReceipt = !delivery.test(previous) && (passiveSubjects(parts[i - 1].trim()).length > 0 ||
       (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean)));
@@ -335,7 +341,8 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
     if (item.state === "closed" && full.endsWith("?")) continue;
     const instruction = guestInstruction(paragraphs, false, received);
     // A question for staff is not a withdrawal of a guest's pending request.
-    const carriesRequest = (!instruction || instruction.staffOnly) && (continuing.test(full) || advanceThanks.test(full));
+    const carriesRequest = (!instruction || instruction.staffOnly) &&
+      (continuing.test(full) || advanceThanks.test(full) || pendingDelivery.test(full));
     if (withdrawalsOnly) {
       if (item.state !== "open") break;
       if (carriesRequest) continue;

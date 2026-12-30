@@ -437,6 +437,10 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(answeredBy(errorRequest, "We received a screenshot of the error you received and the logs.")
     ?.guestReply).toBe(false);
   const lobbyReceipt = "Screenshot from the lobby received and ";
+  const pendingScreenshot = "Screenshot of the error the tester received yesterday, still pending.";
+  expect(answeredBy(both.body, pendingScreenshot)?.earlierRequest?.snippet).toBe(both.body);
+  expect(answeredBy(both.body, pendingScreenshot + " Logs received.")?.guestReply).toBe(true);
+  expect(answeredBy(logs.body, pendingScreenshot + " Logs received.")?.guestReply).toBe(false);
   expect(answeredBy(lobbyRequest, lobbyReceipt + "logs received.")?.guestReply).toBe(false);
   for (const time of ["this morning", "yesterday", "just now"]) {
     const receipt = "Screenshot received " + time;
