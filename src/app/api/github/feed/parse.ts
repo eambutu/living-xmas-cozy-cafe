@@ -202,26 +202,36 @@ export function parseTriageNoteWithFull(
   }
 }
 
-const advanceThanks = /\b(?:thanks|thank you)\b[^.!?]*\bin advance\b/i;
+const advanceThanks = /\b(?:thanks|thank you)\b[^.!?]{0,100}\bin advance\b/i;
 
-function confirmsReceipt(sentence: string) {
-  if (advanceThanks.test(sentence)) return false;
-  const receipt = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (?:the |your )?(?:screenshots?|details?|logs?|reply|answer|info(?:rmation)?)\b/i;
-  const passive = /^(?:the |your )?(?:screenshots?|details?|logs?|reply|answer) (?:was |were )?received\b/i;
-  return sentence.split(/[,;:—–]| - /).some(part => {
-    const clause = part.trim();
-    return receipt.test(clause) || passive.test(clause) || /^got it[.!]*$/i.test(clause);
+const subject = /\b(?:(screenshot|detail|log|answer)s?|(info)(?:rmation)?|(reply))\b/gi;
+
+function requestSubjects(text: string) {
+  return Array.from(text.matchAll(subject), match => (match[1] ?? match[2] ?? match[3]).toLowerCase());
+}
+
+function receiptSubjects(clause: string) {
+  if (advanceThanks.test(clause)) return [];
+  const active = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (.+)$/i;
+  const passive = /^(.+?) (?:was |were )?received\b/i;
+  const list = active.exec(clause)?.[1] ?? passive.exec(clause)?.[1];
+  if (!list) return [];
+  const parts = list.replace(/(?: now)?[.!]*$/i, "").split(/ and /i);
+  return parts.flatMap(part => {
+    const noun = part.replace(/^(?:the|your) /i, "");
+    return noun.match(subject)?.[0] === noun ? requestSubjects(noun) : [];
   });
 }
 
 // Read the latest standalone instruction before truncation. A status update alone
 // does not override an explicit input label; a withdrawal or receipt does.
-function guestInstruction(full: string, screened = false) {
+function guestInstruction(full: string, screened = false, received = new Set<string>()) {
   const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
   const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
   // Keep the first step attached to its heading even across a blank line.
   const text = full.replace(/\b((?:steps )?to reproduce|reproduction steps):\n/gi, "$1: ");
   let staffQuestion: string | undefined;
+  let receipt: string | undefined;
   for (const sentence of text.split(/\n|(?<=[.!?])\s+/).reverse()) {
     if (screened && filteredComment(sentence)) continue;
     if (/^@?(?:builders?|maintainers?|reviewers?|factory|devin)[,:]/i.test(sentence)) {
@@ -230,13 +240,22 @@ function guestInstruction(full: string, screened = false) {
     }
     const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
     if (released.test(line)) return { reply: false, sentence, withdrawal: line };
-    if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
-    if (confirmsReceipt(line)) {
-      const followUp = line.split(/[,;—–]\s*(?:(?:but|and)\s+)?/i).slice(1).find(part => request.test(part));
-      if (followUp) return { reply: true, sentence: followUp };
-      return { reply: false, sentence };
+    const clauses = line.split(/[,;—–]| - |\s+but\s+/i).map(part => part.trim());
+    const subjects = clauses.flatMap(receiptSubjects);
+    const followUp = subjects.length > 0 && clauses.slice(1)
+      .map(part => part.replace(/^(?:but|and)\s+/i, "")).find(part => request.test(part));
+    if (line.endsWith("?") || request.test(line) || followUp) {
+      const asked = requestSubjects((followUp || line).replace(/^(?:please )?reply\b/i, ""));
+      const answered = asked.length > 0 && asked.every(subject => received.has(subject));
+      return { reply: !answered, sentence: followUp || sentence };
+    }
+    if (clauses.some(part => /^got it[.!]*$/i.test(part))) return { reply: false, sentence };
+    if (subjects.length) {
+      for (const subject of subjects) received.add(subject);
+      receipt ??= sentence;
     }
   }
+  if (receipt) return { reply: false, sentence: receipt, receiptOnly: true };
   if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
 }
 
@@ -254,10 +273,12 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
   // Keep the dashboard's earlier instructions separate from the question
   // and timestamp used to deduplicate notifications.
   let latest: RoadmapItem["triageNote"];
+  // Walk backwards through receipts until we can compare them to the actual request.
+  const received = new Set<string>();
   const continuing = /^(?:(?:the |this )?(?:issue|task|idea|request) is |we['’]re )?(?:(?:still )?queued|still (?:pending|waiting|on hold|blocked)|waiting (?:on|for))\b/i;
   for (const { author, full, paragraphs, withdrawalsOnly } of trustedComments(comments, "decision")) {
     if (item.state === "closed" && full.endsWith("?")) continue;
-    const instruction = guestInstruction(paragraphs);
+    const instruction = guestInstruction(paragraphs, false, received);
     // A question for staff is not a withdrawal of a guest's pending request.
     const carriesRequest = (!instruction || instruction.staffOnly) && (continuing.test(full) || advanceThanks.test(full));
     if (withdrawalsOnly) {
@@ -266,10 +287,10 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
       if (!instruction?.withdrawal) break;
     }
     if (latest) {
-      // Never reach past an intervening confirmation for an old request.
       if (carriesRequest) continue;
       if (!instruction) break;
       latest.guestReply = instruction.reply;
+      if (instruction.receiptOnly) continue;
       if (instruction.reply) latest.earlierRequest = { author, snippet: instructionExcerpt(instruction.sentence) };
       break;
     }
@@ -278,7 +299,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
     if (instruction?.reply && !snippet.includes(instruction.sentence)) {
       latest.requestExcerpt = instructionExcerpt(instruction.sentence);
     }
-    if (item.state !== "open" || !carriesRequest) break;
+    if (item.state !== "open" || !(carriesRequest || instruction?.receiptOnly)) break;
   }
   return latest;
 }

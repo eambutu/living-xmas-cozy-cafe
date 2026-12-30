@@ -367,6 +367,20 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   const expected = parseDecisionNote([logs, advance], input);
   expect(guestGuidance({ ...input, triageNote: expected }, false, [])?.reply).toBe(true);
   expect(expected?.earlierRequest?.snippet).toBe(logs.body);
+  const screenshot = { ...history[1], body: "Queued. We have the screenshot." };
+  const later = { ...owner, updated_at: "2026-12-21T12:00:00Z", body: "Still queued." };
+  for (const comments of [[logs, screenshot], [logs, screenshot, later]]) {
+    const triageNote = parseDecisionNote(comments, input);
+    const guidance = guestGuidance({ ...input, triageNote }, false, []);
+    expect(guidance?.reply).toBe(true);
+    expect(guidance?.earlier?.snippet).toBe(logs.body);
+  }
+  const both = { ...owner, body: "Please send a screenshot and the logs." };
+  expect(parseDecisionNote([both, screenshot], input)?.guestReply).toBe(true);
+  const receivedLogs = { ...later, body: "Log received." };
+  expect(parseDecisionNote([both, screenshot, receivedLogs], input)?.guestReply).toBe(false);
+  expect(parseDecisionNote([logs, receivedLogs], input)?.guestReply).toBe(false);
+  expect(decision("Please send the logs. Screenshot received.").guestReply).toBe(true);
   expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
     ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
