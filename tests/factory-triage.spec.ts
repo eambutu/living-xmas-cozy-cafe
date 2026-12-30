@@ -102,6 +102,17 @@ test("Factory triage screens advertising even in trusted replies", () => {
   expect(parseTrustedQuestion(replies, true)).toBeUndefined();
   expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
   const input = { ...item, state: "open" as const, labels: ["status:needs-input"], dependsOn: [] };
+  const staleReceipt = [{ ...replies[0], body: "We have the screenshot." }, replies[1]];
+  const triageNote = parseDecisionNote(staleReceipt, input);
+  expect(triageNote).toBeUndefined();
+  expect(guestGuidance({ ...input, triageNote }, false, [])?.reply).toBe(true);
+  const receipt = { ...replies[0], updated_at: "2026-12-23T10:00:00Z", body: "Screenshot received." };
+  const waiting = { ...receipt, updated_at: "2026-12-24T10:00:00Z", body: "Still queued." };
+  for (const comments of [[receipt], [...replies, receipt], [...replies, receipt, waiting]]) {
+    const note = parseDecisionNote(comments, input);
+    expect(guestGuidance({ ...input, triageNote: note }, false, [])?.reply).toBe(true);
+    expect(note?.earlierRequest).toBeUndefined();
+  }
   const withdrawn = { ...owner, updated_at: "2026-12-20T12:00:00Z", body: "No reply needed." };
   const filtered = [replies[0], withdrawn, replies[1]];
   const safe = { ...input, triageNote: parseDecisionNote(filtered, input), attentionQuestion: parseTrustedQuestion(filtered) };
@@ -355,6 +366,133 @@ test("Factory guidance uses the latest public request and does not infer unclaim
     expect(guestGuidance({ ...hold, triageNote }, false, [])?.label).toBe("On hold");
   }
   expect(decision("Queued. We have the screenshot. Please send the log.").guestReply).toBe(true);
+  expect(decision("We have the screenshot, but please send the logs.").guestReply).toBe(true);
+  expect(decision("We have the screenshot from the tavern, but please send the logs.").guestReply).toBe(true);
+  expect(decision("We have the screenshot, Builder, please rerun CI.").guestReply).not.toBe(true);
+  expect(decision("Screenshot received; please share the logs.").guestReply).toBe(true);
+  expect(decision("Builder, please share the logs.").guestReply).not.toBe(true);
+  const logs = { ...owner, body: "Please send the logs." };
+  const advance = { ...history[1], body: "Thanks for the logs in advance." };
+  const expected = parseDecisionNote([logs, advance], input);
+  expect(guestGuidance({ ...input, triageNote: expected }, false, [])?.reply).toBe(true);
+  expect(expected?.earlierRequest?.snippet).toBe(logs.body);
+  const thanks = { ...advance, body: "Thanks for the screenshot, in advance." };
+  expect(parseDecisionNote([history[0], thanks], input)?.earlierRequest?.snippet).toBe(history[0].body);
+  const screenshot = { ...history[1], body: "Queued. We have the screenshot." };
+  const later = { ...owner, updated_at: "2026-12-21T12:00:00Z", body: "Still queued." };
+  for (const comments of [[logs, screenshot], [logs, screenshot, later]]) {
+    const triageNote = parseDecisionNote(comments, input);
+    const guidance = guestGuidance({ ...input, triageNote }, false, []);
+    expect(guidance?.reply).toBe(true);
+    expect(guidance?.earlier?.snippet).toBe(logs.body);
+  }
+  const both = { ...owner, body: "Please send a screenshot and the logs." };
+  expect(parseDecisionNote([both, screenshot], input)?.guestReply).toBe(true);
+  const receivedLogs = { ...later, body: "Log received." };
+  expect(parseDecisionNote([both, screenshot, receivedLogs], input)?.guestReply).toBe(false);
+  expect(parseDecisionNote([logs, receivedLogs], input)?.guestReply).toBe(false);
+  expect(decision("Please send the logs. Screenshot received.").guestReply).toBe(true);
+  const answeredBy = (body: string, update: string) =>
+    parseDecisionNote([{ ...owner, body }, { ...history[1], body: update }], input);
+  for (const update of ["Screenshot and crash dump received.", "Details of how to reproduce it were received."]) {
+    const triageNote = parseDecisionNote([both, { ...history[1], body: update }], issue);
+    expect.soft(guestGuidance({ ...issue, triageNote }, false, [])?.reply, update).toBe(true);
+  }
+  expect(answeredBy("Please send a screenshot.", "Screenshot and crash dump received.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send details of how to reproduce it.",
+    "Details of how to reproduce it were received.")?.guestReply).toBe(false);
+  for (const update of ["Thanks for your answer.", "Thanks for the reply!", "We received your answer.",
+    "Reply received.", "Thanks for answering!"]) {
+    expect(answeredBy("Which room?", update)?.guestReply).toBe(false);
+  }
+  expect(answeredBy("Please send logs.", "Thanks for your reply.")?.guestReply).toBe(true);
+  expect(answeredBy("Please send logs. Please send a screenshot.", "Screenshot received.")
+    ?.earlierRequest?.snippet).toBe("Please send logs.");
+  expect(answeredBy("Please send logs. Please send a screenshot.", "We have the screenshot and logs.")
+    ?.guestReply).toBe(false);
+  for (const body of [
+    "Please send a screenshot and video.",
+    "Please send the logs, video and screenshot.",
+    "Which room is shown in the screenshot?",
+    "Please confirm the room in the screenshot.",
+  ]) {
+    expect(answeredBy(body, "We have the screenshot and logs.")?.guestReply, body).toBe(true);
+  }
+  expect(answeredBy("Could you share a screenshot?", "Screenshot received.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send a screenshot and video.", "We have the screenshot and video.")
+    ?.guestReply).toBe(false);
+  const kitchen = "Please send a video of the kitchen.";
+  expect(answeredBy(kitchen, "We received a video of the lobby.")?.guestReply).toBe(true);
+  expect(answeredBy(kitchen, "We received a video of the kitchen.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send a video of the kitchen when you can.", "Video of the kitchen received.")
+    ?.guestReply).toBe(false);
+  expect(answeredBy("Please send a video.", "We received a video from the lobby.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send the screenshot and logs.", "Screenshot and logs received.")
+    ?.guestReply).toBe(false);
+  const lobbyRequest = "Please send a screenshot from the lobby and logs.";
+  expect(decision("No problem, please send logs.").guestReply).toBe(true);
+  expect(answeredBy(logs.body, "No problem, the logs were received.")?.guestReply).toBe(false);
+  expect(answeredBy(history[0].body, "Screenshot received. No logs received yet?")?.guestReply).toBe(true);
+  expect(answeredBy("No logs received yet?", "Logs received.")?.guestReply).toBe(false);
+  expect(answeredBy("No logs received yet?", "Thanks for your reply.")?.guestReply).toBe(true);
+  expect(answeredBy(both.body, "Screenshot for that was received.")?.guestReply).toBe(true);
+  expect(answeredBy("Please send a screenshot.", "Screenshot for that was received.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send a screenshot and the logs from the session that were received yesterday.",
+    "Screenshot received.")?.guestReply).toBe(true);
+  expect(answeredBy(logs.body, "No video, but logs were received.")?.guestReply).toBe(false);
+  for (const negative of ["No video, logs, or crash dump were received.", "Neither video nor logs were received.",
+    "No video or logs were received.", "No video and logs were received.", "We received no video, logs, or crash dump."]) {
+    expect.soft(answeredBy(both.body, "Screenshot received. " + negative)?.guestReply, negative).toBe(true);
+    expect.soft(answeredBy(logs.body, negative)?.guestReply, negative).toBe(true);
+  }
+  const errorRequest = "Please send a screenshot of the error you received and the logs.";
+  expect(answeredBy("Please send a screenshot and the logs received yesterday.",
+    "Screenshot received.")?.guestReply).toBe(true);
+  expect.soft(answeredBy("Please send a screenshot — still pending.",
+    "Screenshot received.")?.guestReply).toBe(false);
+  expect.soft(answeredBy("Please send the logs, the screenshot was received.",
+    "Logs received.")?.guestReply).toBe(false);
+  expect(answeredBy(errorRequest, "We received a screenshot of the error you received.")?.guestReply).toBe(true);
+  expect(answeredBy(errorRequest, "We received a screenshot of the error you received and the logs.")
+    ?.guestReply).toBe(false);
+  const lobbyReceipt = "Screenshot from the lobby received and ";
+  const pendingScreenshot = "Screenshot of the error the tester received yesterday, still pending.";
+  expect(answeredBy(both.body, pendingScreenshot)?.earlierRequest?.snippet).toBe(both.body);
+  expect(answeredBy(both.body, pendingScreenshot + " Logs received.")?.guestReply).toBe(true);
+  expect(answeredBy(logs.body, pendingScreenshot + " Logs received.")?.guestReply).toBe(false);
+  expect(answeredBy(lobbyRequest, lobbyReceipt + "logs received.")?.guestReply).toBe(false);
+  for (const time of ["this morning", "yesterday", "just now"]) {
+    const receipt = "Screenshot received " + time;
+    expect(answeredBy(both.body, receipt + ".")?.earlierRequest?.snippet, time).toBe(both.body);
+    expect(answeredBy(both.body, receipt + " and logs received.")?.guestReply, time).toBe(false);
+  }
+  for (const followUp of [
+    "logs received were from the wrong session.",
+    "logs received later will be reviewed separately.",
+  ]) {
+    const update = lobbyReceipt + followUp;
+    expect(answeredBy(lobbyRequest, update)?.guestReply, update).toBe(true);
+    expect(answeredBy("Please send a screenshot from the lobby.", update)?.guestReply, update).toBe(false);
+  }
+  for (const body of ["Please send logs, then please upload a video.", "Please send logs; please send a video.",
+    "Please send logs and attach a video."]) {
+    expect(answeredBy(body, "Video received.")?.guestReply, body).toBe(true);
+    expect(answeredBy(body, "We received the logs and video.")?.guestReply, body).toBe(false);
+  }
+  const mixedAsk = "Could you confirm the room and send the logs?";
+  for (const question of ["Did it crash", "Is it still happening", "Can you reproduce this"]) {
+    const ask = question + ", and can you send the logs?";
+    expect(answeredBy(ask, "Logs received.")?.guestReply, ask).toBe(true);
+    expect(answeredBy(ask, "Logs received. Thanks for answering.")?.guestReply, ask).toBe(false);
+  }
+  const extra = "Please send the logs; also attach a video.";
+  expect(answeredBy(extra, "Logs received.")?.guestReply).toBe(true);
+  expect(answeredBy(extra, "Logs and video received.")?.guestReply).toBe(false);
+  expect(answeredBy(mixedAsk, "Thanks for your reply.")?.guestReply).toBe(true);
+  expect(answeredBy(mixedAsk, "Logs received.")?.guestReply).toBe(true);
+  expect(answeredBy(mixedAsk, "Thanks for your reply. Logs received.")?.guestReply).toBe(false);
+  expect(decision("Please send the logs; thanks for your reply.").guestReply).toBe(true);
+  expect(answeredBy("Please send the logs; thanks for your reply.", "Logs received.")?.guestReply).toBe(false);
   expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
     ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
