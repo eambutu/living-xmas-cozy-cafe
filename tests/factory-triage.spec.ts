@@ -102,6 +102,10 @@ test("Factory triage screens advertising even in trusted replies", () => {
   expect(parseTrustedQuestion(replies, true)).toBeUndefined();
   expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
   const input = { ...item, state: "open" as const, labels: ["status:needs-input"], dependsOn: [] };
+  const staleReceipt = [{ ...replies[0], body: "We have the screenshot." }, replies[1]];
+  const triageNote = parseDecisionNote(staleReceipt, input);
+  expect(triageNote).toBeUndefined();
+  expect(guestGuidance({ ...input, triageNote }, false, [])?.reply).toBe(true);
   const withdrawn = { ...owner, updated_at: "2026-12-20T12:00:00Z", body: "No reply needed." };
   const filtered = [replies[0], withdrawn, replies[1]];
   const safe = { ...input, triageNote: parseDecisionNote(filtered, input), attentionQuestion: parseTrustedQuestion(filtered) };
@@ -355,6 +359,28 @@ test("Factory guidance uses the latest public request and does not infer unclaim
     expect(guestGuidance({ ...hold, triageNote }, false, [])?.label).toBe("On hold");
   }
   expect(decision("Queued. We have the screenshot. Please send the log.").guestReply).toBe(true);
+  expect(decision("We have the screenshot, but please send the logs.").guestReply).toBe(true);
+  expect(decision("Screenshot received; please share the logs.").guestReply).toBe(true);
+  expect(decision("Builder, please share the logs.").guestReply).not.toBe(true);
+  const logs = { ...owner, body: "Please send the logs." };
+  const advance = { ...history[1], body: "Thanks for the logs in advance." };
+  const expected = parseDecisionNote([logs, advance], input);
+  expect(guestGuidance({ ...input, triageNote: expected }, false, [])?.reply).toBe(true);
+  expect(expected?.earlierRequest?.snippet).toBe(logs.body);
+  const screenshot = { ...history[1], body: "Queued. We have the screenshot." };
+  const later = { ...owner, updated_at: "2026-12-21T12:00:00Z", body: "Still queued." };
+  for (const comments of [[logs, screenshot], [logs, screenshot, later]]) {
+    const triageNote = parseDecisionNote(comments, input);
+    const guidance = guestGuidance({ ...input, triageNote }, false, []);
+    expect(guidance?.reply).toBe(true);
+    expect(guidance?.earlier?.snippet).toBe(logs.body);
+  }
+  const both = { ...owner, body: "Please send a screenshot and the logs." };
+  expect(parseDecisionNote([both, screenshot], input)?.guestReply).toBe(true);
+  const receivedLogs = { ...later, body: "Log received." };
+  expect(parseDecisionNote([both, screenshot, receivedLogs], input)?.guestReply).toBe(false);
+  expect(parseDecisionNote([logs, receivedLogs], input)?.guestReply).toBe(false);
+  expect(decision("Please send the logs. Screenshot received.").guestReply).toBe(true);
   expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
     ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
