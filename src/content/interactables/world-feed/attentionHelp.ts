@@ -26,7 +26,7 @@ const rules: { match: RegExp; help: (m: RegExpMatchArray) => AttentionHelp }[] =
     help: m => ({ owner: "Maintainer", next: `#${m[1]} was turned down, so a maintainer rescopes or closes this.` }),
   },
   {
-    match: /^(?:PR #\d+ )?needs input$/i,
+    match: /^(?:(?:PR #\d+ )?needs input|Review public request)$/i,
     help: () => ({ owner: "Requester", next: "More detail was requested on GitHub. If you suggested this, open it and check if a reply is needed." }),
   },
   {

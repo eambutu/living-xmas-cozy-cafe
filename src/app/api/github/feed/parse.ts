@@ -131,9 +131,7 @@ export function parseComment(row: unknown) {
   const body = clean(stripCommentMarkdown(source), 8000);
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author)) return [];
-  for (const text of [body, plain]) {
-    if (unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text))) return [];
-  }
+  if (filteredComment(body) || filteredComment(plain)) return [];
   return [{ id: row.id, author, body }];
 }
 
@@ -145,7 +143,11 @@ function promotionalDecisionText(text: string) {
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
 }
 
-function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" = "latest") {
+function filteredComment(text: string) {
+  return unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text));
+}
+
+function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" | "decision") {
   if (!Array.isArray(comments)) return;
   const candidates: { row: Record<string, unknown>; time: number }[] = [];
   for (const entry of comments) {
@@ -158,18 +160,27 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
     candidates.push({ row: entry, time });
   }
   candidates.sort((a, b) => b.time - a.time);
+  let withdrawalsOnly = false;
   for (const { row, time } of candidates) {
     if (typeof row.body !== "string" || isAutomatedComment(row.body)) continue;
     const author = record(row.user) ? clean(row.user.login, 64) : "";
     if (!author || unsafe(author)) continue;
-    const full = clean(stripQuestionMarkdown(row.body), 2000);
+    const limit = mode === "decision" ? row.body.length : 2000;
+    const paragraphs = stripQuestionMarkdown(row.body).split(/(?:\r?\n[ \t]*){2,}/)
+      .map(part => clean(part, limit)).filter(Boolean).join("\n").slice(0, limit);
+    const full = paragraphs.replace(/\n/g, " ");
     if (!full) continue;
-    if (unsafePublicText(full) || promotionalDecisionText(full)) {
-      // Don't revive a stale question when the dashboard requires the latest reply.
+    if (filteredComment(full)) {
       if (mode === "latest") return;
+      if (mode === "decision") {
+        withdrawalsOnly = true;
+        // Only a standalone withdrawal can survive screening, never the original body.
+        const release = guestInstruction(paragraphs, true)?.withdrawal;
+        if (release) yield { row, time, author, full: release, paragraphs: release, withdrawalsOnly };
+      }
       continue;
     }
-    yield { row, time, author, full };
+    yield { row, time, author, full, paragraphs, withdrawalsOnly };
   }
 }
 
@@ -191,16 +202,78 @@ export function parseTriageNoteWithFull(
   }
 }
 
+function confirmsReceipt(sentence: string) {
+  const receipt = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (?:the |your )?(?:screenshots?|details?|logs?|reply|answer|info(?:rmation)?)\b/i;
+  const passive = /^(?:the |your )?(?:screenshots?|details?|logs?|reply|answer) (?:was |were )?received\b/i;
+  return sentence.split(/[,;:—–]| - /).some(part => {
+    const clause = part.trim();
+    return receipt.test(clause) || passive.test(clause) || /^got it[.!]*$/i.test(clause);
+  });
+}
+
+// Read the latest standalone instruction before truncation. A status update alone
+// does not override an explicit input label; a withdrawal or receipt does.
+function guestInstruction(full: string, screened = false) {
+  const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
+  const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
+  // Keep the first step attached to its heading even across a blank line.
+  const text = full.replace(/\b((?:steps )?to reproduce|reproduction steps):\n/gi, "$1: ");
+  let staffQuestion: string | undefined;
+  for (const sentence of text.split(/\n|(?<=[.!?])\s+/).reverse()) {
+    if (screened && filteredComment(sentence)) continue;
+    if (/^@?(?:builders?|maintainers?|reviewers?|factory|devin)[,:]/i.test(sentence)) {
+      if (sentence.endsWith("?")) staffQuestion = sentence;
+      continue;
+    }
+    const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
+    if (released.test(line)) return { reply: false, sentence, withdrawal: line };
+    if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
+    if (confirmsReceipt(line)) return { reply: false, sentence };
+  }
+  if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
+}
+
+function instructionExcerpt(sentence: string) {
+  const chars = Array.from(sentence);
+  if (chars.length <= 240) return sentence;
+  return chars.slice(0, 119).join("") + "…" + chars.slice(-120).join("");
+}
+
 export function parseTriageNote(comments: unknown, issueUrl: string): RoadmapItem["triageNote"] {
   return parseTriageNoteWithFull(comments, issueUrl)?.note;
 }
 
 export function parseDecisionNote(comments: unknown, item: RoadmapItem): RoadmapItem["triageNote"] {
-  // The notification feed prefers questions; the dashboard needs the latest reply.
-  for (const { author, full } of trustedComments(comments)) {
+  // Keep the dashboard's earlier instructions separate from the question
+  // and timestamp used to deduplicate notifications.
+  let latest: RoadmapItem["triageNote"];
+  const continuing = /^(?:(?:the |this )?(?:issue|task|idea|request) is |we['’]re )?(?:(?:still )?queued|still (?:pending|waiting|on hold|blocked)|waiting (?:on|for))\b/i;
+  for (const { author, full, paragraphs, withdrawalsOnly } of trustedComments(comments, "decision")) {
     if (item.state === "closed" && full.endsWith("?")) continue;
-    return { author, snippet: truncateSnippet(full, 240), url: item.url, hasQuestion: full.includes("?") };
+    const instruction = guestInstruction(paragraphs);
+    // A question for staff is not a withdrawal of a guest's pending request.
+    const carriesRequest = (!instruction || instruction.staffOnly) && continuing.test(full);
+    if (withdrawalsOnly) {
+      if (item.state !== "open") break;
+      if (carriesRequest) continue;
+      if (!instruction || instruction.reply || instruction.staffOnly) break;
+    }
+    if (latest) {
+      // Never reach past an intervening confirmation for an old request.
+      if (carriesRequest) continue;
+      if (!instruction) break;
+      latest.guestReply = instruction.reply;
+      if (instruction.reply) latest.earlierRequest = { author, snippet: instructionExcerpt(instruction.sentence) };
+      break;
+    }
+    const snippet = truncateSnippet(full, 240);
+    latest = { author, snippet, url: item.url, hasQuestion: full.includes("?"), guestReply: instruction?.reply };
+    if (instruction?.reply && !snippet.includes(instruction.sentence)) {
+      latest.requestExcerpt = instructionExcerpt(instruction.sentence);
+    }
+    if (item.state !== "open" || !carriesRequest) break;
   }
+  return latest;
 }
 
 export function parseTrustedQuestion(comments: unknown, requireQuestionMark = false): AttentionQuestion | undefined {

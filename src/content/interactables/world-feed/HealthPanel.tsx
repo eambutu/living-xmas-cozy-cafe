@@ -96,9 +96,10 @@ function IntakeSafety({ feed }: { feed: Feed }) {
 
 function Metrics({ feed }: { feed: Feed }) {
   const h = factoryHealth(feed);
-  const { linkedPulls } = factory(feed);
+  const { linkedPulls, dependencies } = factory(feed);
   const optimizations = h.optimizations.map(item => (
-    <TaskRow key={item.number} item={item} linkedPulls={linkedPulls.get(item.number)} />
+    <TaskRow key={item.number} item={item} linkedPulls={linkedPulls.get(item.number)}
+      dependencies={dependencies} />
   ));
   const metrics = [
     ["Merges / hr", h.rate, h.rateDetail],
