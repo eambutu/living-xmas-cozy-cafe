@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import { Scenery, useDeploymentRevision, type Model } from "@sdk";
 import type { Stop } from "./mail";
-import { blueprint, inspectionSlots, robotHead } from "./workshop";
+import { blueprint, robotHead, slots } from "./workshop";
 import { hologram } from "./hologram";
 
 const brass = "#e9ab52";
@@ -49,11 +49,11 @@ export function Projection({ id }: { id: Stop }) {
 
 function welder(m: Model) {
   m.add("drum", dark, [0, 0, 0], [0.21, 0.19, 0.21]);
-  m.rod("#ffb138", [0, 0, 0], [0, 0.92, -0.24], 0.127);
-  m.rod(dark, [-0.16, 0.92, -0.24], [0.16, 0.92, -0.24], 0.2);
-  m.rod(brass, [0, 0.92, -0.24], [0, 1.39, 0.53], 0.108);
-  m.add("drum", dark, [0, 1.26, 0.53], [0.13, 0.36, 0.13]);
-  m.add("glow", mint, [0, 1.03, 0.53], [0.09, 0.16, 0.09]);
+  m.rod("#ffb138", [0, 0, 0], [0, 1.07, 0], 0.127);
+  m.rod(dark, [0, 1.07, -0.16], [0, 1.07, 0.16], 0.18);
+  m.rod(brass, [0, 1.07, 0], [0.58, 1.43, 0.36], 0.108);
+  m.add("drum", dark, [0.58, 1.34, 0.36], [0.13, 0.26, 0.13]);
+  m.add("glow", mint, [0.58, 1.14, 0.36], [0.08, 0.15, 0.08]);
 }
 
 function scanner(m: Model) {
@@ -140,36 +140,46 @@ function Launch({ reduced, loader, work }: MachineCycle) {
   );
 }
 
-const arms = [-1, 1].flatMap(side => [-1, 1].flatMap(row => [1.14, 2.18].map(distance => ({
-  x: side * distance, z: row * 0.82, yaw: (row < 0 ? 0 : Math.PI) - side * 0.56,
-}))));
+function Workstation({ id, index, active, work }: {
+  id: "building" | "review"; index: number; active: boolean; work: RefObject<number>;
+}) {
+  const { position, scale } = slots[id][index];
+  const arm = useRef<Group>(null);
+  const scan = useRef<Group>(null);
+  useFrame(() => {
+    const phase = active && work.current ? work.current * 2.2 + index * 1.68 : 0;
+    if (arm.current) arm.current.rotation.x = Math.sin(phase) * 0.19;
+    if (scan.current) scan.current.position.y = 0.08 + (1 - Math.cos(phase)) * 0.52;
+  });
+  return (
+    <group name={id + "-slot:" + index} position={position} scale={scale}>
+      {id === "building" && (
+        <group ref={arm} name="welding-arm" position={[-0.86, 0, -0.36]}>
+          <Scenery build={welder} shadows={false} />
+        </group>
+      )}
+      {active && (
+        <group ref={scan} name={"scanner:" + id}>
+          <mesh rotation-x={Math.PI / 2}>
+            <torusGeometry args={[0.74, 0.018, 5, 24]} />
+            <meshBasicMaterial color={mint} />
+          </mesh>
+          {id === "review" && index === 0 && <group position-z={-0.33}><Scenery build={wand} shadows={false} /></group>}
+        </group>
+      )}
+    </group>
+  );
+}
 
-export function Machinery({ id, waiting, reduced, loader, work }: MachineCycle & { id: Stop; waiting: number }) {
+export function Machinery({ id, occupied, reduced, loader, work }: MachineCycle & { id: Stop; occupied: number }) {
   const head = useCallback((m: Model) => robotHead(m, id), [id]);
-  const stock = useCallback((m: Model) => {
-    if (id === "review") {
-      for (const [x, y, z] of inspectionSlots.slice(0, waiting)) {
-        m.group([x, y + 0.015, z], 0, () => hologram(m, "review"), 0.59);
-      }
-    }
-    if (id === "triage") {
-      for (const x of [-1.08, 1.08].slice(0, waiting)) m.group([x, 1.59, -0.24], 0, () => orb(m), 0.72);
-    }
-  }, [id, waiting]);
-  const rig = useRef<Group>(null!);
   const scan = useRef<Group>(null);
   const robot = useRef<Group>(null);
   useFrame(() => {
     const phase = work.current * 2.2;
     const stroke = (1 - Math.cos(phase)) / 2;
     if (robot.current) robot.current.rotation.x = 0.16 + stroke * 0.34;
-    if (scan.current) scan.current.position.y = id === "triage" ? 1.38 + stroke * 0.93 : 1.26 + stroke * 1.09;
-    if (id === "building") {
-      const tools = rig.current.children;
-      for (let i = 0; i < tools.length; i++) {
-        tools[i].rotation.x = phase ? Math.sin(phase + i * 1.68) * 0.32 : 0;
-      }
-    }
+    if (scan.current) scan.current.position.y = 1.38 + stroke * 0.93;
   });
   return (
     <>
@@ -177,24 +187,19 @@ export function Machinery({ id, waiting, reduced, loader, work }: MachineCycle &
         <torusGeometry args={[0.59, 0.057, 6, 24]} />
         <meshLambertMaterial color={brass} />
       </mesh>}
-      {id === "triage" && [-1, 0, 1].map(s => (
-        <mesh key={s} name="canister" position={[s * 1.08, s ? 1.59 : 1.78, s ? -0.24 : 0.33]} scale={s ? 0.72 : 1}>
+      {id === "triage" && slots.triage.map(({ position: [x, y, z], scale }) => (
+        <mesh key={x} name="canister" position={[x, y + 0.56 * scale, z]} scale={scale}>
           <cylinderGeometry args={[0.49, 0.49, 1.05, 16]} />
           <meshBasicMaterial color={mint} transparent depthWrite={false} opacity={0.2} />
         </mesh>
       ))}
-      {id === "building" && <group ref={rig} name="welders">
-        {arms.map(({ x, z, yaw }, i) => (
-          <group key={i} name="welding-arm" position={[x, 1.22, z]} rotation={[0, yaw, 0, "YXZ"]}>
-            <Scenery build={welder} shadows={false} />
-          </group>
-        ))}
-      </group>}
-      {(id === "triage" || id === "building" || id === "review") && (
+      {(id === "building" || id === "review") && slots[id].map((_, i) => (
+        <Workstation key={i} id={id} index={i} active={i < occupied} work={work} />
+      ))}
+      {id === "triage" && (
         <group ref={scan} name={"scanner:" + id}>
           <Scenery build={scanner} shadows={false} />
-          {id === "triage" && <Scenery build={lens} shadows={false} />}
-          {id === "review" && <Scenery build={wand} shadows={false} />}
+          <Scenery build={lens} shadows={false} />
         </group>
       )}
       {(id === "review" || id === "declined") && (
@@ -202,7 +207,6 @@ export function Machinery({ id, waiting, reduced, loader, work }: MachineCycle &
           <Scenery build={head} shadows={false} />
         </group>
       )}
-      {waiting > 0 && (id === "review" || id === "triage") && <Scenery build={stock} shadows={false} />}
       {id === "merged" && <Launch reduced={reduced} loader={loader} work={work} />}
     </>
   );
