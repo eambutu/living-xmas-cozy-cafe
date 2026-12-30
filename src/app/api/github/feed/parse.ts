@@ -225,12 +225,12 @@ function requestAnswered(line: string, received: Set<string>) {
   return received.has("answer") || received.has("reply");
 }
 
-function passiveSubjects(clause: string) {
+function passiveSubjects(clause: string, requireAuxiliary = false) {
   if (delivery.test(clause)) return [];
   // Accept a time of delivery, but not a continuation such as "received later will be reviewed".
   const confirmation = /^(.+?) (was |were )?received(?: (?:this (?:morning|afternoon|evening)|last night|today|yesterday|earlier|just now|now))?[.!]*$/i;
   const match = confirmation.exec(clause);
-  if (!match) return [];
+  if (!match || (requireAuxiliary && !match[2])) return [];
   const [, list, auxiliary] = match;
   // A relative clause like "the error you received" is part of the requested item.
   if (!auxiliary && /\b(?:you|we|i|they|he|she|it)$/i.test(list)) return [];
@@ -258,14 +258,17 @@ function requestClauses(line: string) {
     const part = normalize(parts[i + 1]);
     if (!part) continue;
     const previous = clauses[clauses.length - 1];
+    const requesting = delivery.test(previous);
     if (pendingDelivery.test(part)) {
-      // A trailing status qualifies the item before it, even after "received".
-      clauses[clauses.length - 1] += " " + part;
+      // "Still pending" rules out a receipt but doesn't change the requested object.
+      if (!requesting) clauses[clauses.length - 1] += " " + part;
       continue;
     }
-    // "Send a screenshot and the logs received yesterday" is one request.
-    const separateReceipt = !delivery.test(previous) && (passiveSubjects(parts[i - 1].trim()).length > 0 ||
-      (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean)));
+    // Inside a request, "logs received yesterday" is an object; "logs were received" is a clause.
+    const separateReceipt = requesting
+      ? passiveSubjects(part, true).length > 0
+      : passiveSubjects(parts[i - 1].trim()).length > 0 ||
+        (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean));
     if (request.test(part) || staff.test(part) || (line.endsWith("?") && questionStart.test(part)) ||
         /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
         /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {

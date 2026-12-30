@@ -433,6 +433,10 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   const errorRequest = "Please send a screenshot of the error you received and the logs.";
   expect(answeredBy("Please send a screenshot and the logs received yesterday.",
     "Screenshot received.")?.guestReply).toBe(true);
+  expect.soft(answeredBy("Please send a screenshot — still pending.",
+    "Screenshot received.")?.guestReply).toBe(false);
+  expect.soft(answeredBy("Please send the logs, the screenshot was received.",
+    "Logs received.")?.guestReply).toBe(false);
   expect(answeredBy(errorRequest, "We received a screenshot of the error you received.")?.guestReply).toBe(true);
   expect(answeredBy(errorRequest, "We received a screenshot of the error you received and the logs.")
     ?.guestReply).toBe(false);
