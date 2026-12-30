@@ -1,8 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
+import { sampleFeed } from "../src/sdk/worldFeed";
 import { observeWorld, project } from "./world";
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
+
+test.beforeEach(async ({ context }) => {
+  await context.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+});
 
 test("unavailable Idea Drop ends the tour instead of repeating the last hint", async ({ page }) => {
   await page.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: ["idea-intake"] } }));

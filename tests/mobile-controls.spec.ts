@@ -2,12 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Mesh, MeshBasicMaterial } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
+import { sampleFeed } from "../src/sdk/worldFeed";
 import { pauseBeforeWalking, observeWorld, project } from "./world";
 
 async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
+  await page.route("**/api/github/feed", (route) => route.fulfill({ json: sampleFeed }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position, rotationY: 0, name: "Maple",

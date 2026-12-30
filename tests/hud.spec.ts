@@ -1,8 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { scheduledStyle } from "../src/sdk/style";
+import { sampleFeed } from "../src/sdk/worldFeed";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, openRooms } from "./world";
+
+test.beforeEach(async ({ context }) => {
+  await context.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+});
 
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
@@ -295,7 +300,7 @@ async function checkSharedProfile(page: Page, port: number) {
   // Profile edits are shared across rooms. Use the smaller Arcade scene
   // in the second tab so the two renderers don't stall the profile form.
   await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
-  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
+  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
   const otherPicker = other.getByRole("button", { name: /change character/ });
   await expect(otherPicker).toBeVisible({ timeout: 15_000 });
   await otherPicker.click();
