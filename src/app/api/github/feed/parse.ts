@@ -206,10 +206,11 @@ const advanceThanks = /\b(?:thanks|thank you)\b[^.!?]{0,100}\bin advance\b/i;
 
 function deliverySubjects(list: string) {
   return list.replace(/(?: now)?[.!?]*$/i, "").split(/,\s*(?:and\s+)?| and /i).map(part => {
-    const noun = part.replace(/^(?:a|an|the|your|some) /i, "").split(/ (?:from|of|for) /i, 1)[0];
-    if (/^info(?:rmation)?$/i.test(noun)) return "info";
-    if (/^reply$/i.test(noun)) return "reply";
-    return /^(screenshot|video|detail|log|answer)s?$/i.exec(noun)?.[1].toLowerCase();
+    const noun = part.toLowerCase().replace(/^(?:a|an|the|your|some) /, "");
+    const match = /^(screenshots?|videos?|details?|logs?|answers?|reply|info(?:rmation)?)( (?:from|of|for) .+)?$/.exec(noun);
+    if (!match) return undefined;
+    const kind = match[1].replace(/s$/, "").replace("information", "info");
+    return kind + (match[2] ?? "");
   });
 }
 
@@ -261,7 +262,11 @@ function guestInstruction(full: string, screened = false, received = new Set<str
     }
     if (clauses.some(part => /^got it[.!]*$/i.test(part))) return { reply: false, sentence };
     if (subjects.length) {
-      for (const subject of subjects) received.add(subject);
+      for (const subject of subjects) {
+        received.add(subject);
+        // A specific receipt also satisfies an unqualified request, not the reverse.
+        received.add(subject.split(" ", 1)[0]);
+      }
       receipt ??= sentence;
     }
   }
