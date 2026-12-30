@@ -776,10 +776,10 @@ export function screenVisitorText(value: unknown, min: number, max: number): Scr
 function realMoneyPrice(text: string) {
   // Only the position of an amount matters, not its numeric value.
   const amounts = text.replace(numberWord, "0").replace(/\d+(?:[.,\s-]+\d+)*/g, "0");
-  if (/\p{Sc}\s*0|0\s*(?:\p{Sc}|(?:usd|eur|gbp|aud|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp|cad|aud)\s*0/u.test(amounts)) return true;
-  // A sales word elsewhere doesn't turn a carrying capacity or CAD model into a price.
-  return /\b(?:for|at|only|just|from|now|costs?|pay|save|price[d:]?)\s+0\s*(?:pounds?|cad)\b(?!\s+of\b)/.test(amounts) ||
-    /\b(?:is|are)\s+0\s*(?:pounds?|cad)\s+(?:each|apiece|per|a pair)\b/.test(amounts);
+  if (/\p{Sc}\s*0|0\s*(?:\p{Sc}|(?:usd|eur|gbp|aud|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp|cad|aud)\s*0|\b0\s*cad\b(?!\s+(?:models?|files?|drawings?|parts?|plans?|sketches?|designs?|tools?|software|blueprints?|renders?|exports?|imports?|meshes?|objects?|props?)\b)/u.test(amounts)) return true;
+  // A sales word elsewhere doesn't turn a carrying capacity into a price.
+  return /\b(?:for|at|only|just|from|now|costs?|pay|save|price[d:]?)\s+0\s*pounds?\b(?!\s+of\b)/.test(amounts) ||
+    /\b(?:is|are)\s+0\s*pounds?\s+(?:each|apiece|per|a pair)\b/.test(amounts);
 }
 
 // Review-tier signals: ambiguous or higher-risk product/safety requests that

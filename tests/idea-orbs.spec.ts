@@ -135,7 +135,7 @@ test("parseIssue exposes screened full idea text and hides edited body spam beyo
   expect(injected.hideIdeaPreview).toBe(true);
   expect(injected.ideaText).toBeUndefined();
 
-  const cadOffer = visitor(204, now, snippet, longIdea + " Buy winter coats for 20 CAD.");
+  const cadOffer = visitor(204, now, snippet, longIdea + " Acme winter coats: 20 CAD.");
   expect(cadOffer.hideIdeaPreview).toBe(true);
   expect(cadOffer.ideaText).toBeUndefined();
 
