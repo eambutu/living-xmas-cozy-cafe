@@ -223,7 +223,7 @@ function receiptSubjects(clause: string) {
 }
 
 // Read the latest standalone instruction before truncation. A status update alone
-// does not override an explicit input label; a withdrawal or receipt does.
+// does not override an explicit input label; a withdrawal or matched receipt does.
 function guestInstruction(full: string, screened = false, received = new Set<string>()) {
   const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
   const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
@@ -256,7 +256,7 @@ function guestInstruction(full: string, screened = false, received = new Set<str
       receipt ??= sentence;
     }
   }
-  if (receipt) return { reply: false, sentence: receipt, receiptOnly: true };
+  if (receipt) return { reply: undefined, sentence: receipt, receiptOnly: true };
   if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
 }
 
