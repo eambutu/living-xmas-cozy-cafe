@@ -251,7 +251,8 @@ const questionStart = /^(?:who|what|where|when|why|how|which|is|are|was|were|do|
 const request = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
 
 function requestClauses(line: string) {
-  const parts = line.split(/([,;—–]| - | (?:and|but|then) )/i);
+  const parts = line.replace(/^no (?:problem|worries|trouble|rush|sweat|bother)[,;:—–!-]\s*/i, "")
+    .split(/([,;—–]| - | (?:and|but|then) )/i);
   const normalize = (part: string) => part.trim().replace(/^(?:(?:and|but|then|also) )+/i, "")
     .replace(/^(please|(?:can|could|would) you) also /i, "$1 ");
   const clauses = [normalize(parts[0])];
@@ -305,18 +306,15 @@ function guestInstruction(full: string, screened = false, received = new Set<str
     if (released.test(line)) return { reply: false, sentence, withdrawal: line };
     const advance = advanceThanks.test(line);
     for (const clause of requestClauses(line).reverse()) {
-      if (negatedList.test(clause) && /\b(?:got|received|have)\b/i.test(clause)) {
-        receipt ??= sentence;
-        continue;
-      }
-      const subjects = advance ? [] : receiptSubjects(clause);
+      const negative = negatedList.test(clause) && /\b(?:got|received|have)\b/i.test(clause);
+      const subjects = advance || negative ? [] : receiptSubjects(clause);
       const question = clause.endsWith("?") || (line.endsWith("?") && questionStart.test(clause));
       if (question || (request.test(clause) && !subjects.length)) {
         if (!requestAnswered(clause, received)) return { reply: true, sentence };
         answered ??= sentence;
       } else if (/^got it[.!]*$/i.test(clause)) {
         return { reply: false, sentence };
-      } else if (subjects.length) {
+      } else if (negative || subjects.length) {
         for (const subject of subjects) {
           received.add(subject);
           // A specific receipt also satisfies an unqualified request, not the reverse.
