@@ -228,12 +228,13 @@ function requestAnswered(line: string, received: Set<string>) {
 function passiveSubjects(clause: string) {
   if (delivery.test(clause)) return [];
   // Accept a time of delivery, but not a continuation such as "received later will be reviewed".
-  const confirmation = /^(.+?) (?:was |were )?received(?: (?:this (?:morning|afternoon|evening)|last night|today|yesterday|earlier|just now|now))?[.!]*$/i;
-  const list = confirmation.exec(clause)?.[1];
+  const confirmation = /^(.+?) (was |were )?received(?: (?:this (?:morning|afternoon|evening)|last night|today|yesterday|earlier|just now|now))?[.!]*$/i;
+  const match = confirmation.exec(clause);
+  if (!match) return [];
+  const [, list, auxiliary] = match;
   // A relative clause like "the error you received" is part of the requested item.
-  if (!list || /\b(?:you|we|i|they|he|she|it)$/i.test(list)) return [];
-  const subjects = deliverySubjects(list);
-  return subjects.every(item => item !== undefined) ? subjects : [];
+  if (!auxiliary && /\b(?:you|we|i|they|he|she|it)$/i.test(list)) return [];
+  return deliverySubjects(list).filter(item => item !== undefined);
 }
 
 function receiptSubjects(clause: string) {

@@ -394,6 +394,13 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(decision("Please send the logs. Screenshot received.").guestReply).toBe(true);
   const answeredBy = (body: string, update: string) =>
     parseDecisionNote([{ ...owner, body }, { ...history[1], body: update }], input);
+  for (const update of ["Screenshot and crash dump received.", "Details of how to reproduce it were received."]) {
+    const triageNote = parseDecisionNote([both, { ...history[1], body: update }], issue);
+    expect.soft(guestGuidance({ ...issue, triageNote }, false, [])?.reply, update).toBe(true);
+  }
+  expect(answeredBy("Please send a screenshot.", "Screenshot and crash dump received.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send details of how to reproduce it.",
+    "Details of how to reproduce it were received.")?.guestReply).toBe(false);
   for (const update of ["Thanks for your answer.", "Thanks for the reply!", "We received your answer.",
     "Reply received.", "Thanks for answering!"]) {
     expect(answeredBy("Which room?", update)?.guestReply).toBe(false);
