@@ -211,14 +211,13 @@ function requestSubjects(text: string) {
 }
 
 function receiptSubjects(clause: string) {
-  if (advanceThanks.test(clause)) return [];
   const active = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (.+)$/i;
   const passive = /^(.+?) (?:was |were )?received\b/i;
   const list = active.exec(clause)?.[1] ?? passive.exec(clause)?.[1];
   if (!list) return [];
   const parts = list.replace(/(?: now)?[.!]*$/i, "").split(/ and /i);
   return parts.flatMap(part => {
-    const noun = part.replace(/^(?:the|your) /i, "");
+    const noun = part.replace(/^(?:the|your) /i, "").split(/ (?:from|of|for) /i, 1)[0];
     return noun.match(subject)?.[0] === noun ? requestSubjects(noun) : [];
   });
 }
@@ -226,6 +225,7 @@ function receiptSubjects(clause: string) {
 // Read the latest standalone instruction before truncation. A status update alone
 // does not override an explicit input label; a withdrawal or receipt does.
 function guestInstruction(full: string, screened = false, received = new Set<string>()) {
+  const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
   const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
   const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
   // Keep the first step attached to its heading even across a blank line.
@@ -234,16 +234,17 @@ function guestInstruction(full: string, screened = false, received = new Set<str
   let receipt: string | undefined;
   for (const sentence of text.split(/\n|(?<=[.!?])\s+/).reverse()) {
     if (screened && filteredComment(sentence)) continue;
-    if (/^@?(?:builders?|maintainers?|reviewers?|factory|devin)[,:]/i.test(sentence)) {
+    if (staff.test(sentence)) {
       if (sentence.endsWith("?")) staffQuestion = sentence;
       continue;
     }
     const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
     if (released.test(line)) return { reply: false, sentence, withdrawal: line };
     const clauses = line.split(/[,;—–]| - |\s+but\s+/i).map(part => part.trim());
-    const subjects = clauses.flatMap(receiptSubjects);
-    const followUp = subjects.length > 0 && clauses.slice(1)
-      .map(part => part.replace(/^(?:but|and)\s+/i, "")).find(part => request.test(part));
+    const subjects = advanceThanks.test(line) ? [] : clauses.flatMap(receiptSubjects);
+    const followUp = clauses.slice(1).map(part => part.replace(/^(?:but|and)\s+/i, ""))
+      .find((part, i) => request.test(part) && !staff.test(clauses[i]) &&
+        (subjects.length > 0 || /^please\s/i.test(part)));
     if (line.endsWith("?") || request.test(line) || followUp) {
       const asked = requestSubjects((followUp || line).replace(/^(?:please )?reply\b/i, ""));
       const answered = asked.length > 0 && asked.every(subject => received.has(subject));

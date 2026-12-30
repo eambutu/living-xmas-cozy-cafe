@@ -360,6 +360,8 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   }
   expect(decision("Queued. We have the screenshot. Please send the log.").guestReply).toBe(true);
   expect(decision("We have the screenshot, but please send the logs.").guestReply).toBe(true);
+  expect(decision("We have the screenshot from the tavern, but please send the logs.").guestReply).toBe(true);
+  expect(decision("We have the screenshot, Builder, please rerun CI.").guestReply).not.toBe(true);
   expect(decision("Screenshot received; please share the logs.").guestReply).toBe(true);
   expect(decision("Builder, please share the logs.").guestReply).not.toBe(true);
   const logs = { ...owner, body: "Please send the logs." };
@@ -367,6 +369,8 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   const expected = parseDecisionNote([logs, advance], input);
   expect(guestGuidance({ ...input, triageNote: expected }, false, [])?.reply).toBe(true);
   expect(expected?.earlierRequest?.snippet).toBe(logs.body);
+  const thanks = { ...advance, body: "Thanks for the screenshot, in advance." };
+  expect(parseDecisionNote([history[0], thanks], input)?.earlierRequest?.snippet).toBe(history[0].body);
   const screenshot = { ...history[1], body: "Queued. We have the screenshot." };
   const later = { ...owner, updated_at: "2026-12-21T12:00:00Z", body: "Still queued." };
   for (const comments of [[logs, screenshot], [logs, screenshot, later]]) {
