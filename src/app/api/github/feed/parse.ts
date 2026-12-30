@@ -205,7 +205,8 @@ export function parseTriageNoteWithFull(
 const advanceThanks = /\b(?:thanks|thank you)\b[^.!?]{0,100}\bin advance\b/i;
 
 function deliverySubjects(list: string) {
-  return list.replace(/(?: now)?[.!?]*$/i, "").split(/,\s*(?:and\s+)?| and /i).map(part => {
+  const items = list.replace(/(?:,? (?:now|please|when(?:ever)? you can|when possible|if possible))?[.!?]*$/i, "");
+  return items.split(/,\s*(?:and\s+)?| and /i).map(part => {
     const noun = part.toLowerCase().replace(/^(?:a|an|the|your|some) /, "");
     const match = /^(screenshots?|videos?|details?|logs?|answers?|reply|info(?:rmation)?)( (?:from|of|for) .+)?$/.exec(noun);
     if (!match) return undefined;

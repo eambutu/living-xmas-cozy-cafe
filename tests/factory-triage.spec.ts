@@ -417,6 +417,8 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   const kitchen = "Please send a video of the kitchen.";
   expect(answeredBy(kitchen, "We received a video of the lobby.")?.guestReply).toBe(true);
   expect(answeredBy(kitchen, "We received a video of the kitchen.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send a video of the kitchen when you can.", "Video of the kitchen received.")
+    ?.guestReply).toBe(false);
   expect(answeredBy("Please send a video.", "We received a video from the lobby.")?.guestReply).toBe(false);
   for (const body of ["Please send logs, then please upload a video.", "Please send logs; please send a video.",
     "Please send logs and attach a video."]) {
