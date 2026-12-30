@@ -4,6 +4,14 @@ import { useEffect, useRef } from "react";
 import { useWorldContext } from "../../WorldContext";
 import { setSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
+function closeAndRestoreFocus(ideaNumber: number) {
+  setSelectedIdea(null);
+  requestAnimationFrame(() => {
+    const orb = document.querySelector<HTMLElement>(`[data-idea-orb="${ideaNumber}"]`);
+    orb?.focus({ preventScroll: true });
+  });
+}
+
 export function IdeaOrbDialog() {
   const idea = useSelectedIdea();
   const { nowTick } = useWorldContext();
@@ -11,6 +19,7 @@ export function IdeaOrbDialog() {
 
   useEffect(() => {
     if (!idea) return;
+    const ideaNumber = idea.number;
     function dismiss(event: PointerEvent) {
       const target = event.target as Node | null;
       if (card.current?.contains(target)) return;
@@ -20,7 +29,7 @@ export function IdeaOrbDialog() {
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.stopPropagation();
-        setSelectedIdea(null);
+        closeAndRestoreFocus(ideaNumber);
       }
     }
     document.addEventListener("pointerdown", dismiss);
@@ -60,7 +69,7 @@ export function IdeaOrbDialog() {
           autoFocus
           aria-label="Close"
           title="Close"
-          onClick={() => setSelectedIdea(null)}
+          onClick={() => closeAndRestoreFocus(idea.number)}
           className="menu-close shrink-0"
         >
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.8">
@@ -68,7 +77,7 @@ export function IdeaOrbDialog() {
           </svg>
         </button>
       </div>
-      <div className="menu-paper min-h-0 flex-1 overflow-y-auto overscroll-contain !pt-3.5 !pb-4">
+      <div tabIndex={0} className="menu-paper min-h-0 flex-1 overflow-y-auto overscroll-contain !pt-3.5 !pb-4">
         <p dir="auto" className="wrap-anywhere text-sm leading-relaxed text-[#40261b]">
           {fullText}
         </p>
