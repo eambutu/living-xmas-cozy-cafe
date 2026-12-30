@@ -245,9 +245,11 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(card).toBeHidden();
   await expect(dialog).toBeHidden();
   await expect(orbLabel).toBeVisible();
+  await expect(orbLabel).toBeInViewport({ ratio: 1 });
   await expect(orbLabel).toHaveText("Change requested by Juniper, 2 minutes ago");
   await expect(orbLabel).not.toContainText(/private|deadbeef|tavern|factory/i);
   await expect(secondOrbLabel).toBeVisible();
+  await expect(secondOrbLabel).toBeInViewport({ ratio: 1 });
   await expect(secondOrbLabel).toHaveText(/^Change requested by Guest, \d+ seconds? ago$/);
   await orb.hover();
   await expect(orbLabel).toBeHidden();
@@ -269,6 +271,7 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(dialog).toBeVisible();
   await expect(card).toBeHidden();
   await expect(orbLabel).toBeHidden();
+  await expect(secondOrbLabel).toBeHidden();
   await expect(dialog).toContainText("Change requested by Juniper, 2 minutes ago");
   await expect(dialog).toContainText(longIdea);
   await expect(dialog).not.toContainText(/private|deadbeef|tavern|factory/i);
@@ -280,6 +283,7 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(dialog).toBeHidden();
   await expect(secondOrb).toBeFocused();
   await expect(orbLabel).toBeVisible();
+  await expect(secondOrbLabel).toBeVisible();
 
   await orb.click();
   await expect(dialog).toBeVisible();

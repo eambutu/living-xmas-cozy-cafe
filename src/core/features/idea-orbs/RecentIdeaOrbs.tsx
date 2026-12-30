@@ -36,11 +36,12 @@ function labelPosition(object: Object3D, camera: Camera, { width, height }: { wi
   return [Math.max(insetX, Math.min(width - insetX, x)), above ? topY : bottomY];
 }
 
-function IdeaOrb({ idea, age, interactive, selected }: {
+function IdeaOrb({ idea, age, interactive, selected, showLabel }: {
   idea: RecentIdea;
   age: number;
   interactive: boolean;
   selected: boolean;
+  showLabel: boolean;
 }) {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
@@ -50,7 +51,7 @@ function IdeaOrb({ idea, age, interactive, selected }: {
   const labelId = "recent-idea-label-" + idea.number;
   const highlighted = previewing || selected;
   const showTooltip = interactive && previewing && !selected;
-  const showGroundLabel = interactive && !showTooltip && !selected;
+  const showGroundLabel = showLabel && !showTooltip;
   const hasMore = !!idea.fullText && idea.fullText !== idea.text;
 
   useEffect(() => {
@@ -129,7 +130,7 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   wisp: number;
   onDone: () => void;
 }) {
-  const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt } = useWorldContext();
+  const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt, selectedGuestId } = useWorldContext();
   const basement = activeRoom.slug === "basement";
   const anchor = basement && ideaIntake ? ideaIntake.position : activeRoom.spawnPosition;
   const feed = useWorldFeed(!!worldFeed);
@@ -168,6 +169,7 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
 
   const landing = spots.find(({ idea }) => idea.number === local[0]?.number);
   const interactive = !activeInteractableSlug && !activePortalPrompt;
+  const labelsVisible = interactive && !selectedIdea && !selectedGuestId;
   return (
     <>
       {wisp > 0 && <IdeaWisp key={wisp} actor={actor} floor={floor} basement={basement}
@@ -179,6 +181,7 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
             age={now - idea.created}
             interactive={interactive}
             selected={selectedIdea?.number === idea.number}
+            showLabel={labelsVisible}
           />
         </group>
       ))}
