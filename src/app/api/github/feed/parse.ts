@@ -131,9 +131,7 @@ export function parseComment(row: unknown) {
   const body = clean(stripCommentMarkdown(source), 8000);
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author)) return [];
-  for (const text of [body, plain]) {
-    if (unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text))) return [];
-  }
+  if (filteredComment(body) || filteredComment(plain)) return [];
   return [{ id: row.id, author, body }];
 }
 
@@ -143,6 +141,10 @@ const couponOffer = /\b(?:use|enter|apply|redeem|claim)\W+(?:(?:our|my|your|the|
 function promotionalDecisionText(text: string) {
   const words = fold(text).replace(/[^\p{L}\p{N}]+/gu, " ");
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
+}
+
+function filteredComment(text: string) {
+  return unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text));
 }
 
 function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" | "decision") {
@@ -168,10 +170,14 @@ function* trustedComments(comments: unknown, mode: "closing" | "latest" | "quest
       .map(part => clean(part, limit)).filter(Boolean).join("\n").slice(0, limit);
     const full = paragraphs.replace(/\n/g, " ");
     if (!full) continue;
-    if (unsafePublicText(full) || promotionalDecisionText(full) || couponOffer.test(fold(full))) {
+    if (filteredComment(full)) {
       if (mode === "latest") return;
-      // A filtered update cannot reopen a request or erase an explicit withdrawal.
-      if (mode === "decision") withdrawalsOnly = true;
+      if (mode === "decision") {
+        withdrawalsOnly = true;
+        // Only a standalone withdrawal can survive screening, never the original body.
+        const release = guestInstruction(paragraphs, true)?.withdrawal;
+        if (release) yield { row, time, author, full: release, paragraphs: release, withdrawalsOnly };
+      }
       continue;
     }
     yield { row, time, author, full, paragraphs, withdrawalsOnly };
@@ -207,19 +213,20 @@ function confirmsReceipt(sentence: string) {
 
 // Read the latest standalone instruction before truncation. A status update alone
 // does not override an explicit input label; a withdrawal or receipt does.
-function guestInstruction(full: string) {
+function guestInstruction(full: string, screened = false) {
   const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
   const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
   // Keep the first step attached to its heading even across a blank line.
   const text = full.replace(/\b((?:steps )?to reproduce|reproduction steps):\n/gi, "$1: ");
   let staffQuestion: string | undefined;
   for (const sentence of text.split(/\n|(?<=[.!?])\s+/).reverse()) {
+    if (screened && filteredComment(sentence)) continue;
     if (/^@?(?:builders?|maintainers?|reviewers?|factory|devin)[,:]/i.test(sentence)) {
       if (sentence.endsWith("?")) staffQuestion = sentence;
       continue;
     }
     const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
-    if (released.test(line)) return { reply: false, sentence };
+    if (released.test(line)) return { reply: false, sentence, withdrawal: line };
     if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
     if (confirmsReceipt(line)) return { reply: false, sentence };
   }

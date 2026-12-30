@@ -114,6 +114,17 @@ test("Factory triage screens advertising even in trusted replies", () => {
   const offer = { ...owner, body: "Garden path. ".repeat(170) + "Can you redeem your voucher?" };
   expect(parseDecisionNote([offer], input)).toBeUndefined();
   expect(parseDecisionNote([offer, queued], input)?.earlierRequest).toBeUndefined();
+  for (const body of ["Redeem your voucher. No reply needed.", "No reply needed.\n\nCan you redeem your voucher?"]) {
+    const comments = [replies[0], { ...owner, body }];
+    const triageNote = parseDecisionNote(comments, input);
+    expect(guestGuidance({ ...input, triageNote, attentionQuestion: parseTrustedQuestion(comments) }, false, [])?.reply)
+      .toBeFalsy();
+    expect(triageNote?.snippet).toBe("No reply needed.");
+    expect(parseDecisionNote([...comments, queued], input)?.guestReply).toBe(false);
+    expect(parseTrustedQuestion(comments, true)).toBeUndefined();
+  }
+  expect(parseDecisionNote([{ ...owner, body: "No reply needed. Redeem your voucher. Which room?" }], input))
+    .toBeUndefined();
   expect(parseDecisionNote([{ ...owner, body: "Approved for the café." }], item)?.snippet).toBe("Approved for the café.");
   const promoAlert = parseRegressionAlert([{
     ...owner,
