@@ -435,6 +435,8 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(answeredBy(history[0].body, "Screenshot received. No logs received yet?")?.guestReply).toBe(true);
   expect(answeredBy("No logs received yet?", "Logs received.")?.guestReply).toBe(false);
   expect(answeredBy("No logs received yet?", "Thanks for your reply.")?.guestReply).toBe(true);
+  expect(answeredBy(both.body, "Screenshot for that was received.")?.guestReply).toBe(true);
+  expect(answeredBy("Please send a screenshot.", "Screenshot for that was received.")?.guestReply).toBe(false);
   expect(answeredBy("Please send a screenshot and the logs from the session that were received yesterday.",
     "Screenshot received.")?.guestReply).toBe(true);
   expect(answeredBy(logs.body, "No video, but logs were received.")?.guestReply).toBe(false);
