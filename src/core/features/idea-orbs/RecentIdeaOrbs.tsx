@@ -24,6 +24,18 @@ function cardPosition(object: Object3D, camera: Camera, { width, height }: { wid
   return [Math.max(inset, Math.min(width - inset, x + side)), y < 210 ? y + 94 : y - 94];
 }
 
+function labelPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }) {
+  object.getWorldPosition(point).project(camera);
+  if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return [-500, -500];
+  const x = (1 + point.x) * width / 2;
+  const y = (1 - point.y) * height / 2;
+  const insetX = Math.min(112, width / 2);
+  const above = y >= 72;
+  const topY = Math.max(28, y - 34);
+  const bottomY = Math.min(height - 28, y + 34);
+  return [Math.max(insetX, Math.min(width - insetX, x)), above ? topY : bottomY];
+}
+
 function IdeaOrb({ idea, age, interactive, selected }: {
   idea: RecentIdea;
   age: number;
@@ -87,7 +99,7 @@ function IdeaOrb({ idea, age, interactive, selected }: {
           }}>✦</button>
       </Html>}
       {showGroundLabel && (
-        <Html position-y={0.34} zIndexRange={[4, 3]} style={{ pointerEvents: "none", transform: "translate(-50%, calc(-100% - 6px))" }}>
+        <Html center position-y={0.11} calculatePosition={labelPosition} zIndexRange={[4, 3]} style={{ pointerEvents: "none" }}>
           <div
             id={labelId}
             data-testid={`idea-orb-label-${idea.number}`}
