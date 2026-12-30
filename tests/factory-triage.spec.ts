@@ -429,6 +429,11 @@ test("Factory guidance uses the latest public request and does not infer unclaim
     ?.guestReply).toBe(false);
   const lobbyReceipt = "Screenshot from the lobby received and ";
   expect(answeredBy(lobbyRequest, lobbyReceipt + "logs received.")?.guestReply).toBe(false);
+  for (const time of ["this morning", "yesterday", "just now"]) {
+    const receipt = "Screenshot received " + time;
+    expect(answeredBy(both.body, receipt + ".")?.earlierRequest?.snippet, time).toBe(both.body);
+    expect(answeredBy(both.body, receipt + " and logs received.")?.guestReply, time).toBe(false);
+  }
   for (const followUp of [
     "logs received were from the wrong session.",
     "logs received later will be reviewed separately.",
