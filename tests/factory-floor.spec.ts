@@ -180,8 +180,14 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   test.setTimeout(90_000);
   await page.clock.install();
   const feed = factoryFeed();
+  feed.issues.push({ ...feed.issues[1], number: 70 });
   await visitFactory(page, feed);
   await pauseBeforeWalking(page);
+  const center = () => page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "projection:triage")
+    .find(p => p.parent!.position.x === 0)?.parent!.name);
+  const first = await center();
+  await page.clock.fastForward(4900);
+  await expect.poll(center).toBe(first === "parcel:idea-62" ? "parcel:idea-70" : "parcel:idea-62");
   feed.issues[2].status = "In Progress";
   feed.issues[2].labels = ["roadmap", "status:in-progress"];
   await page.clock.fastForward(60_000);
@@ -198,6 +204,8 @@ test("factory robots receive a moving idea on a real stage change and idle at em
         framed: parcel?.getObjectByName("projection:building")?.visible,
         arm: dock.getObjectByName("welding-arm")!.rotation.x,
         scan: dock.getObjectByName("scanner:building")!.position.y,
+        scanners: dock.getObjectsByProperty("name", "scanner:building").filter(s => s.visible).length,
+        tips: dock.getObjectsByProperty("name", "welding-tip").filter(t => t.visible).length,
       };
     });
   };
@@ -211,12 +219,14 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   expect(crossing.plan).toBe(true);
   expect(crossing.framed).toBe(false);
   expect(crossing.arm).toBe(0);
+  expect(crossing).toMatchObject({ scanners: 1, tips: 1 });
   const arrived = await advance(2100);
   expect(arrived.x).toBeCloseTo(0);
   expect(arrived.y).toBeCloseTo(0);
   expect(arrived.plan).toBe(false);
   expect(arrived.framed).toBe(true);
   expect(arrived.scan).toBeGreaterThan(crossing.scan);
+  expect(arrived).toMatchObject({ scanners: 2, tips: 2 });
   expect(front.z! - arrived.z!).toBeGreaterThan(0.65);
   expect(Math.abs(arrived.arm)).toBeGreaterThan(0.1);
   expect(await page.evaluate(() => {

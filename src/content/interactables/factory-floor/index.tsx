@@ -237,7 +237,8 @@ function Counter({ index }: { index: number }) {
   const [page, setPage] = useState(0);
 
   const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
-  const rotate = !reduced && !arrival && mail.length > slots[id].length;
+  // Only the center Triage canister has a scanner.
+  const rotate = !reduced && !arrival && mail.length > (id === "triage" ? 1 : slots[id].length);
   useEffect(() => {
     if (!rotate) return;
     const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);

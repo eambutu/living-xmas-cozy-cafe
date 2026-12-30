@@ -1,6 +1,6 @@
 import { useCallback, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import type { Group } from "three";
+import type { Group, Mesh } from "three";
 import { Scenery, useDeploymentRevision, type Model } from "@sdk";
 import type { Stop } from "./mail";
 import { blueprint, robotHead, slots } from "./workshop";
@@ -53,7 +53,6 @@ function welder(m: Model) {
   m.rod(dark, [0, 1.07, -0.16], [0, 1.07, 0.16], 0.18);
   m.rod(brass, [0, 1.07, 0], [0.58, 1.43, 0.36], 0.108);
   m.add("drum", dark, [0.58, 1.34, 0.36], [0.13, 0.26, 0.13]);
-  m.add("glow", mint, [0.58, 1.14, 0.36], [0.08, 0.15, 0.08]);
 }
 
 function scanner(m: Model) {
@@ -140,13 +139,18 @@ function Launch({ reduced, loader, work }: MachineCycle) {
   );
 }
 
-function Workstation({ id, index, active, work }: {
-  id: "building" | "review"; index: number; active: boolean; work: RefObject<number>;
+function Workstation({ id, index, active, work, reduced }: {
+  id: "building" | "review"; index: number; active: boolean; work: RefObject<number>; reduced: boolean;
 }) {
   const { position, scale } = slots[id][index];
   const arm = useRef<Group>(null);
+  const tip = useRef<Mesh>(null);
   const scan = useRef<Group>(null);
   useFrame(() => {
+    // Only the first parcel rides the carrier; its work clock starts on landing.
+    const landed = index !== 0 || reduced || work.current > 0;
+    if (tip.current) tip.current.visible = landed;
+    if (scan.current) scan.current.visible = landed;
     const phase = active && work.current ? work.current * 2.2 + index * 1.68 : 0;
     if (arm.current) arm.current.rotation.x = Math.sin(phase) * 0.19;
     if (scan.current) scan.current.position.y = 0.08 + (1 - Math.cos(phase)) * 0.52;
@@ -156,6 +160,12 @@ function Workstation({ id, index, active, work }: {
       {id === "building" && (
         <group ref={arm} name="welding-arm" position={[-0.86, 0, -0.36]}>
           <Scenery build={welder} shadows={false} />
+          {active && (
+            <mesh ref={tip} name="welding-tip" position={[0.58, 1.14, 0.36]}>
+              <boxGeometry args={[0.08, 0.15, 0.08]} />
+              <meshBasicMaterial color={mint} />
+            </mesh>
+          )}
         </group>
       )}
       {active && (
@@ -194,7 +204,7 @@ export function Machinery({ id, occupied, reduced, loader, work }: MachineCycle 
         </mesh>
       ))}
       {(id === "building" || id === "review") && slots[id].map((_, i) => (
-        <Workstation key={i} id={id} index={i} active={i < occupied} work={work} />
+        <Workstation key={i} id={id} index={i} active={i < occupied} work={work} reduced={reduced} />
       ))}
       {id === "triage" && (
         <group ref={scan} name={"scanner:" + id}>
