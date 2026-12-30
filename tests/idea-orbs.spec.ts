@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
-import { placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { formatIdeaAge, placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
 import { buildFloor, canStand } from "../src/core/floor";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { sampleFeed } from "../src/sdk/worldFeed";
@@ -183,13 +183,42 @@ test("parseIssue exposes screened full idea text and hides edited body spam beyo
   expect(decoyFirstLine.ideaText).toBeUndefined();
 });
 
+test("formatIdeaAge formats sub-second, seconds, and minutes relative times", () => {
+  expect(formatIdeaAge(-500)).toBe("just now");
+  expect(formatIdeaAge(Number.NaN)).toBe("just now");
+  expect(formatIdeaAge(0)).toBe("just now");
+  expect(formatIdeaAge(999)).toBe("just now");
+  expect(formatIdeaAge(1000)).toBe("1 second ago");
+  expect(formatIdeaAge(1999)).toBe("1 second ago");
+  expect(formatIdeaAge(2000)).toBe("2 seconds ago");
+  expect(formatIdeaAge(45_000)).toBe("45 seconds ago");
+  expect(formatIdeaAge(59_999)).toBe("59 seconds ago");
+  expect(formatIdeaAge(60_000)).toBe("1 minute ago");
+  expect(formatIdeaAge(119_999)).toBe("1 minute ago");
+  expect(formatIdeaAge(120_000)).toBe("2 minutes ago");
+  expect(formatIdeaAge(3_540_000)).toBe("59 minutes ago");
+});
+
 // Keep fixture delivery independent of the feed timeout during software WebGL startup.
-function mockFeed(page: Page, issues: typeof sampleFeed.issues) {
-  return page.addInitScript(feed => {
+function mockFeed(page: Page, issues: typeof sampleFeed.issues, relativeAgesMs?: Record<number, number>) {
+  return page.addInitScript(({ feed, ages }) => {
     const fetch = window.fetch.bind(window);
-    window.fetch = async (input, init) =>
-      input === "/api/github/feed" ? Response.json(feed) : fetch(input, init);
-  }, { ...sampleFeed, sampleIssues: false, issues });
+    window.fetch = async (input, init) => {
+      if (input !== "/api/github/feed") return fetch(input, init);
+      const now = Date.now();
+      const next = ages
+        ? {
+            ...feed,
+            issues: feed.issues.map(item =>
+              ages[item.number] != null
+                ? { ...item, createdAt: new Date(now - ages[item.number]).toISOString() }
+                : item,
+            ),
+          }
+        : feed;
+      return Response.json(next);
+    };
+  }, { feed: { ...sampleFeed, sampleIssues: false, issues }, ages: relativeAgesMs });
 }
 
 test("guests can hover, focus, and click a public idea orb to read the full text without exposing contact or receipt details", async ({ page }) => {
@@ -197,15 +226,17 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   const longIdea = "Let guests fold paper cranes by the fireplace and hang them on a cedar bough above the hearth so everyone can admire the flock together.";
   const snippet = "Let guests fold paper cranes by the fireplace and hang them on a cedar bough…";
   const ideas = [
-    { ...visitor(101, now - 120_000, snippet, longIdea), requester: "Juniper · tavern · GitHub private · deadbeef" },
-    visitor(102, now - 240_000, "Leave a tiny saucer of milk out for the café cat."),
-    visitor(103, now - 360_000, "Hang little golden bells above the doorway."),
+    { ...visitor(101, now - 135_000, snippet, longIdea), requester: "Juniper · tavern · GitHub private · deadbeef" },
+    visitor(102, now - 15_000, "Leave a tiny saucer of milk out for the café cat."),
+    visitor(103, now - 375_000, "Hang little golden bells above the doorway."),
   ];
-  await mockFeed(page, ideas);
+  await mockFeed(page, ideas, { 101: 135_000, 102: 15_000, 103: 375_000 });
   await observeWorld(page);
   await page.goto("/?style=2");
   const orb = page.getByRole("button", { name: "Inspect idea #101 by Juniper" });
   const secondOrb = page.getByRole("button", { name: "Inspect idea #102 by Guest" });
+  const orbLabel = page.getByTestId("idea-orb-label-101");
+  const secondOrbLabel = page.getByTestId("idea-orb-label-102");
   const card = page.getByRole("tooltip").filter({ hasText: snippet });
   const dialog = page.getByTestId("idea-orb-dialog");
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
@@ -213,14 +244,23 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(page.getByRole("button", { name: /Inspect idea #/ })).toHaveCount(3, { timeout: 15_000 });
   await expect(card).toBeHidden();
   await expect(dialog).toBeHidden();
+  await expect(orbLabel).toBeVisible();
+  await expect(orbLabel).toBeInViewport({ ratio: 1 });
+  await expect(orbLabel).toHaveText("Change requested by Juniper, 2 minutes ago");
+  await expect(orbLabel).not.toContainText(/private|deadbeef|tavern|factory/i);
+  await expect(secondOrbLabel).toBeVisible();
+  await expect(secondOrbLabel).toBeInViewport({ ratio: 1 });
+  await expect(secondOrbLabel).toHaveText(/^Change requested by Guest, \d+ seconds? ago$/);
   await orb.hover();
+  await expect(orbLabel).toBeHidden();
   await expect(card).toBeVisible();
-  await expect(card).toContainText("Juniper");
+  await expect(card).toContainText("Change requested by Juniper, 2 minutes ago");
   await expect(card).toContainText("Click to read full idea");
   await expect(card).not.toContainText(/private|deadbeef|tavern|factory/i);
   await page.screenshot({ path: "smoke-screenshots/recent-idea-orbs.png" });
   await page.mouse.move(1, 1);
   await expect(card).toBeHidden();
+  await expect(orbLabel).toBeVisible();
   await page.keyboard.press("Tab");
   await orb.focus();
   await expect(card).toBeVisible();
@@ -230,15 +270,20 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await orb.click();
   await expect(dialog).toBeVisible();
   await expect(card).toBeHidden();
-  await expect(dialog).toContainText("Juniper");
+  await expect(orbLabel).toBeHidden();
+  await expect(secondOrbLabel).toBeHidden();
+  await expect(dialog).toContainText("Change requested by Juniper, 2 minutes ago");
   await expect(dialog).toContainText(longIdea);
   await expect(dialog).not.toContainText(/private|deadbeef|tavern|factory/i);
 
   await secondOrb.click();
+  await expect(dialog).toContainText(/Change requested by Guest, \d+ seconds? ago/);
   await expect(dialog).toContainText("Leave a tiny saucer of milk out for the café cat.");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(secondOrb).toBeFocused();
+  await expect(orbLabel).toBeVisible();
+  await expect(secondOrbLabel).toBeVisible();
 
   await orb.click();
   await expect(dialog).toBeVisible();
@@ -252,16 +297,19 @@ test.describe("touch idea inspection", () => {
   test("all four public ideas can be tapped without hitting the walk stick", async ({ page }) => {
     const now = Date.now();
     const issues = [1, 2, 3, 4].map(n =>
-      visitor(n, now - n * 60_000, "A tiny paper crane " + n, "A tiny paper crane " + n + " folded from warm cream paper beside the fire."),
+      visitor(n, now - (n * 60_000 + 15_000), "A tiny paper crane " + n, "A tiny paper crane " + n + " folded from warm cream paper beside the fire."),
     );
-    await mockFeed(page, issues);
+    await mockFeed(page, issues, { 1: 75_000, 2: 135_000, 3: 195_000, 4: 255_000 });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+    await expect(page.getByRole("button", { name: /Inspect idea #/ })).toHaveCount(4, { timeout: 15_000 });
     const dialog = page.getByTestId("idea-orb-dialog");
     for (const n of [2, 1, 3, 4]) {
       const orb = page.getByRole("button", { name: "Inspect idea #" + n + " by Guest" });
+      await expect(page.getByTestId(`idea-orb-label-${n}`)).toContainText(`Change requested by Guest, ${n} ${n === 1 ? "minute" : "minutes"} ago`);
       await orb.tap();
+      await expect(dialog).toContainText(`Change requested by Guest, ${n} ${n === 1 ? "minute" : "minutes"} ago`);
       await expect(dialog).toContainText("A tiny paper crane " + n + " folded from warm cream paper beside the fire.");
       await expect(dialog).toBeInViewport({ ratio: 1 });
       await dialog.getByRole("button", { name: "Close" }).tap();
@@ -302,10 +350,11 @@ test.describe("touch idea inspection", () => {
     await expect(orb).toBeHidden();
     await button("Close").tap();
     await expect(orb).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("idea-orb-label-123")).toHaveText(/^Change requested by Guest, (just now|\d+ seconds? ago)$/);
     await orb.tap();
     const dialog = page.getByTestId("idea-orb-dialog").filter({ hasText: longPrompt });
     await expect(dialog).toBeInViewport({ ratio: 1 });
-    await expect(dialog).toContainText("Guest");
+    await expect(dialog).toContainText(/Change requested by Guest, (just now|\d+ seconds? ago)/);
     await expect(dialog).not.toContainText("Guest-123");
     await dialog.getByRole("button", { name: "Close" }).tap();
     await expect(dialog).toBeHidden();
