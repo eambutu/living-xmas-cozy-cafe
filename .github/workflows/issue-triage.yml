@@ -123,21 +123,51 @@ jobs:
                 `Issue #${issue.number} flagged as duplicate of ${result.duplicate.bestMatch.id} ` +
                 `(${result.duplicate.bestMatch.title}, score=${result.duplicate.confidence}).`,
               );
+              const marker = "<!-- auto-triage-duplicate -->";
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                per_page: 100,
+              });
+              const alreadyCommented = comments.some(
+                (c) =>
+                  (c.user?.login === "github-actions[bot]" || c.user?.login === "github-actions") &&
+                  (c.body || "").includes(marker),
+              );
+              if (!alreadyCommented) {
+                const match = result.duplicate.bestMatch;
+                const scorePct = Math.round((result.duplicate.confidence || 0) * 100);
+                const safeId = String(match.id || "").replace(/[\r\n`\[\]()<>]+/g, " ").trim().slice(0, 64);
+                const safeTitle = String(match.title || "")
+                  .replace(/[\r\n`\[\]()<>]+/g, " ")
+                  .replace(/\s+/g, " ")
+                  .trim()
+                  .slice(0, 140);
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  body:
+                    `${marker}\n` +
+                    `Auto-triage flagged this as a potential duplicate of \`${safeId}\` (\`${safeTitle}\`, ~${scorePct}% match).\n\n` +
+                    `Tavern Factory triage will either close this as a duplicate or remove the \`duplicate\` label if it is distinct.`,
+                });
+              }
             }
 
-            if (labelsToAdd.length === 0) {
+            if (labelsToAdd.length > 0) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                labels: labelsToAdd,
+              });
+              core.info(
+                `Applied labels to issue #${issue.number}: ${labelsToAdd.join(", ")}`,
+              );
+            } else {
               core.info(
                 `Issue #${issue.number} needs no automatic labels.`,
               );
-              return;
             }
-
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issue.number,
-              labels: labelsToAdd,
-            });
-            core.info(
-              `Applied labels to issue #${issue.number}: ${labelsToAdd.join(", ")}`,
-            );

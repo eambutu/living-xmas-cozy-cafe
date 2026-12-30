@@ -6,6 +6,7 @@ import {
   DEFAULT_QUARANTINE_PATH,
   DEFAULT_REPO_ROOT,
   bisectCommits,
+  closeObsoleteRevertPullRequests,
   evaluateRerun,
   extractShardConclusionsFromJobs,
   findQuarantineMatch,
@@ -703,6 +704,74 @@ test("recordInconclusiveIssue and formatRecoverySummary report all outcomes clea
   assert.match(summary, /2027-01-05/);
   assert.match(summary, /abc12345/);
   assert.match(summary, /pull\/801/);
+});
+
+test("closeObsoleteRevertPullRequests closes same-repo bot revert PRs and linked issues, skipping forks and unrelated PRs", async () => {
+  const closedPrs = [];
+  const closedIssues = [];
+  const deletedRefs = [];
+  const comments = [];
+
+  const result = await closeObsoleteRevertPullRequests({
+    promotedSha: "ff4d4cd9f823854bf97c49b9ac03a17a5cc7aedf",
+    runUrl: "https://github.com/org/repo/actions/runs/999",
+    repo: "org/repo",
+    gitExec: (args) => ({
+      ok: args[0] === "merge-base" && args[2] === "8d7efb17e7c25f40b7df6cb0ad7fbd9fc3e435cd",
+      stdout: "",
+      stderr: "",
+    }),
+    githubApi: {
+      listOpenPulls: async () => [
+        {
+          number: 770,
+          user: { login: "github-actions[bot]" },
+          head: { ref: "revert/release-train-8d7efb17", repo: { full_name: "org/repo" } },
+          base: { repo: { full_name: "org/repo" } },
+          body: "<!-- release-train-revert: 8d7efb17e7c25f40b7df6cb0ad7fbd9fc3e435cd -->\nCloses #769",
+        },
+        {
+          number: 772,
+          user: { login: "github-actions[bot]" },
+          head: { ref: "revert/release-train-99999999", repo: { full_name: "org/repo" } },
+          base: { repo: { full_name: "org/repo" } },
+          body: "<!-- release-train-revert: 9999999999999999999999999999999999999999 -->\nCloses #773",
+        },
+        {
+          number: 771,
+          user: { login: "github-actions[bot]" },
+          head: { ref: "revert/release-train-deadbeef", repo: { full_name: "fork/repo" } },
+          base: { repo: { full_name: "org/repo" } },
+          body: "<!-- release-train-revert: deadbeef1234567890 -->",
+        },
+        {
+          number: 626,
+          user: { login: "devin-ai-integration[bot]" },
+          head: { ref: "devin/feature-branch", repo: { full_name: "org/repo" } },
+          base: { repo: { full_name: "org/repo" } },
+          body: "Normal feature PR",
+        },
+      ],
+      listOpenIssues: async () => [
+        {
+          number: 769,
+          body: "<!-- release-train-regression: 8d7efb17e7c25f40b7df6cb0ad7fbd9fc3e435cd -->\nRevert 8d7efb17",
+        },
+      ],
+      commentOnIssue: async (num, body) => comments.push({ num, body }),
+      closePull: async (num) => closedPrs.push(num),
+      closeIssue: async (num, reason) => closedIssues.push({ num, reason }),
+      deleteRef: async (ref) => deletedRefs.push(ref),
+    },
+  });
+
+  assert.deepEqual(result.closedPrs, [770]);
+  assert.deepEqual(result.closedIssues, [769]);
+  assert.deepEqual(closedPrs, [770]);
+  assert.deepEqual(closedIssues, [{ num: 769, reason: "not_planned" }]);
+  assert.deepEqual(deletedRefs, ["heads/revert/release-train-8d7efb17"]);
+  assert.equal(comments.length, 2);
+  assert.match(comments[0].body, /ff4d4cd9/);
 });
 
 test("release-train.yml and recovery script preserve retry/timeout budgets and never direct-push reverts", () => {
