@@ -220,7 +220,7 @@ const delivery = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please )?(?:u
 function requestAnswered(line: string, received: Set<string>) {
   if (!received.size) return false;
   // Match the objects of delivery requests, not incidental words in a question.
-  const objects = delivery.exec(line)?.[1];
+  const objects = delivery.exec(line)?.[1] ?? /^no (.+?) (?:(?:was|were) )?received(?: yet)?\?$/i.exec(line)?.[1];
   if (objects) return deliverySubjects(objects).every(item => item !== undefined && received.has(item));
   return received.has("answer") || received.has("reply");
 }
