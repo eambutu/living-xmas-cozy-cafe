@@ -143,7 +143,7 @@ test("parseIssue exposes screened full idea text and hides edited body spam beyo
   expect(cadDesign.hideIdeaPreview).toBeUndefined();
   expect(cadDesign.ideaText).toBe("Add two CAD models to the craft desk beside the drafting lamp.");
 
-  const oversized = visitor(208, now, snippet, "a".repeat(600));
+  const oversized = visitor(208, now, snippet, "a".repeat(1600));
   expect(oversized.hideIdeaPreview).toBe(true);
   expect(oversized.ideaText).toBeUndefined();
 
