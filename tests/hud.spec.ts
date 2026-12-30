@@ -280,7 +280,64 @@ test("changing rooms and editing one preference preserve another tab's changes",
   }
 });
 
+// Headless Chromium keeps every Playwright tab "visible", so two open tabs
+// run competing SwiftShader WebGL loops on the same renderer/GPU process.
+// Pause background-tab rAF while the second tab is active, matching a real browser.
+async function controlFrames(page: Page) {
+  await page.addInitScript(() => {
+    const nativeRaf = window.requestAnimationFrame.bind(window);
+    const nativeCancel = window.cancelAnimationFrame.bind(window);
+    let paused = false;
+    let nextId = 1;
+    const queued = new Map<number, FrameRequestCallback>();
+    const active = new Map<number, { nativeId: number; cb: FrameRequestCallback }>();
+    const schedule = (id: number, cb: FrameRequestCallback) => {
+      const nativeId = nativeRaf((ts) => {
+        active.delete(id);
+        cb(ts);
+      });
+      active.set(id, { nativeId, cb });
+    };
+    window.requestAnimationFrame = (cb) => {
+      const id = nextId++;
+      if (paused) queued.set(id, cb);
+      else schedule(id, cb);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      queued.delete(id);
+      const entry = active.get(id);
+      if (entry) {
+        active.delete(id);
+        nativeCancel(entry.nativeId);
+      }
+    };
+    Object.assign(window, {
+      cafePauseFrames(value: boolean) {
+        if (paused === value) return;
+        paused = value;
+        if (paused) {
+          for (const [id, entry] of active) {
+            nativeCancel(entry.nativeId);
+            queued.set(id, entry.cb);
+          }
+          active.clear();
+        } else {
+          const pending = [...queued.entries()];
+          queued.clear();
+          for (const [id, cb] of pending) schedule(id, cb);
+        }
+      },
+    });
+  });
+  return (paused: boolean) =>
+    page.evaluate((value) => {
+      (window as Window & { cafePauseFrames?: (v: boolean) => void }).cafePauseFrames?.(value);
+    }, paused);
+}
+
 async function checkSharedProfile(page: Page, port: number) {
+  const setFramesPaused = await controlFrames(page);
   await connectToParty(page, port);
   await observeWorld(page);
   // Limit software WebGL work while both tabs render.
@@ -294,23 +351,29 @@ async function checkSharedProfile(page: Page, port: number) {
   // Let the tavern paint before starting the second WebGL context.
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 30_000 });
   await page.waitForFunction(() => !!window.cafeCamera);
+  await setFramesPaused(true);
+  let saved: Record<string, unknown>;
   const other = await page.context().newPage();
-  await connectToParty(other, port);
-  await other.setViewportSize(viewport);
-  // Profile edits are shared across rooms. Use the smaller Arcade scene
-  // in the second tab so the two renderers don't stall the profile form.
-  await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
-  await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
-  const otherPicker = other.getByRole("button", { name: /change character/ });
-  await expect(otherPicker).toBeVisible({ timeout: 15_000 });
-  await otherPicker.click();
-  const nameInput = other.getByLabel("Display name");
-  await expect(nameInput).toBeVisible({ timeout: 15_000 });
-  await nameInput.fill("Juniper");
-  await other.getByRole("button", { name: "Save" }).click();
-  await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
-  const saved = await readProfile();
-  await other.close();
+  try {
+    await connectToParty(other, port);
+    await other.setViewportSize(viewport);
+    // Profile edits are shared across rooms. Use the smaller Arcade scene
+    // in the second tab so the two renderers don't stall the profile form.
+    await other.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
+    await expect(other.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
+    const otherPicker = other.getByRole("button", { name: /change character/ });
+    await expect(otherPicker).toBeVisible({ timeout: 15_000 });
+    await otherPicker.click();
+    const nameInput = other.getByLabel("Display name");
+    await expect(nameInput).toBeVisible({ timeout: 15_000 });
+    await nameInput.fill("Juniper");
+    await other.getByRole("button", { name: "Save" }).click();
+    await expect.poll(readProfile).toMatchObject({ name: "Juniper" });
+    saved = await readProfile();
+  } finally {
+    await other.close();
+    await setFramesPaused(false);
+  }
 
   await openRooms(page);
   await page.getByRole("button", { name: "Backroom Arcade" }).click();
