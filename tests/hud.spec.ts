@@ -5,6 +5,10 @@ import { sampleFeed } from "../src/sdk/worldFeed";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, openRooms } from "./world";
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+});
+
 test("Chicago opening and closing hours follow standard and daylight time", () => {
   for (const [day, openingHour] of [["2026-01-15", 13], ["2026-07-15", 12]] as const) {
     const opening = Date.parse(`${day}T${openingHour}:00:00Z`);
@@ -330,7 +334,6 @@ async function checkSharedProfile(page: Page, port: number) {
 
 test("phone HUD and menu fit both narrow widths and walking away hides nearby labels", async ({ page }) => {
   test.setTimeout(90_000);
-  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?style=1");
   await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
