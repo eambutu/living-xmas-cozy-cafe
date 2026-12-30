@@ -102,6 +102,10 @@ test("Factory triage screens advertising even in trusted replies", () => {
   expect(parseTrustedQuestion(replies, true)).toBeUndefined();
   expect(parseTrustedQuestion(replies, false)?.snippet).toBe("Which filter?");
   const input = { ...item, state: "open" as const, labels: ["status:needs-input"], dependsOn: [] };
+  const staleReceipt = [{ ...replies[0], body: "We have the screenshot." }, replies[1]];
+  const triageNote = parseDecisionNote(staleReceipt, input);
+  expect(triageNote).toBeUndefined();
+  expect(guestGuidance({ ...input, triageNote }, false, [])?.reply).toBe(true);
   const withdrawn = { ...owner, updated_at: "2026-12-20T12:00:00Z", body: "No reply needed." };
   const filtered = [replies[0], withdrawn, replies[1]];
   const safe = { ...input, triageNote: parseDecisionNote(filtered, input), attentionQuestion: parseTrustedQuestion(filtered) };

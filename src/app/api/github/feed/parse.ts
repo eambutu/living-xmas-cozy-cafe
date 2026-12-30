@@ -256,7 +256,7 @@ export function parseDecisionNote(comments: unknown, item: RoadmapItem): Roadmap
     if (withdrawalsOnly) {
       if (item.state !== "open") break;
       if (carriesRequest) continue;
-      if (!instruction || instruction.reply || instruction.staffOnly) break;
+      if (!instruction?.withdrawal) break;
     }
     if (latest) {
       // Never reach past an intervening confirmation for an old request.
