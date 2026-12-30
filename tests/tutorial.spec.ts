@@ -5,8 +5,8 @@ import { observeWorld, project } from "./world";
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
 
-test.beforeEach(async ({ page }) => {
-  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+test.beforeEach(async ({ context }) => {
+  await context.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
 });
 
 test("unavailable Idea Drop ends the tour instead of repeating the last hint", async ({ page }) => {
