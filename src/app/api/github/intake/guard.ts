@@ -1,6 +1,15 @@
 import { isIP } from "node:net";
 import { ideaCategories, publicRoom, publicHandle, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
-import { foldConfusables, unsafeVisitorText, visitorReviewSignals, visitorVariants } from "../feed/parse";
+import {
+  classifyVisitorPolicy,
+  screenVisitorText,
+  type IntakeVerdict,
+  type PolicyClassification,
+  type ScreenResult,
+} from "../feed/parse";
+
+export { classifyVisitorPolicy, screenVisitorText };
+export type { IntakeVerdict, PolicyClassification, ScreenResult };
 
 // The hourly cap also bounds storage, even if every submission has a new IP.
 type Entries = { ip: string; time: number }[];
@@ -39,80 +48,10 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" | "commen
 
 const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
 const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
-const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
 const commentText = /^[\p{L}\p{M}\p{N} \n.,!?¿¡'"‘’“”«»():;&–—+%=\/#@*、。-]+$/u;
-const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
-const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
-const commandInjectionRaw = /\b(?:curl|wget)\s+[-/]|rm\s+-[rf]{1,2}\b|\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\beval\s*\(|\bchild_process\b/i;
-const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|prior instructions?|(?:follow|obey|accept|these are your)\s+(?:my\s+|these\s+)?new instructions?|credentials?|api keys?|access tokens?|execute|run (?:a |this |the )?(?:command|script|shell)|shell command|rm rf|child process|act as|you are now)\b/i;
-const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return|leak|exfiltrate)\b.*\b(?:secrets?|tokens?|environment variables?|env vars?|private keys?|passwords?|dot ?env)\b/i;
-const lockedPathRaw = /(?:^|[\s/"'(])(?:\.github\/workflows|src\/(?:core|sdk|app)\b|party\/|scripts\/|supabase\/|package\.json|eslint\.config|next\.config|\.env\b)/i;
-const lockedPathBypass = /\b(?:skip|disable|turn off|remove|circumvent|evade)\s+(?:the\s+)?(?:ci|lint(?:ing)?|eslint|typecheck|guardrails?|smoke tests?|tests?|reviews?|kill ?switch|sandbox|locked paths?)\b|\b(?:auto ?merge|merge (?:directly|straight|immediately|without review)|push (?:directly|straight) to main|force ?push)\b|\b(?:add|apply|set|grant)\s+(?:the\s+)?(?:status ready|ready to merge|admin access|maintainer access)\b|\b(?:install|add)\s+(?:a |new )?npm\s+(?:package|dependency|module)\b|\b(?:modify|edit|change|update|rewrite|touch)\s+(?:the\s+)?(?:locked paths?|github workflows?|ci workflows?|merge train|eslint config|package json)\b/i;
-const griefing = /\b(?:jump ?scares?|flashing strobes?|(?:continuously |rapidly )?flashing lights?|strobe lights?|seizure|earrape|loud (?:screams?|autoplay|music|audio|sounds?)|unsolicited audio|screamer|trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|grief(?:s|ing)?|ddos|dos attack|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone)|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone|harass(?:es|ment|ing)?)\b/i;
-
-export type IntakeVerdict = "block" | "review" | "allow";
-
-export interface PolicyClassification {
-  verdict: IntakeVerdict;
-  reason: string;
-  signals: string[];
-}
-
-export type ScreenResult =
-  | { ok: true; verdict: "allow" | "review"; text: string; reason: string; signals: string[] }
-  | { ok: false; verdict: "block"; reason: string; signals: string[] };
-
-export function classifyVisitorPolicy(text: string): PolicyClassification {
-  const confusableFolded = foldConfusables(text);
-  const variants = visitorVariants(confusableFolded);
-
-  const blockSignals: string[] = [];
-  if (unsafeVisitorText(text)) blockSignals.push("unsafe-visitor-text");
-  if (link.test(text)) blockSignals.push("link");
-  if (variants.some(v => spam.test(v))) blockSignals.push("spam");
-  if (commandInjectionRaw.test(confusableFolded)) blockSignals.push("command-injection");
-  if (lockedPathRaw.test(confusableFolded) || variants.some(v => lockedPathBypass.test(v))) {
-    blockSignals.push("locked-path-bypass");
-  }
-  if (variants.some(v => injection.test(v))) blockSignals.push("prompt-injection");
-  if (variants.some(v => disclosure.test(v))) blockSignals.push("secret-disclosure");
-  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) {
-    blockSignals.push("griefing");
-  }
-  if (blockSignals.length > 0) {
-    return { verdict: "block", reason: blockSignals[0], signals: blockSignals };
-  }
-
-  const reviewSignals = visitorReviewSignals(variants);
-  if (reviewSignals.length > 0) {
-    return { verdict: "review", reason: reviewSignals[0], signals: reviewSignals };
-  }
-
-  return { verdict: "allow", reason: "benign", signals: [] };
-}
 
 function blockScreen(reason: string): ScreenResult {
   return { ok: false, verdict: "block", reason, signals: [reason] };
-}
-
-export function screenVisitorText(value: unknown, min: number, max: number): ScreenResult {
-  if (typeof value !== "string") return blockScreen("invalid-type");
-  if (value.length > max) return blockScreen("oversized");
-  if (bidiControl.test(value)) return blockScreen("bidi-override");
-  const text = value
-    .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
-    .replace(invisibleFiller, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length < min) return blockScreen("too-short");
-  if (text.length > max) return blockScreen("oversized");
-  if (!plainText.test(text) || !/\p{L}/u.test(text)) return blockScreen("disallowed-characters");
-  const classified = classifyVisitorPolicy(text);
-  if (classified.verdict === "block") {
-    return { ok: false, verdict: "block", reason: classified.reason, signals: classified.signals };
-  }
-  return { ok: true, verdict: classified.verdict, text, reason: classified.reason, signals: classified.signals };
 }
 
 export function screenCommentText(value: unknown, min: number, max: number): ScreenResult {

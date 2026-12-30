@@ -151,9 +151,11 @@ export function useKeyboardWalk({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (pausedRef.current || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
-      // Arrow keys belong to a focused style slider. WASD still walks.
+      // Arrow keys belong to a focused style slider or dialog. WASD still walks.
       if (e.target instanceof HTMLInputElement && e.target.type === "range") {
         if (e.key.startsWith("Arrow")) return;
+      } else if (e.target instanceof HTMLElement && e.target.closest('[role="dialog"]') && e.key.startsWith("Arrow")) {
+        return;
       } else if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) {
         return;
       }

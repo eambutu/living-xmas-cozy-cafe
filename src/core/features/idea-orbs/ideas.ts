@@ -10,6 +10,7 @@ const lifetime = 60 * 60_000;
 export interface RecentIdea {
   number: number;
   text: string;
+  fullText?: string;
   by: string;
   created: number;
   origin?: Vec3;
@@ -28,8 +29,11 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
           !issue.createdAt) continue;
       const text = cleanIdeaTitle(issue.title).trim();
       if (!text || text === issue.title) continue;
+      const fullText = issue.ideaText ?? preview?.fullText;
       ideas.set(issue.number, {
-        number: issue.number, text, created: Date.parse(issue.createdAt),
+        number: issue.number, text,
+        ...(fullText ? { fullText } : {}),
+        created: Date.parse(issue.createdAt),
         by: preview?.by ?? prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author) ?? "Guest",
         origin: preview?.origin,
       });
