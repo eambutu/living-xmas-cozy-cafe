@@ -532,20 +532,24 @@ test("a full tray replenishes its next free spot with a departing guest's ticket
 
 test("only the on-duty barista serves an accepted ticket while the counter stays closed", async ({ page, context }) => {
   test.setTimeout(90_000);
-  const barista = await context.newPage();
+  const viewport = { width: 560, height: 440 };
   const order: Order = { id: "accepted", source: "bar-counter", item: "Hot Cocoa", phase: "queued" };
   const maple: PlayerState = {
     id: "maple", name: "Maple", color: "#387779", hatColor: "#97435a", role: null,
     position: [3.43, 0, -4.99], rotationY: 0, heldItem: null, joinedAt: 0, order,
   };
   const jun = { ...maple, id: "jun", name: "Jun", role: "bartender", order: null };
-  const sockets: WebSocketRoute[] = [];
   const actions: ClientMessage[] = [];
-  let closed = false;
-  await context.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: closed ? [order.source] : [] } }));
-  for (const [client, self] of [[page, maple], [barista, jun]] as const) {
+  const serve = { name: "Serve Hot Cocoa for Maple" };
+
+  // Run one WebGL client at a time so SwiftShader does not starve a second live scene.
+  async function connectAndClose(client: Page, self: PlayerState) {
+    let closed = false;
+    let room!: WebSocketRoute;
+    await client.setViewportSize(viewport);
+    await client.route("**/api/kill-switch", route => route.fulfill({ json: { disabled: closed ? [order.source] : [] } }));
     await visit(client, self.position, socket => {
-      sockets.push(socket);
+      room = socket;
       socket.onMessage(raw => {
         const message = JSON.parse(String(raw)) as ClientMessage;
         if (message.type === "join") {
@@ -567,26 +571,36 @@ test("only the on-duty barista serves an accepted ticket while the counter stays
       });
     });
     await client.waitForFunction(() => !!window.cafeScene.getObjectByName("espresso-machine"));
-  }
-  closed = true;
-  for (const client of [page, barista]) {
+    closed = true;
+    const refresh = client.waitForResponse("**/api/kill-switch");
     await client.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await refresh;
     await client.waitForFunction(() => !window.cafeScene.getObjectByName("espresso-machine"));
     await client.keyboard.press("b");
     await expect(client.getByRole("dialog", { name: "Winter menu" })).toBeHidden();
+    return room;
   }
-  const serve = { name: "Serve Hot Cocoa for Maple" };
-  await expect(page.getByRole("button", serve)).toHaveCount(0);
-  await barista.getByRole("button", serve).click();
-  await expect.poll(() => actions).toContainEqual({
-    type: "ns_event", namespace: order.source, event: "order_served",
-    payload: { guestId: maple.id, orderId: order.id, item: order.item },
-  });
-  for (const phase of ["preparing", "ready"]) {
-    for (const socket of sockets) {
-      socket.send(JSON.stringify({ type: "player_updated", player: { ...maple, order: { ...order, phase } } }));
+
+  const barista = await context.newPage();
+  try {
+    const baristaRoom = await connectAndClose(barista, jun);
+    await barista.getByRole("button", serve).click();
+    await expect.poll(() => actions).toContainEqual({
+      type: "ns_event", namespace: order.source, event: "order_served",
+      payload: { guestId: maple.id, orderId: order.id, item: order.item },
+    });
+    for (const phase of ["preparing", "ready"]) {
+      baristaRoom.send(JSON.stringify({ type: "player_updated", player: { ...maple, order: { ...order, phase } } }));
+      await expect(barista.getByRole("button", serve)).toHaveCount(0);
     }
-    await expect(barista.getByRole("button", serve)).toHaveCount(0);
+  } finally {
+    await barista.close();
+  }
+
+  const guestRoom = await connectAndClose(page, maple);
+  await expect(page.getByRole("button", serve)).toHaveCount(0);
+  for (const phase of ["preparing", "ready"]) {
+    guestRoom.send(JSON.stringify({ type: "player_updated", player: { ...maple, order: { ...order, phase } } }));
   }
   await page.getByRole("button", { name: "Pick up Hot Cocoa" }).click();
   await page.getByRole("button", { name: /^Sip Hot Cocoa/ }).click();
