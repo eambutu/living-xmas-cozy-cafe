@@ -28,7 +28,7 @@ export const bays: Record<Stop, ReturnType<typeof bay>> = {
   declined: bay(35.85, 3, -0.74),
 };
 
-export type Ticket = { key: string; item: Change; kind: "Idea" | "PR"; detail: string };
+export type Ticket = { key: string; item: Change | RoadmapItem; kind: "Idea" | "PR"; detail: string };
 type Line = Record<Stop, Ticket[]>;
 
 function issueStop(issue: RoadmapItem, stage: Stage): Stop {

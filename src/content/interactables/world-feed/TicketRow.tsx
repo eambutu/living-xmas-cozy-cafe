@@ -1,6 +1,6 @@
-import { repoUrl, type Change, type RoadmapItem, type useGitHubAuth } from "@sdk";
+import { declineCopy, repoUrl, type Change, type RoadmapItem, type useGitHubAuth } from "@sdk";
 import { CommentComposer } from "./CommentComposer";
-import { DeclineReasonLine } from "./DeclineReason";
+import { DeclineDecision } from "./DeclineReason";
 import { TaskRow } from "./TaskList";
 import { contributorName, dispatchSummary, factory, pullLabel, type Feed, type Stage } from "./factory";
 
@@ -19,13 +19,17 @@ export const stageDescriptions: Record<Stage, string> = {
   Declined: "Closed in triage, including duplicates",
 };
 
-export function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }: {
+export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, commentsButton, returnTo }: {
   item: Change | RoadmapItem;
   activity?: { stage: Stage; updatedAt: number };
+  stage?: string;
   dependencies: ReturnType<typeof factory>["dependencies"];
   linkedPulls: ReturnType<typeof factory>["linkedPulls"];
   feed: Feed;
   auth: ReturnType<typeof useGitHubAuth>;
+  showDeclineReason?: boolean;
+  commentsButton?: boolean;
+  returnTo?: string;
 }) {
   const issue = "area" in item;
   const sample = issue && feed.sampleIssues;
@@ -42,7 +46,9 @@ export function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }
         {activityTime.format(activity.updatedAt)}
       </time></>}
       {dispatch && <b> · {dispatch.short}</b>}
-      {issue && item.status === "Declined" && <b> · Why it was closed</b>}
+      {issue && item.status === "Declined" && (
+        <b> · {item.declineReason ? declineCopy[item.declineReason.kind].title + " · " : ""}Why it was closed</b>
+      )}
       {pulls.some(pr => pr.state === "open" && pr.regressionAlert) && <b> · Possible regression</b>}
       {pulls.map(pr => (
         <span key={pr.number}> · {issue && "PR #" + pr.number + " · "}{pullLabel(pr)}
@@ -56,10 +62,10 @@ export function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }
     </>
   );
   return (
-    <TaskRow item={item} stage={activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs} metadata={metadata}
-      dependencies={dependencies}
+    <TaskRow item={item} stage={stage ?? activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs}
+      metadata={metadata} dependencies={dependencies} commentsButton={commentsButton}
       renderComposer={number => commentTargets.some(target => target.number === number) && (
-        <CommentComposer row={item.number} number={number} auth={auth} />
+        <CommentComposer row={item.number} number={number} auth={auth} returnTo={returnTo} />
       )}>
       <div className="factory-details menu-note">
         {pulls.filter(pr => !pr.merged).map(pr => (
@@ -88,20 +94,7 @@ export function Ticket({ item, activity, dependencies, linkedPulls, feed, auth }
           </p>
         )}
       </div>
-      {issue && item.status === "Declined" && (
-        <div className="factory-details factory-decision">
-          <DeclineReasonLine issue={item} />
-          {item.triageNote ? (
-            <blockquote>
-              “{item.triageNote.snippet}”
-              <footer>— @{item.triageNote.author}</footer>
-            </blockquote>
-          ) : <p>No closing note available here.</p>}
-          {item.triageNote && item.triageNote.url !== item.url && (
-            <a href={item.triageNote.url} target="_blank" rel="noopener noreferrer">View closing note ↗</a>
-          )}
-        </div>
-      )}
+      {issue && <DeclineDecision issue={item} alwaysVisible={showDeclineReason} />}
     </TaskRow>
   );
 }

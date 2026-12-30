@@ -4,10 +4,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import {
-  defineInteractable, MenuRule, MenuSheet, paint, Scenery, usePainting, useWorldFeed,
+  defineInteractable, MenuRule, MenuSheet, paint, Scenery, useGitHubAuth, usePainting, useWorldFeed,
   type InteractableOverlayProps, type Model, type Station,
 } from "@sdk";
-import { feedSource } from "../world-feed/factory";
+import { CommentForms } from "../world-feed/CommentComposer";
+import { factory, feedSource } from "../world-feed/factory";
+import { Ticket as TicketRow } from "../world-feed/TicketRow";
+import "../world-feed/board.css";
 import { bays, dockStock, origin, sortMail, stops, transfers, type Stop, type Ticket } from "./mail";
 import { bench, boxColor, rack, signPosition } from "./workshop";
 import { Machinery, Projection } from "./Machinery";
@@ -243,7 +246,9 @@ function Dispatch() {
 
 function Manifest({ section, onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
+  const auth = useGitHubAuth();
   const line = useMemo(() => sortMail(feed), [feed]);
+  const { dependencies, linkedPulls } = useMemo(() => factory(feed, "Roadmap"), [feed]);
   const [selected, setSelected] = useState(() => stops.find(stop => stop.id === section) ?? stops[0]);
   const arrivals = useQueue();
   const stock = stops.map((_, index) => {
@@ -251,6 +256,7 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
     return mail.concat(outbound);
   });
   const mail = stock[stops.indexOf(selected)];
+  const returnTo = "/?open=factory-floor&station=" + selected.id;
   return (
     <MenuSheet title="Tavern Factory" eyebrow={feedSource(feed)} onClose={onClose}>
       <label className="menu-caption" htmlFor="mail-stop">Construction zone</label>
@@ -261,18 +267,20 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
       <p className="menu-note">{selected.note}</p>
       <MenuRule>{selected.prop} · {mail.length}</MenuRule>
       {!mail.length && <p className="menu-note">No deliveries at this station right now.</p>}
-      {mail.map(({ item, key, kind, detail }) => {
-        const label = (
-          <>
-            <span className="menu-caption">{kind} #{item.number} · {detail}</span>
-            <strong className="block [overflow-wrap:anywhere]">{item.title}</strong>
-          </>
-        );
-        return kind === "Idea" && feed.sampleIssues
-          ? <div key={key} className="py-2">{label}</div>
-          : <a key={key} className="block border-b border-[#c6af89] py-3 hover:underline" href={item.url}
-              target="_blank" rel="noopener noreferrer">{label}</a>;
-      })}
+      {mail.map(({ item, key, detail }) => (
+        <TicketRow
+          key={key}
+          item={item}
+          stage={detail}
+          dependencies={dependencies}
+          linkedPulls={linkedPulls}
+          feed={feed}
+          auth={auth}
+          showDeclineReason={selected.id === "declined"}
+          commentsButton
+          returnTo={returnTo}
+        />
+      ))}
     </MenuSheet>
   );
 }
@@ -307,5 +315,5 @@ export default defineInteractable({
   ],
   Component: Dispatch,
   stations,
-  Overlay: Manifest,
+  Overlay: props => <CommentForms><Manifest {...props} /></CommentForms>,
 });

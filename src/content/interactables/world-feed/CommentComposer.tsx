@@ -52,10 +52,11 @@ export function ProposeIdea({ open }: { open: NonNullable<InteractableOverlayPro
   );
 }
 
-export function CommentComposer({ row, number, auth }: {
+export function CommentComposer({ row, number, auth, returnTo = "/?open=world-feed" }: {
   row: number;
   number: number;
   auth: ReturnType<typeof useGitHubAuth>;
+  returnTo?: string;
 }) {
   const { forms, update, addComment } = useContext(Forms)!;
   const key = row + ":" + number;
@@ -96,7 +97,7 @@ export function CommentComposer({ row, number, auth }: {
             {sending ? "Posting…" : "Post comment"}
           </MenuAction>
         ) : (
-          <button type="button" className="menu-key" onClick={() => auth.signIn("/?open=world-feed")}>
+          <button type="button" className="menu-key" onClick={() => auth.signIn(returnTo)}>
             {body ? "Sign in with GitHub" : "Sign in with GitHub to comment"}
           </button>
         )}

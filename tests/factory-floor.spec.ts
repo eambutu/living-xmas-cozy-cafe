@@ -248,6 +248,86 @@ test("factory floor opens a station's live manifest from its hologram", async ({
   await expect(sheet.getByRole("link", { name: /Summer picnic/ })).toHaveAttribute("href", repoUrl + "/issues/66");
 });
 
+test("pressing E on the declined bay shows the decline reason and opens issue comments", async ({ page }) => {
+  test.setTimeout(90_000);
+  const feed = factoryFeed();
+  feed.issues.push(
+    {
+      ...feed.issues[0],
+      number: 66,
+      title: "Summer picnic",
+      state: "closed",
+      status: "Declined",
+      url: repoUrl + "/issues/66",
+      declineReason: { kind: "superseded", ref: 12 },
+      triageNote: { author: "eambutu", snippet: "Superseded by #12, which adds the courtyard picnic.", url: repoUrl + "/issues/66#issuecomment-1" },
+    },
+    {
+      ...feed.issues[0],
+      number: 67,
+      title: "Duplicate sled race",
+      state: "closed",
+      status: "Declined",
+      url: repoUrl + "/issues/67",
+      declineReason: { kind: "duplicate" },
+    },
+  );
+  const commentRequests: string[] = [];
+  await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+  await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: [] }));
+  await page.route("**/api/github/feed?comments=*", route => {
+    const url = new URL(route.request().url());
+    commentRequests.push(url.searchParams.get("comments") ?? "");
+    return route.fulfill({
+      json: {
+        comments: [
+          { id: 901, author: "eambutu", body: "Superseded by #12, which covers the courtyard picnic table too." },
+        ],
+        more: false,
+        hidden: false,
+      },
+    });
+  });
+  await page.routeWebSocket("**:1999/parties/**", () => {});
+
+  const floorLine = ALL_INTERACTABLES.find(item => item.slug === "factory-floor")!;
+  const declinedStation = floorLine.stations!.find(station => station.id === "declined")!;
+  const approach = toWorld(floorLine.position, declinedStation.approach!);
+  await visit(page, "basement", approach);
+  await page.waitForFunction(() => !!window.cafeScene.getObjectByName("parcel:idea-66"));
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /Inspect Declined/ })).toBeVisible({ timeout: 15_000 });
+
+  await page.keyboard.press("e");
+  const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+  await expect(sheet.getByRole("combobox")).toHaveValue("declined", { timeout: 15_000 });
+
+  const picnic = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Summer picnic/ }) });
+  await expect(picnic.locator("[data-decline-kind='superseded']")).toContainText("Superseded");
+  await expect(picnic.getByRole("link", { name: "See #12 ↗" })).toHaveAttribute("href", repoUrl + "/issues/12");
+  await expect(picnic.getByRole("blockquote")).toContainText("Superseded by #12, which adds the courtyard picnic.");
+  await expect(picnic.getByRole("link", { name: "View closing note ↗" })).toHaveAttribute("href", repoUrl + "/issues/66#issuecomment-1");
+
+  const dup = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Duplicate sled race/ }) });
+  await expect(dup.locator("[data-decline-kind='duplicate']")).toContainText("Another idea already covers this.");
+  await expect(dup).toContainText("No closing note available here.");
+
+  // Comments stay lazy until the user opens them.
+  expect(commentRequests).toEqual([]);
+  const commentsButton = picnic.getByRole("button", { name: "View comments" });
+  await expect(commentsButton).toHaveAttribute("aria-pressed", "false");
+  await commentsButton.click();
+
+  const discussion = picnic.getByRole("region", { name: "Comments on #66" });
+  await expect(discussion).toContainText("Superseded by #12, which covers the courtyard picnic table too.");
+  expect(commentRequests).toEqual(["66"]);
+
+  const hideButton = picnic.getByRole("button", { name: "Hide comments" });
+  await expect(hideButton).toHaveAttribute("aria-pressed", "true");
+  await hideButton.click();
+  await expect(discussion).toHaveCount(0);
+});
+
 test("inspection fits seven queued holograms around the active scanner", () => {
   expect(inspectionSlots).toHaveLength(7);
   for (const [x, , z] of inspectionSlots) {
@@ -381,5 +461,40 @@ test.describe("factory floor on a phone", () => {
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("intake", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Snowflake mail/ })).toBeVisible();
+  });
+
+  test("declined bay shows decline reason and opens comments on a phone without overflow", async ({ page }) => {
+    test.setTimeout(90_000);
+    const feed = factoryFeed();
+    feed.issues.push({
+      ...feed.issues[0],
+      number: 66,
+      title: "Summer picnic",
+      state: "closed",
+      status: "Declined",
+      url: repoUrl + "/issues/66",
+      declineReason: { kind: "out-of-scope" },
+      triageNote: { author: "eambutu", snippet: "Not a fit for the winter tavern.", url: repoUrl + "/issues/66" },
+    });
+    await page.route("**/api/github/feed", route => route.fulfill({ json: feed }));
+    await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: [] }));
+    await page.route("**/api/github/feed?comments=*", route => route.fulfill({
+      json: {
+        comments: [{ id: 902, author: "eambutu", body: "Keeping the focus on cozy winter rooms." }],
+        more: false,
+        hidden: false,
+      },
+    }));
+    await page.routeWebSocket("**:1999/parties/**", () => {});
+    await page.goto("/?open=factory-floor&station=declined&name=Maple");
+    const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+    await expect(sheet.getByRole("combobox")).toHaveValue("declined", { timeout: 20_000 });
+    const picnic = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Summer picnic/ }) });
+    await expect(picnic.locator("[data-decline-kind='out-of-scope']")).toContainText("Out of scope");
+    await expect(picnic.getByRole("blockquote")).toContainText("Not a fit for the winter tavern.");
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await picnic.getByRole("button", { name: "View comments" }).tap();
+    await expect(picnic.getByRole("region", { name: "Comments on #66" })).toContainText("Keeping the focus on cozy winter rooms.");
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 });
