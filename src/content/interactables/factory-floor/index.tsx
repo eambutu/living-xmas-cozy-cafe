@@ -12,7 +12,7 @@ import { factory, feedSource } from "../world-feed/factory";
 import { Ticket as TicketRow } from "../world-feed/TicketRow";
 import "../world-feed/board.css";
 import { bays, dockStock, origin, sortMail, stops, transfers, type Stop, type Ticket } from "./mail";
-import { bench, boxColor, rack, signPosition } from "./workshop";
+import { assignSlots, bench, boxColor, rack, rackGrid, signPosition, slots } from "./workshop";
 import { Machinery, Projection } from "./Machinery";
 
 function Plaque({ index, count }: { index: number; count: number }) {
@@ -46,22 +46,23 @@ function Plaque({ index, count }: { index: number; count: number }) {
   );
 }
 
-function TicketPlate({ ticket }: { ticket: Ticket }) {
+function TicketPlate({ ticket, compact = false }: { ticket: Ticket; compact?: boolean }) {
   const { item, kind } = ticket;
   const face = usePainting(useCallback(() => paint(384, 156, c => {
     c.fillStyle = "#fff0c9";
     c.fillRect(0, 0, 384, 156);
     c.fillStyle = kind === "PR" ? "#20635d" : "#95312d";
-    c.font = "bold 58px monospace";
+    c.font = compact ? "bold 88px monospace" : "bold 58px monospace";
     c.textAlign = "center";
-    c.fillText(kind + " #" + item.number, 192, 71, 354);
+    c.fillText(kind + " #" + item.number, 192, compact ? 108 : 71, 354);
+    if (compact) return;
     c.font = "bold 38px sans-serif";
     c.fillStyle = "#392524";
     const title = Array.from(item.title);
     c.fillText(title.length > 18 ? title.slice(0, 17).join("") + "…" : item.title, 192, 128, 358);
-  }), [item.title, item.number, kind]));
+  }), [item.title, item.number, kind, compact]));
   return (
-    <group position={[0, -0.34, 1.16]} rotation-x={-0.21}>
+    <group position={compact ? [0, -0.08, 0.82] : [0, -0.2, 1.16]} scale={compact ? 0.85 : 1} rotation-x={-0.32}>
       <mesh>
         <boxGeometry args={[1.8, 0.49, 0.075]} />
         <meshLambertMaterial color={boxColor(ticket)} />
@@ -74,12 +75,43 @@ function TicketPlate({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function Dock({ index, ticket, from, reduced, waiting }: {
-  index: number; ticket?: Ticket; from?: Stop; reduced: boolean; waiting: number;
+function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
+  const build = useCallback((m: Model) => rack(m, id, waiting), [id, waiting]);
+  const { columns, rows, width, height } = rackGrid(id, waiting.length);
+  const w = Math.min(192, Math.floor(1536 / columns));
+  const h = 80;
+  const face = usePainting(useCallback(() => paint(w * columns, h * rows, c => {
+    c.textAlign = "center";
+    c.font = "bold 38px monospace";
+    waiting.forEach(({ kind, item }, i) => {
+      const x = (i % columns + 0.5) * w;
+      const y = (Math.floor(i / columns) + 0.42) * h;
+      c.fillStyle = "#ffefca";
+      c.fillRect(x - w * 0.4, y - h * 0.27, w * 0.8, h * 0.54);
+      c.fillStyle = kind === "PR" ? "#20635d" : "#95312d";
+      c.fillText(kind + " #" + item.number, x, y + h * 0.17, w * 0.75);
+    });
+  }), [columns, rows, waiting, w]));
+  return (
+    <group name={"drawers:" + id}>
+      <Scenery build={build} shadows={false} />
+      <mesh position={[0, 0.51, 1.505]}>
+        <planeGeometry args={[width * columns, height * rows]} />
+        <meshBasicMaterial map={face} alphaTest={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+function Dock({ index, occupied, from, reduced }: {
+  index: number; occupied: Ticket[]; from?: Stop; reduced: boolean;
 }) {
   const { id } = stops[index];
+  const ticket = occupied[0];
+  const [first, ...others] = slots[id];
   const bay = bays[id];
   const source = from ? bays[from] : bay;
+  const travel = from && !reduced ? 2.8 : 0;
   const work = useRef(0);
   const input = useRef<Group>(null);
   const carrier = useRef<Group>(null!);
@@ -94,7 +126,6 @@ function Dock({ index, ticket, from, reduced, waiting }: {
     const elapsed = now - start.current;
     // Launch in front of the old pad (which may already have a new ticket),
     // clear the gantries, then settle into the destination's orientation.
-    const travel = from && !reduced ? 2.8 : 0;
     const t = travel ? Math.min(1, elapsed / travel) : 1;
     const slide = Math.max(0, Math.min(1, (t - 0.2) / 0.6));
     const remaining = 1 - slide * slide * (3 - 2 * slide);
@@ -136,11 +167,20 @@ function Dock({ index, ticket, from, reduced, waiting }: {
   return (
     <group name={"dock:" + id}>
       <group rotation-y={bay.yaw} scale={bay.scale}>
-        <Machinery id={id} work={work} waiting={waiting} reduced={reduced} loader={projected} />
+        <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} reduced={reduced} loader={projected} />
+        {others.map(({ position, scale }, i) => {
+          const next = occupied[i + 1];
+          return next && (
+            <group key={next.key} name={"parcel:" + next.key} position={position} scale={scale}>
+              <group name={"projection:" + id}><Projection id={id} /></group>
+              <TicketPlate ticket={next} compact />
+            </group>
+          );
+        })}
       </group>
       <group ref={carrier}>
         {ticket && (
-          <group name={"parcel:" + ticket.key} position={[0, 1.22, 0.33]}>
+          <group name={"parcel:" + ticket.key} position={first.position} scale={first.scale}>
             {from && (
               <group ref={incoming} name={"incoming:" + from}>
                 <Projection id={from} />
@@ -152,7 +192,7 @@ function Dock({ index, ticket, from, reduced, waiting }: {
             <group ref={projected} name={"projection:" + id}>
               <Projection id={id} />
             </group>
-            <TicketPlate ticket={ticket} />
+            <TicketPlate ticket={ticket} compact={id === "building"} />
           </group>
         )}
       </group>
@@ -197,27 +237,28 @@ function Counter({ index }: { index: number }) {
   const [page, setPage] = useState(0);
 
   const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
-  const rotate = !reduced && !arrival && mail.length > 1;
+  // Only the center Triage canister has a scanner.
+  const rotate = !reduced && !arrival && mail.length > (id === "triage" ? 1 : slots[id].length);
   useEffect(() => {
     if (!rotate) return;
     const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);
     return () => window.clearInterval(timer);
   }, [index, rotate]);
 
-  const ticket = arrival?.ticket ?? (mail.length ? mail[page % mail.length] : undefined);
-  const storage = useCallback((m: Model) => {
-    rack(m, mail.filter(item => item.key !== ticket?.key).concat(outbound));
-  }, [mail, ticket, outbound]);
+  const { occupied, waiting } = useMemo(() => {
+    const featured = arrival ? mail.findIndex(t => t.key === arrival.ticket.key) : rotate ? page % mail.length : 0;
+    return assignSlots(id, mail, outbound, featured);
+  }, [id, mail, outbound, arrival, rotate, page]);
   return (
     <>
       <group rotation-y={bays[id].yaw} scale={bays[id].scale}>
         <Scenery build={build} shadows={false} />
-        {(mail.length > 1 || outbound.length > 0) && <Scenery build={storage} shadows={false} />}
+        {waiting.length > 0 && <Drawers id={id} waiting={waiting} />}
         <group position={signPosition(id)}>
           <Plaque index={index} count={mail.length + outbound.length} />
         </group>
       </group>
-      <Dock index={index} ticket={ticket} waiting={mail.length - (ticket ? 1 : 0)} reduced={reduced} from={arrival && stops[arrival.from].id} />
+      <Dock index={index} occupied={occupied} reduced={reduced} from={arrival && stops[arrival.from].id} />
     </>
   );
 }

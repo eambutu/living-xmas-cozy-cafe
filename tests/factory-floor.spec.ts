@@ -4,7 +4,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, restorePosition, stationRoute, toWorld } from "../src/core/floor";
 import { bays, dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
 import { hologram } from "../src/content/interactables/factory-floor/hologram";
-import { boxColor, inspectionSlots, rack } from "../src/content/interactables/factory-floor/workshop";
+import { assignSlots, boxColor, inspectionSlots, rack, slots } from "../src/content/interactables/factory-floor/workshop";
 import { Model } from "../src/sdk/model";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
@@ -137,22 +137,38 @@ test("the projected tavern gains depth, framing, solid panels, a roof and firs i
   expect(returned.has("cone")).toBe(false);
 });
 
-test("factory racks fit a box for every waiting ticket below the projection pad", () => {
+test("every factory ticket has exactly one workstation or drawer, including queued transfers", () => {
   const ticket = sortMail(factoryFeed()).ready[0];
-  for (const count of [1, 9, 60, 90]) {
+  for (const { id } of stops) {
+    const capacity = slots[id].length;
+    const mail = Array.from({ length: capacity + 2 }, (_, i) => ({ ...ticket, key: "idea-" + i }));
+    const outbound = [{ ...ticket, key: "leaving" }];
+    const { occupied, waiting } = assignSlots(id, mail, outbound, capacity + 1);
+    expect(occupied[0]).toBe(mail[capacity + 1]);
+    expect(occupied).toHaveLength(capacity);
+    expect(waiting).toEqual([mail[capacity], mail[0], ...outbound]);
+    expect([...occupied, ...waiting].map(t => t.key).sort()).toEqual([...mail, ...outbound].map(t => t.key).sort());
+    expect(assignSlots(id, [], outbound)).toEqual({ occupied: [], waiting: outbound });
+  }
+});
+
+test("factory racks fit a numbered drawer for every waiting ticket below the projection pads", () => {
+  const ticket = sortMail(factoryFeed()).ready[0];
+  for (const { id } of stops) for (const count of [1, 9, 60, 90]) {
     const model = new Model("holiday");
-    rack(model, Array.from({ length: count }, (_, i) => ({ ...ticket, key: "idea-" + i })));
+    rack(model, id, Array.from({ length: count }, (_, i) => ({ ...ticket, key: "idea-" + i })));
     const boxes = model.parts.get("box")!.filter(({ color }) => "#" + color.getHexString() === boxColor(ticket));
     const centers = new Set(boxes.map(({ matrix }) => matrix.elements.slice(12, 14).join(",")));
     expect(centers.size).toBe(count);
     expect(boxes.every(({ matrix: { elements: e } }) =>
-      Math.abs(e[12]) + e[0] / 2 <= 0.86 && e[13] + e[5] / 2 < 0.68)).toBe(true);
+      Math.abs(e[12]) + e[0] / 2 <= bays[id].width / 2 - 0.25 &&
+      Math.abs(e[13] - 0.51) + e[5] / 2 < 0.27)).toBe(true);
   }
 });
 
 async function visitFactory(page: Page, feed = factoryFeed(), position = [21.1, 0, 3.92]) {
   const declined = { ...feed.issues[0], number: 66, title: "Summer picnic", state: "closed", status: "Declined", url: repoUrl + "/issues/66" };
-  await page.route("**/api/github/feed", route => route.fulfill({ json: { ...feed, issues: [...feed.issues, declined] } }));
+  await page.route("**/api/github/feed", route => route.fulfill({ json: { ...feed, issues: [declined, ...feed.issues] } }));
   await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: [] }));
   await page.routeWebSocket("**:1999/parties/**", () => {});
   await visit(page, "basement", position);
@@ -164,8 +180,14 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   test.setTimeout(90_000);
   await page.clock.install();
   const feed = factoryFeed();
+  feed.issues.push({ ...feed.issues[1], number: 70 });
   await visitFactory(page, feed);
   await pauseBeforeWalking(page);
+  const center = () => page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "projection:triage")
+    .find(p => p.parent!.position.x === 0)?.parent!.name);
+  const first = await center();
+  await page.clock.fastForward(4900);
+  await expect.poll(center).toBe(first === "parcel:idea-62" ? "parcel:idea-70" : "parcel:idea-62");
   feed.issues[2].status = "In Progress";
   feed.issues[2].labels = ["roadmap", "status:in-progress"];
   await page.clock.fastForward(60_000);
@@ -182,6 +204,8 @@ test("factory robots receive a moving idea on a real stage change and idle at em
         framed: parcel?.getObjectByName("projection:building")?.visible,
         arm: dock.getObjectByName("welding-arm")!.rotation.x,
         scan: dock.getObjectByName("scanner:building")!.position.y,
+        scanners: dock.getObjectsByProperty("name", "scanner:building").filter(s => s.visible).length,
+        tips: dock.getObjectsByProperty("name", "welding-tip").filter(t => t.visible).length,
       };
     });
   };
@@ -195,14 +219,23 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   expect(crossing.plan).toBe(true);
   expect(crossing.framed).toBe(false);
   expect(crossing.arm).toBe(0);
+  expect(crossing).toMatchObject({ scanners: 1, tips: 1 });
   const arrived = await advance(2100);
   expect(arrived.x).toBeCloseTo(0);
   expect(arrived.y).toBeCloseTo(0);
   expect(arrived.plan).toBe(false);
   expect(arrived.framed).toBe(true);
   expect(arrived.scan).toBeGreaterThan(crossing.scan);
+  expect(arrived).toMatchObject({ scanners: 2, tips: 2 });
   expect(front.z! - arrived.z!).toBeGreaterThan(0.65);
   expect(Math.abs(arrived.arm)).toBeGreaterThan(0.1);
+  expect(await page.evaluate(() => {
+    const scene = window.cafeScene;
+    return {
+      idle: scene.getObjectsByProperty("name", "welding-arm").slice(2).every(arm => arm.rotation.x === 0),
+      active: scene.getObjectsByProperty("name", "projection:building").map(p => p.parent!.name).sort(),
+    };
+  })).toEqual({ idle: true, active: ["parcel:idea-63", "parcel:idea-64"] });
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("press-input"))).toBe(false);
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("projection:ready"))).toBe(false);
 });
@@ -223,6 +256,7 @@ test("factory floor opens a station's live manifest from its hologram", async ({
     feed.issues.push({ ...feed.issues[1], number: 70 + i, title: "Winter proposal " + i });
   }
   for (let i = 0; i < 7; i++) {
+    feed.issues.push({ ...feed.issues[3], number: 90 + i, title: "Winter build " + i });
     feed.pulls.push({ ...feed.pulls[0], number: 80 + i, title: "Winter update " + i, url: repoUrl + "/pull/" + (80 + i) });
   }
   await visitFactory(page, feed, [25.1, 0, 3.92]);
@@ -238,6 +272,22 @@ test("factory floor opens a station's live manifest from its hologram", async ({
         .every(name => scene.getObjectByName(name)?.children.length),
     };
   })).toEqual({ cans: 3, arms: 8, tools: true });
+  for (const id of ["building", "review"] as const) {
+    const projected = await page.evaluate(id => {
+      const scene = window.cafeScene;
+      const pads = scene.getObjectsByProperty("name", "projection:" + id);
+      return {
+        parcels: pads.map(p => p.parent!.name).sort(),
+        positions: new Set(pads.map(p => p.getWorldPosition(p.position.clone()).toArray().join(","))).size,
+        scanners: scene.getObjectsByProperty("name", "scanner:" + id).length,
+        drawers: !!scene.getObjectByName("drawers:" + id),
+      };
+    }, id);
+    expect(projected).toEqual({
+      parcels: sortMail(feed)[id].map(t => "parcel:" + t.key).sort(), positions: 8, scanners: 8, drawers: false,
+    });
+  }
+  expect(await page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "projection:triage").length)).toBe(3);
   await page.screenshot({ path: "smoke-screenshots/factory-floor.png" });
   const point = await modelPoint(page, "projection:review", 0.48);
   await page.mouse.click(point.x, point.y);
@@ -326,6 +376,36 @@ test("pressing E on the declined bay shows the decline reason and opens issue co
   await expect(hideButton).toHaveAttribute("aria-pressed", "true");
   await hideButton.click();
   await expect(discussion).toHaveCount(0);
+});
+
+test("busy bays keep overflow separate from occupied pads, even without rotation", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const feed = factoryFeed();
+  for (let i = 0; i < 4; i++) {
+    feed.issues.push(
+      { ...feed.issues[0], number: 100 + i },
+      { ...feed.issues[1], number: 110 + i },
+      { ...feed.issues[2], number: 120 + i },
+      { ...feed.issues[0], number: 130 + i, state: "closed", status: "Declined" },
+    );
+    feed.pulls.push({ ...feed.pulls[1], number: 140 + i });
+  }
+  for (let i = 0; i < 9; i++) {
+    feed.issues.push({ ...feed.issues[3], number: 150 + i });
+    feed.pulls.push({ ...feed.pulls[0], number: 160 + i });
+  }
+  await visitFactory(page, feed, [13, 0, 2]);
+  const counts = await page.evaluate(ids => ids.map(id => {
+    const scene = window.cafeScene;
+    const projections = scene.getObjectsByProperty("name", "projection:" + id);
+    const drawers = scene.getObjectByName("drawers:" + id);
+    // Each instanced drawer has a body and a brass pull.
+    const boxes = drawers?.getObjectByProperty("isInstancedMesh", true);
+    return [projections.length, boxes && "count" in boxes ? Number(boxes.count) / 2 : 0];
+  }), stops.map(s => s.id));
+  expect(counts).toEqual([[3, 2], [3, 2], [1, 4], [8, 2], [8, 2], [1, 4], [3, 2]]);
+  await page.screenshot({ path: "smoke-screenshots/factory-queues.png" });
 });
 
 test("inspection fits seven queued holograms around the active scanner", () => {

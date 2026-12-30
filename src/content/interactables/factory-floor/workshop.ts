@@ -1,4 +1,4 @@
-import type { Model } from "@sdk";
+import type { Model, Vec3 } from "@sdk";
 import { bays, stops, type Stop, type Ticket } from "./mail";
 
 const brass = "#e9ab52";
@@ -79,26 +79,63 @@ export function signPosition(id: Stop): [number, number, number] {
 const ink = "#152334";
 const ice = "#88ffff";
 
+type Slot = { position: Vec3; scale: number };
+const center: Slot = { position: [0, 1.22, 0.33], scale: 1 };
+// Low front row and a raised back row, with a tool lane beside each pad.
+const assemblySlots: Slot[] = [false, true].flatMap(back =>
+  [-0.63, 0.63, -1.89, 1.89].map((x): Slot => ({
+    position: [x + 0.05, back ? 2.4 : 1.32, back ? -0.62 : 0.84], scale: 0.62,
+  })));
+const sideTrays = [-1.02, 1.02].map((x): Slot => ({ position: [x, 1.31, 0.86], scale: 0.51 }));
+export const inspectionSlots = [
+  [-2.55, 2.1, -0.72], [-1.41, 2.1, -0.72], [1.41, 2.1, -0.72], [2.55, 2.1, -0.72],
+  [-2.55, 1.29, 0.62], [-1.41, 1.29, 0.62], [2.55, 1.29, 0.62],
+];
+export const slots: Record<Stop, Slot[]> = {
+  intake: [center, ...sideTrays],
+  triage: [center, ...[-1.08, 1.08].map((x): Slot => ({ position: [x, 1.34, 0.53], scale: 0.72 }))],
+  ready: [center],
+  building: assemblySlots,
+  review: [center, ...inspectionSlots.map(([x, y, z]): Slot => ({ position: [x, y, z], scale: 0.59 }))],
+  merged: [center],
+  declined: [center, ...sideTrays],
+};
+
+// Swap just the featured ticket; other workstations keep their assignments.
+export function assignSlots(id: Stop, mail: Ticket[], outbound: Ticket[], featured = 0) {
+  const stock = mail.slice();
+  if (featured > 0) [stock[0], stock[featured]] = [stock[featured], stock[0]];
+  const capacity = slots[id].length;
+  return { occupied: stock.slice(0, capacity), waiting: stock.slice(capacity).concat(outbound) };
+}
+
 export function bench(m: Model, id: Stop) {
   const { width, depth } = bays[id];
   const color = enamel[id];
   m.shadow(0, 0, width + 1.8, depth + 1.6);
   m.add("cushion", ink, [0, 0.14, 0], [width, 0.28, depth]);
   m.add("box", color, [0, 0.55, 0], [width - 0.14, 0.62, depth - 0.12]);
-  m.add("box", ink, [0, 0.47, 1.39], [1.84, 0.48, 0.05]);
+  m.add("box", ink, [0, 0.51, 1.39], [width - 0.32, 0.61, 0.05]);
+  for (let i = -2; i <= 2; i++) {
+    m.add("box", steel, [0, 0.51 + i * 0.105, 1.42], [width - 0.54, 0.034, 0.018]);
+  }
   m.add("box", walnut, [0, 0.93, 0], [width - 0.06, 0.2, depth - 0.04]);
   m.add("box", brass, [0, 1.04, 0], [width, 0.06, depth]);
   m.add("box", steel, [0, 1.08, 0], [width - 0.12, 0.06, depth - 0.12]);
   const [x, y, z] = signPosition(id);
   for (const s of [-1, 1]) {
     m.add("box", brass, [x + s * 1.06, y / 2, z - 0.23], [0.09, y, 0.09]);
-    for (let j = 0; j < 3; j++) {
-      m.add("box", ink, [s * (width / 2 - 0.31), 0.37 + j * 0.14, 1.406], [0.36, 0.071, 0.04]);
-    }
+    m.add("box", brass, [s * (width / 2 - 0.2), 0.51, 1.42], [0.046, 0.58, 0.04]);
     m.lamp([s * (width / 2 - 0.19), 0.91, 1.41], 0.061, 0.47);
   }
   m.add("cushion", brass, [x, y, z - 0.16], [2.64, 0.92, 0.31]);
   m.add("box", color, [x, y + 0.44, z - 0.16], [2.52, 0.09, 0.34]);
+  if (id === "intake" || id === "declined") {
+    for (const { position: [x, y, z] } of sideTrays) {
+      m.add("drum", ink, [x, y - 0.11, z], [0.41, 0.2, 0.41]);
+      m.add("ring", brass, [x, y - 0.025, z], [0.38, 0.38, 0.15], [Math.PI / 2, 0, 0]);
+    }
+  }
   if (id === "intake") {
     // A postal chute with a flared bell, above a nest of copper coils.
     m.rod(red, [-1.06, 1.1, -0.15], [-1.06, 2.63, -0.15], 0.24);
@@ -111,13 +148,15 @@ export function bench(m: Model, id: Stop) {
       m.add("drum", j === 1 ? pine : brass, [0, 1.16 + j * 0.106, 0.33], [r, 0.11, r]);
     }
   } else if (id === "triage") {
+    for (const { position: [x, y, z], scale } of slots.triage) {
+      if (x) m.add("drum", ink, [x, 1.19, z], [0.42, 0.16, 0.42]);
+      m.group([x, y - 0.11 * scale, z], 0, () => canister(m), scale);
+    }
     for (const s of [-1, 1]) {
-      canister(m, s * 1.08, -0.24, 0.72);
       m.add("box", color, [s * 0.73, 2.04, -0.68], [0.14, 1.88, 0.21]);
       m.add("glow", ice, [s * 0.73, 2.04, -0.56], [0.035, 1.68, 0.04]);
     }
     m.add("cushion", color, [0, 2.96, -0.6], [1.83, 0.21, 0.42]);
-    canister(m, 0, 0.33, 1);
   } else if (id === "ready") {
     m.add("box", ink, [0, 1.19, 0.33], [3.92, 0.16, 1.56]);
     for (let i = -9; i <= 9; i++) m.rod(i % 2 ? steel : "#708298", [i * 0.2, 1.28, -0.4], [i * 0.2, 1.28, 1.06], 0.084);
@@ -129,24 +168,25 @@ export function bench(m: Model, id: Stop) {
     }
     m.add("cushion", color, [0, 2.66, 0.33], [1.46, 0.43, 1.9]);
     for (let j = -3; j <= 3; j++) m.add("box", ink, [j * 0.14, 2.88, 0.32], [0.06, 0.04, 0.68]);
-  } else if (id === "building") {
-    m.add("drum", ink, [0, 1.16, 0.33], [0.89, 0.11, 0.89]);
-    for (const s of [-1, 1]) {
-      const x = s * 2.44;
-      m.add("box", color, [x, 2.05, -1], [0.34, 1.92, 0.26]);
-      for (let i = 0; i < 6; i++) m.add("box", ink, [x, 1.36 + i * 0.28, -0.85], [0.36, 0.13, 0.045], [0, 0, s * 0.5]);
-      m.add("box", ink, [s * 1.9, 1.14, 0.33], [1.32, 0.07, 1.23]);
-    }
-    m.group([-1.9, 1.2, 0.33], 0, () => blueprint(m), 0.86);
-    m.add("box", color, [0, 3.02, -1], [5.2, 0.2, 0.29]);
-    m.add("glow", cream, [0, 2.91, -1], [4.6, 0.04, 0.3]);
-  } else if (id === "review") {
-    m.add("drum", ink, [0, 1.16, 0.33], [0.82, 0.11, 0.82]);
-    for (const [px, py, pz] of inspectionSlots) {
+  } else if (id === "building" || id === "review") {
+    for (const { position: [px, py, pz], scale } of slots[id]) {
       m.add("drum", color, [px, (py + 1) / 2, pz], [0.18, py - 1, 0.18]);
-      m.add("drum", ink, [px, py - 0.07, pz], [0.48, 0.14, 0.48]);
-      m.add("ring", ice, [px, py, pz], [0.41, 0.41, 0.27], [Math.PI / 2, 0, 0]);
+      m.add("drum", ink, [px, py - 0.08, pz], [scale * 0.81, 0.14, scale * 0.81]);
+      m.add("ring", brass, [px, py - 0.015, pz], [scale * 0.76, scale * 0.76, 0.18], [Math.PI / 2, 0, 0]);
+      if (id === "building") {
+        m.add("box", steel, [px - 0.44, py - 0.1, pz - 0.22], [0.47, 0.16, 0.39]);
+      }
     }
+  }
+  if (id === "building") {
+    for (const s of [-1, 1]) {
+      const x = s * 2.53;
+      m.add("box", color, [x, 2.05, -1.24], [0.34, 1.92, 0.26]);
+      for (let i = 0; i < 6; i++) m.add("box", ink, [x, 1.36 + i * 0.28, -1.09], [0.36, 0.13, 0.045], [0, 0, s * 0.5]);
+    }
+    m.add("box", color, [0, 3.1, -1.24], [5.3, 0.2, 0.29]);
+    m.add("glow", cream, [0, 2.99, -1.24], [4.6, 0.04, 0.3]);
+  } else if (id === "review") {
     m.add("cushion", color, [0, 1.74, -0.72], [0.89, 1.28, 0.66]);
     for (const s of [-1, 1]) m.rod(cream, [s * 0.39, 2, -0.72], [s * 0.86, 1.7, 0.09], 0.11);
   } else if (id === "merged") {
@@ -159,7 +199,7 @@ export function bench(m: Model, id: Stop) {
     m.add("box", steel, [-1.19, 2.93, 0], [1.95, 0.18, 0.32]);
     m.add("box", ink, [-0.95, 1.21, 0.33], [1.53, 0.21, 1.43]);
     m.lamp([-1.88, 4, 0], 0.11);
-  } else {
+  } else if (id === "declined") {
     m.add("cushion", color, [-0.54, 1.63, -0.55], [0.85, 1.04, 0.68]);
     for (let i = 0; i < 5; i++) {
       m.add("box", walnut, [0.93, 1.16 + i * 0.27, -0.55], [0.83, 0.24, 0.71]);
@@ -168,19 +208,12 @@ export function bench(m: Model, id: Stop) {
   }
 }
 
-export const inspectionSlots = [
-  [-2.55, 2.1, -0.72], [-1.41, 2.1, -0.72], [1.41, 2.1, -0.72], [2.55, 2.1, -0.72],
-  [-2.55, 1.29, 0.62], [-1.41, 1.29, 0.62], [2.55, 1.29, 0.62],
-];
-
-function canister(m: Model, x: number, z: number, scale: number) {
-  m.group([x, 1.11, z], 0, () => {
-    for (const y of [0.11, 1.23]) {
-      m.add("drum", steel, [0, y, 0], [0.56, 0.2, 0.56]);
-      m.add("drum", brass, [0, y, 0], [0.575, 0.066, 0.575]);
-    }
-    for (const s of [-1, 1]) m.add("box", cream, [s * 0.49, 0.67, 0], [0.066, 0.99, 0.09]);
-  }, scale);
+function canister(m: Model) {
+  for (const y of [0.11, 1.23]) {
+    m.add("drum", steel, [0, y, 0], [0.56, 0.2, 0.56]);
+    m.add("drum", brass, [0, y, 0], [0.575, 0.066, 0.575]);
+  }
+  for (const s of [-1, 1]) m.add("box", cream, [s * 0.49, 0.67, 0], [0.066, 0.99, 0.09]);
 }
 
 export function blueprint(m: Model) {
@@ -201,19 +234,22 @@ export function boxColor(ticket: Ticket) {
   return ticket.kind === "PR" ? "#39968a" : "#cd5039";
 }
 
-// Fit the whole waiting list in the plinth in one instanced batch.
-export function rack(m: Model, waiting: Ticket[]) {
-  const columns = Math.max(4, Math.ceil(Math.sqrt(waiting.length * 2)));
-  const rows = Math.ceil(waiting.length / columns);
-  const width = Math.min(1.68 / columns, 0.62 / rows);
+// Keep the numbered drawer fronts and their instanced boxes on the same grid.
+export function rackGrid(id: Stop, count: number) {
+  const span = bays[id].width - 0.5;
+  const rows = Math.max(1, Math.round(Math.sqrt(count * 1.2 / span)));
+  const columns = Math.max(1, Math.ceil(count / rows));
+  const width = Math.min(1.12, span / columns, 1.2 / rows);
+  return { columns, width, height: width * 0.43, rows };
+}
+
+export function rack(m: Model, id: Stop, waiting: Ticket[]) {
+  const { columns, width, height, rows } = rackGrid(id, waiting.length);
   waiting.forEach((ticket, i) => {
     const x = (i % columns - (columns - 1) / 2) * width;
-    const y = 0.24 + (Math.floor(i / columns) + 0.5) * width * 0.63;
-    m.group([x, y, 1.44], 0, () => {
-      m.add("box", boxColor(ticket), [0, 0, 0], [0.92, 0.57, 0.51]);
-      m.add("box", brass, [0, 0, 0], [0.14, 0.59, 0.52]);
-      m.add("box", cream, [-0.24, 0.04, 0.26], [0.26, 0.21, 0.02]);
-    }, width);
+    const y = 0.51 + ((rows - 1) / 2 - Math.floor(i / columns)) * height;
+    m.add("box", boxColor(ticket), [x, y, 1.45], [width * 0.94, height * 0.9, 0.1]);
+    m.add("box", brass, [x, y - height * 0.33, 1.51], [width * 0.42, height * 0.1, 0.04]);
   });
 }
 
