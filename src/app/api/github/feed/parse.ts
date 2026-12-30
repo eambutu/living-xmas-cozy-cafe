@@ -204,22 +204,30 @@ export function parseTriageNoteWithFull(
 
 const advanceThanks = /\b(?:thanks|thank you)\b[^.!?]{0,100}\bin advance\b/i;
 
-const subject = /\b(?:(screenshot|detail|log|answer)s?|(info)(?:rmation)?|(reply))\b/gi;
+function deliverySubjects(list: string) {
+  return list.replace(/(?: now)?[.!?]*$/i, "").split(/,\s*(?:and\s+)?| and /i).map(part => {
+    const noun = part.replace(/^(?:a|an|the|your|some) /i, "").split(/ (?:from|of|for) /i, 1)[0];
+    if (/^info(?:rmation)?$/i.test(noun)) return "info";
+    if (/^reply$/i.test(noun)) return "reply";
+    return /^(screenshot|video|detail|log|answer)s?$/i.exec(noun)?.[1].toLowerCase();
+  });
+}
 
-function requestSubjects(text: string) {
-  return Array.from(text.matchAll(subject), match => (match[1] ?? match[2] ?? match[3]).toLowerCase());
+function requestAnswered(line: string, received: Set<string>) {
+  if (!received.size) return false;
+  // Match the objects of delivery requests, not incidental words in a question.
+  const delivery = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please )?(?:upload|post|send|share|attach|provide|reply with) (?:us )?(.+)$/i;
+  const objects = delivery.exec(line)?.[1];
+  if (objects) return deliverySubjects(objects).every(item => item !== undefined && received.has(item));
+  return received.has("answer") || received.has("reply");
 }
 
 function receiptSubjects(clause: string) {
+  if (/^(?:thanks|thank you) for answering(?: (?:the|my|our) question)?[.!]*$/i.test(clause)) return ["answer"];
   const active = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (.+)$/i;
   const passive = /^(.+?) (?:was |were )?received\b/i;
   const list = active.exec(clause)?.[1] ?? passive.exec(clause)?.[1];
-  if (!list) return [];
-  const parts = list.replace(/(?: now)?[.!]*$/i, "").split(/ and /i);
-  return parts.flatMap(part => {
-    const noun = part.replace(/^(?:the|your) /i, "").split(/ (?:from|of|for) /i, 1)[0];
-    return noun.match(subject)?.[0] === noun ? requestSubjects(noun) : [];
-  });
+  return list ? deliverySubjects(list).filter(item => item !== undefined) : [];
 }
 
 // Read the latest standalone instruction before truncation. A status update alone
@@ -232,6 +240,7 @@ function guestInstruction(full: string, screened = false, received = new Set<str
   const text = full.replace(/\b((?:steps )?to reproduce|reproduction steps):\n/gi, "$1: ");
   let staffQuestion: string | undefined;
   let receipt: string | undefined;
+  let answered: string | undefined;
   for (const sentence of text.split(/\n|(?<=[.!?])\s+/).reverse()) {
     if (screened && filteredComment(sentence)) continue;
     if (staff.test(sentence)) {
@@ -245,10 +254,10 @@ function guestInstruction(full: string, screened = false, received = new Set<str
     const followUp = clauses.slice(1).map(part => part.replace(/^(?:but|and)\s+/i, ""))
       .find((part, i) => request.test(part) && !staff.test(clauses[i]) &&
         (subjects.length > 0 || /^please\s/i.test(part)));
-    if (line.endsWith("?") || request.test(line) || followUp) {
-      const asked = requestSubjects((followUp || line).replace(/^(?:please )?reply\b/i, ""));
-      const answered = asked.length > 0 && asked.every(subject => received.has(subject));
-      return { reply: !answered, sentence: followUp || sentence };
+    if (line.endsWith("?") || (request.test(line) && !subjects.includes("reply")) || followUp) {
+      if (!requestAnswered(followUp || line, received)) return { reply: true, sentence: followUp || sentence };
+      answered ??= sentence;
+      continue;
     }
     if (clauses.some(part => /^got it[.!]*$/i.test(part))) return { reply: false, sentence };
     if (subjects.length) {
@@ -256,6 +265,7 @@ function guestInstruction(full: string, screened = false, received = new Set<str
       receipt ??= sentence;
     }
   }
+  if (answered) return { reply: false, sentence: answered };
   if (receipt) return { reply: undefined, sentence: receipt, receiptOnly: true };
   if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
 }

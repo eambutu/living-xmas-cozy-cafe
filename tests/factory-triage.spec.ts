@@ -392,6 +392,28 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(parseDecisionNote([both, screenshot, receivedLogs], input)?.guestReply).toBe(false);
   expect(parseDecisionNote([logs, receivedLogs], input)?.guestReply).toBe(false);
   expect(decision("Please send the logs. Screenshot received.").guestReply).toBe(true);
+  const answeredBy = (body: string, update: string) =>
+    parseDecisionNote([{ ...owner, body }, { ...history[1], body: update }], input);
+  for (const update of ["Thanks for your answer.", "Thanks for the reply!", "We received your answer.",
+    "Reply received.", "Thanks for answering!"]) {
+    expect(answeredBy("Which room?", update)?.guestReply).toBe(false);
+  }
+  expect(answeredBy("Please send logs.", "Thanks for your reply.")?.guestReply).toBe(true);
+  expect(answeredBy("Please send logs. Please send a screenshot.", "Screenshot received.")
+    ?.earlierRequest?.snippet).toBe("Please send logs.");
+  expect(answeredBy("Please send logs. Please send a screenshot.", "We have the screenshot and logs.")
+    ?.guestReply).toBe(false);
+  for (const body of [
+    "Please send a screenshot and video.",
+    "Please send the logs, video and screenshot.",
+    "Which room is shown in the screenshot?",
+    "Please confirm the room in the screenshot.",
+  ]) {
+    expect(answeredBy(body, "We have the screenshot and logs.")?.guestReply, body).toBe(true);
+  }
+  expect(answeredBy("Could you share a screenshot?", "Screenshot received.")?.guestReply).toBe(false);
+  expect(answeredBy("Please send a screenshot and video.", "We have the screenshot and video.")
+    ?.guestReply).toBe(false);
   expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
     ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
