@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import type { SpatialChatMessage, Vec3 } from "../../../../party/protocol";
-import { removeGuestReactions, setChatReaction, type ChatEmoji } from "../../../../party/protocol/chat";
+import { CHAT_HEARING_RADIUS, removeGuestReactions, setChatReaction, type ChatEmoji } from "../../../../party/protocol/chat";
 import { isStickerId, stickerLabels, type StickerId } from "../../../../party/stickers";
 import type { SpatialChatEntry } from "@/sdk/types";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
@@ -18,7 +18,7 @@ import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 
-const HEARING_RADIUS = 12;
+const HEARING_RADIUS = CHAT_HEARING_RADIUS;
 const FULL_CLARITY_RADIUS = 5;
 const AUDIBILITY_THRESHOLD = 0.05;
 
@@ -96,8 +96,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       const history = msg.recentChat.filter((message) => {
         if (recentIds.has(message.id)) return false;
         recentIds.add(message.id);
-        const speaker = msg.players[message.senderId]?.position ?? message.position;
-        const audible = chatClarity(distance3D(listenerPos, speaker)) > AUDIBILITY_THRESHOLD;
+        const audible = chatClarity(distance3D(listenerPos, message.position)) > AUDIBILITY_THRESHOLD;
         const mentioned = Boolean(message.mentionedIds?.includes(msg.selfId));
         return message.senderId === msg.selfId || audible || mentioned;
       });
@@ -117,8 +116,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         (isBlockedRef.current({ visitorId: message.senderVisitorId, id: message.senderId }) ||
           isBlockedRef.current(sender));
       if (senderBlocked) return;
-      const speaker = sender?.position ?? message.position;
-      const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
+      const audible = chatClarity(distance3D(listener.position, message.position)) > AUDIBILITY_THRESHOLD;
       const mentioned = Boolean(message.mentionedIds?.includes(listener.id));
       if (message.senderId !== listener.id && !audible && !mentioned) return;
       if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
