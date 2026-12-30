@@ -139,16 +139,15 @@ function Launch({ reduced, loader, work }: MachineCycle) {
   );
 }
 
-function Workstation({ id, index, active, work, reduced }: {
-  id: "building" | "review"; index: number; active: boolean; work: RefObject<number>; reduced: boolean;
+function Workstation({ id, index, active, work, receiving }: {
+  id: "building" | "review"; index: number; active: boolean; work: RefObject<number>; receiving: boolean;
 }) {
   const { position, scale } = slots[id][index];
   const arm = useRef<Group>(null);
   const tip = useRef<Mesh>(null);
   const scan = useRef<Group>(null);
   useFrame(() => {
-    // Only the first parcel rides the carrier; its work clock starts on landing.
-    const landed = index !== 0 || reduced || work.current > 0;
+    const landed = !receiving || work.current > 0;
     if (tip.current) tip.current.visible = landed;
     if (scan.current) scan.current.visible = landed;
     const phase = active && work.current ? work.current * 2.2 + index * 1.68 : 0;
@@ -181,7 +180,9 @@ function Workstation({ id, index, active, work, reduced }: {
   );
 }
 
-export function Machinery({ id, occupied, reduced, loader, work }: MachineCycle & { id: Stop; occupied: number }) {
+export function Machinery({ id, occupied, receiving, reduced, loader, work }: MachineCycle & {
+  id: Stop; occupied: number; receiving: boolean;
+}) {
   const head = useCallback((m: Model) => robotHead(m, id), [id]);
   const scan = useRef<Group>(null);
   const robot = useRef<Group>(null);
@@ -204,7 +205,7 @@ export function Machinery({ id, occupied, reduced, loader, work }: MachineCycle 
         </mesh>
       ))}
       {(id === "building" || id === "review") && slots[id].map((_, i) => (
-        <Workstation key={i} id={id} index={i} active={i < occupied} work={work} reduced={reduced} />
+        <Workstation key={i} id={id} index={i} active={i < occupied} work={work} receiving={i === 0 && receiving} />
       ))}
       {id === "triage" && (
         <group ref={scan} name={"scanner:" + id}>

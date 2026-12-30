@@ -111,6 +111,7 @@ function Dock({ index, occupied, from, reduced }: {
   const [first, ...others] = slots[id];
   const bay = bays[id];
   const source = from ? bays[from] : bay;
+  const travel = from && !reduced ? 2.8 : 0;
   const work = useRef(0);
   const input = useRef<Group>(null);
   const carrier = useRef<Group>(null!);
@@ -125,7 +126,6 @@ function Dock({ index, occupied, from, reduced }: {
     const elapsed = now - start.current;
     // Launch in front of the old pad (which may already have a new ticket),
     // clear the gantries, then settle into the destination's orientation.
-    const travel = from && !reduced ? 2.8 : 0;
     const t = travel ? Math.min(1, elapsed / travel) : 1;
     const slide = Math.max(0, Math.min(1, (t - 0.2) / 0.6));
     const remaining = 1 - slide * slide * (3 - 2 * slide);
@@ -167,7 +167,7 @@ function Dock({ index, occupied, from, reduced }: {
   return (
     <group name={"dock:" + id}>
       <group rotation-y={bay.yaw} scale={bay.scale}>
-        <Machinery id={id} work={work} occupied={occupied.length} reduced={reduced} loader={projected} />
+        <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} reduced={reduced} loader={projected} />
         {others.map(({ position, scale }, i) => {
           const next = occupied[i + 1];
           return next && (
