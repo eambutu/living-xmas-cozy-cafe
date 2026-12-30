@@ -646,8 +646,7 @@ function ideaBodyText(body: unknown): string | undefined {
     /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n((?:[^\r\n]+\r?\n){0,3})\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: [^\r\n]{1,150}\r?\nVisitor: [^\r\n]{1,24}\r?\nIdea: ([^\r\n]+)\r?\n\x60{3}(?:\r?\n|$)/
   );
   if (!match || match[1].includes("<!--")) return;
-  const text = clean(match[2], MAX_IDEA_LENGTH);
-  return text || undefined;
+  return match[2].trim() ? match[2] : undefined;
 }
 
 function unshippedReason(reason: unknown, labels: string[]) {
@@ -837,11 +836,12 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const labels = item.labels.map(label => label.toLowerCase());
   const rawIdeaText = labels.includes("intake") ? ideaBodyText(row.body) : undefined;
   const screenedBody = rawIdeaText ? screenVisitorText(rawIdeaText, 12, MAX_IDEA_LENGTH) : undefined;
+  const ideaPreviewText = screenedBody?.ok ? screenedBody.text : rawIdeaText;
   const reviewOrInvalid = labels.some(label => /^(invalid|review:needed)$/i.test(label));
   const preview = labels.includes("intake")
     ? ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author),
         reviewOrInvalid || (screenedBody !== undefined && !screenedBody.ok) ||
-        (!labels.some(triagedLabel) && needsIdeaReview(item.title, row.body, rawIdeaText)), rawIdeaText)
+        (!labels.some(triagedLabel) && needsIdeaReview(item.title, row.body, ideaPreviewText)), ideaPreviewText)
     : {};
   const ideaText = screenedBody?.ok && !preview.hideIdeaPreview ? screenedBody.text : undefined;
   const area = labels.map(label => groups.get(label)).find(Boolean);
