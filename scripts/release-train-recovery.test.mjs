@@ -716,6 +716,11 @@ test("closeObsoleteRevertPullRequests closes same-repo bot revert PRs and linked
     promotedSha: "ff4d4cd9f823854bf97c49b9ac03a17a5cc7aedf",
     runUrl: "https://github.com/org/repo/actions/runs/999",
     repo: "org/repo",
+    gitExec: (args) => ({
+      ok: args[0] === "merge-base" && args[2] === "8d7efb17e7c25f40b7df6cb0ad7fbd9fc3e435cd",
+      stdout: "",
+      stderr: "",
+    }),
     githubApi: {
       listOpenPulls: async () => [
         {
@@ -724,6 +729,13 @@ test("closeObsoleteRevertPullRequests closes same-repo bot revert PRs and linked
           head: { ref: "revert/release-train-8d7efb17", repo: { full_name: "org/repo" } },
           base: { repo: { full_name: "org/repo" } },
           body: "<!-- release-train-revert: 8d7efb17e7c25f40b7df6cb0ad7fbd9fc3e435cd -->\nCloses #769",
+        },
+        {
+          number: 772,
+          user: { login: "github-actions[bot]" },
+          head: { ref: "revert/release-train-99999999", repo: { full_name: "org/repo" } },
+          base: { repo: { full_name: "org/repo" } },
+          body: "<!-- release-train-revert: 9999999999999999999999999999999999999999 -->\nCloses #773",
         },
         {
           number: 771,

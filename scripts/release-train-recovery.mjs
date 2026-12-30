@@ -1130,10 +1130,15 @@ export async function closeObsoleteRevertPullRequests({
   promotedSha,
   runUrl = "",
   repo = "",
+  repoRoot = DEFAULT_REPO_ROOT,
+  gitExec = (args) => runCommand("git", args, { cwd: repoRoot }),
   githubApi,
 }) {
   const expectedRepo = String(repo || "").trim().toLowerCase();
   const shortPromoted = String(promotedSha || "").slice(0, 8);
+  if (!promotedSha) {
+    return { closedPrs: [], closedIssues: [] };
+  }
   const openPulls = (await githubApi.listOpenPulls()) || [];
 
   const isSameRepoPr = (pr) => {
@@ -1150,7 +1155,12 @@ export async function closeObsoleteRevertPullRequests({
     if (!headRef.startsWith("revert/release-train-")) return false;
     const author = String(pr.user?.login || "").toLowerCase();
     if (author && !author.endsWith("[bot]") && author !== "github-actions") return false;
-    return REVERT_PR_MARKER_RE.test(String(pr.body || ""));
+    const match = REVERT_PR_MARKER_RE.exec(String(pr.body || ""));
+    if (!match) return false;
+    const culpritSha = match[1];
+    // Only close a revert PR if the verified promoted commit actually contains the culprit commit.
+    const anc = gitExec(["merge-base", "--is-ancestor", culpritSha, promotedSha]);
+    return Boolean(anc && anc.ok);
   });
 
   if (candidates.length === 0) {
@@ -1580,6 +1590,7 @@ async function main() {
       promotedSha,
       runUrl,
       repo: process.env.GITHUB_REPOSITORY,
+      repoRoot,
       githubApi: api,
     });
     console.log(

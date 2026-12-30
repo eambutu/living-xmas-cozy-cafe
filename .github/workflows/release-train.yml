@@ -574,7 +574,7 @@ jobs:
             }
 
       - name: Close obsolete release-train revert PRs
-        if: inputs.skip_tests != true && steps.promote.outputs.verification_failed != 'true' && steps.promote.outputs.sha != ''
+        if: inputs.skip_tests != true && steps.promote.outputs.promoted == 'true' && needs.full-suite.result == 'success' && steps.promote.outputs.sha != ''
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
