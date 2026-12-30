@@ -332,6 +332,20 @@ test("Factory guidance uses the latest public request and does not infer unclaim
   expect(queued?.earlier?.snippet).toBe(earlier.snippet);
   expect(queued?.note?.snippet).toBe(scheduled[1].body);
   expect(parseDecisionNote([{ ...owner, body: "No reply needed." }, scheduled[1]], input)?.guestReply).toBe(false);
+  for (const body of [
+    "Queued for tomorrow. Thanks, we have the screenshot now.",
+    "Still queued — screenshot received.",
+    "Queued for tomorrow. Thanks for the screenshot!",
+  ]) {
+    const received = [history[0], { ...history[1], body }];
+    const triageNote = parseDecisionNote(received, input);
+    expect(triageNote?.earlierRequest).toBeUndefined();
+    expect(guestGuidance({ ...input, triageNote }, false, [])?.reply).toBeFalsy();
+    expect(guestGuidance({ ...hold, triageNote }, false, [])?.label).toBe("On hold");
+  }
+  expect(decision("Queued. We have the screenshot. Please send the log.").guestReply).toBe(true);
+  expect(parseDecisionNote([history[0], { ...history[1], body: "Still waiting until we have the screenshot." }], hold)
+    ?.earlierRequest?.snippet).toBe(history[0].body);
   const waiting = { ...hold, dependsOn: [], triageNote: parseDecisionNote(pending, hold),
     attentionQuestion: parseTrustedQuestion(pending) };
   expect(guestGuidance(waiting, false, [])?.earlier?.snippet).toBe(earlier.snippet);

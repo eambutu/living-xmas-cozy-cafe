@@ -196,8 +196,17 @@ export function parseTriageNoteWithFull(
   }
 }
 
+function confirmsReceipt(sentence: string) {
+  const receipt = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (?:the |your )?(?:screenshots?|details?|logs?|reply|answer|info(?:rmation)?)\b/i;
+  const passive = /^(?:the |your )?(?:screenshots?|details?|logs?|reply|answer) (?:was |were )?received\b/i;
+  return sentence.split(/[,;:—–]| - /).some(part => {
+    const clause = part.trim();
+    return receipt.test(clause) || passive.test(clause) || /^got it[.!]*$/i.test(clause);
+  });
+}
+
 // Read the latest standalone instruction before truncation. A status update alone
-// does not override an explicit input label; a withdrawal does.
+// does not override an explicit input label; a withdrawal or receipt does.
 function guestInstruction(full: string) {
   const released = /^(?:no (?:further )?(?:reply|response|input|action) (?:is )?(?:needed|required)|no need to (?:reply|respond))(?:\s*[,;—-]\s*(?:thanks|thank you)(?: so much)?)?[.!]*$/i;
   const request = /^(?:on hold:\s*)?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
@@ -212,6 +221,7 @@ function guestInstruction(full: string) {
     const line = sentence.replace(/^@[\w-]+[,:]?\s+/, "");
     if (released.test(line)) return { reply: false, sentence };
     if (line.endsWith("?") || request.test(line)) return { reply: true, sentence };
+    if (confirmsReceipt(line)) return { reply: false, sentence };
   }
   if (staffQuestion) return { reply: false, sentence: staffQuestion, staffOnly: true };
 }
