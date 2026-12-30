@@ -573,6 +573,15 @@ jobs:
               core.info(`ci-guardrails.yml already exists for main@${mainSha} — skipping dispatch.`);
             }
 
+      - name: Close obsolete release-train revert PRs
+        if: inputs.skip_tests != true && steps.promote.outputs.verification_failed != 'true' && steps.promote.outputs.sha != ''
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          PROMOTED_SHA: ${{ steps.promote.outputs.sha }}
+        run: |
+          node scripts/release-train-recovery.mjs cleanup-obsolete-reverts \
+            --promoted-sha="${PROMOTED_SHA}"
+
       - name: Fail job if candidate verification failed
         if: steps.promote.outputs.verification_failed == 'true'
         env:

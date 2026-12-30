@@ -799,6 +799,12 @@ export function createGitHubApi({ token, repo }) {
       ),
     createPull: ({ title, body, head, base }) =>
       request("POST", "/pulls", { title, body, head, base }),
+    closePull: (pullNumber) =>
+      request("PATCH", `/pulls/${pullNumber}`, { state: "closed" }),
+    closeIssue: (issueNumber, stateReason = "not_planned") =>
+      request("PATCH", `/issues/${issueNumber}`, { state: "closed", state_reason: stateReason }),
+    deleteRef: (ref) =>
+      request("DELETE", `/git/refs/${ref}`),
     listRunJobs: (runId, attempt = null) =>
       request(
         "GET",
@@ -1116,6 +1122,77 @@ export async function openRevertPullRequest({
     issueUrl: trackingIssue.html_url,
     branch,
   };
+}
+
+const REVERT_PR_MARKER_RE = /<!--\s*release-train-revert:\s*([0-9a-f]{7,40})\s*-->/i;
+
+export async function closeObsoleteRevertPullRequests({
+  promotedSha,
+  runUrl = "",
+  repo = "",
+  githubApi,
+}) {
+  const expectedRepo = String(repo || "").trim().toLowerCase();
+  const shortPromoted = String(promotedSha || "").slice(0, 8);
+  const openPulls = (await githubApi.listOpenPulls()) || [];
+
+  const isSameRepoPr = (pr) => {
+    const headRepo = String(pr.head?.repo?.full_name || "").trim().toLowerCase();
+    const baseRepo = String(pr.base?.repo?.full_name || "").trim().toLowerCase();
+    if (expectedRepo) return headRepo === expectedRepo;
+    if (headRepo && baseRepo) return headRepo === baseRepo;
+    return true;
+  };
+
+  const candidates = openPulls.filter((pr) => {
+    if (!isSameRepoPr(pr)) return false;
+    const headRef = String(pr.head?.ref || "");
+    if (!headRef.startsWith("revert/release-train-")) return false;
+    const author = String(pr.user?.login || "").toLowerCase();
+    if (author && !author.endsWith("[bot]") && author !== "github-actions") return false;
+    return REVERT_PR_MARKER_RE.test(String(pr.body || ""));
+  });
+
+  if (candidates.length === 0) {
+    return { closedPrs: [], closedIssues: [] };
+  }
+
+  const openFactoryIssues = (await githubApi.listOpenIssues("area:factory")) || [];
+  const closedPrs = [];
+  const closedIssues = [];
+
+  for (const pr of candidates) {
+    const match = REVERT_PR_MARKER_RE.exec(String(pr.body || ""));
+    const culpritSha = match ? match[1] : "";
+    const runRef = runUrl ? ` (${runUrl})` : "";
+    await githubApi.commentOnIssue(
+      pr.number,
+      `Closing obsolete auto-revert PR: \`release-train.yml\` passed full verification at \`${shortPromoted}\`${runRef}.`,
+    );
+    await githubApi.closePull(pr.number);
+    closedPrs.push(pr.number);
+
+    if (pr.head?.ref && typeof githubApi.deleteRef === "function") {
+      await githubApi.deleteRef(`heads/${pr.head.ref}`).catch(() => {});
+    }
+
+    if (culpritSha) {
+      const issueMarker = `<!-- release-train-regression: ${culpritSha} -->`;
+      const linkedIssue = openFactoryIssues.find(
+        (issue) => !issue.pull_request && String(issue.body || "").includes(issueMarker),
+      );
+      if (linkedIssue && typeof githubApi.closeIssue === "function") {
+        await githubApi.commentOnIssue(
+          linkedIssue.number,
+          `Closing alongside obsolete revert PR #${pr.number} — \`release-train.yml\` passed full verification at \`${shortPromoted}\`${runRef}.`,
+        );
+        await githubApi.closeIssue(linkedIssue.number, "not_planned");
+        closedIssues.push(linkedIssue.number);
+      }
+    }
+  }
+
+  return { closedPrs, closedIssues };
 }
 
 export async function recordInconclusiveIssue({
@@ -1484,8 +1561,35 @@ async function main() {
     return;
   }
 
+  if (command === "cleanup-obsolete-reverts") {
+    const promotedSha = String(flags["promoted-sha"] || process.env.PROMOTED_SHA || "");
+    const runUrl =
+      String(flags["run-url"] || "") ||
+      (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
+        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+        : "");
+    if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_REPOSITORY) {
+      console.log("[release-train-recovery] Skipping obsolete revert cleanup (no GitHub API credentials).");
+      return;
+    }
+    const api = createGitHubApi({
+      token: process.env.GITHUB_TOKEN,
+      repo: process.env.GITHUB_REPOSITORY,
+    });
+    const result = await closeObsoleteRevertPullRequests({
+      promotedSha,
+      runUrl,
+      repo: process.env.GITHUB_REPOSITORY,
+      githubApi: api,
+    });
+    console.log(
+      `[release-train-recovery] Closed ${result.closedPrs.length} obsolete revert PR(s) (${result.closedPrs.join(", ") || "none"}) and ${result.closedIssues.length} tracking issue(s).`,
+    );
+    return;
+  }
+
   console.error(
-    "Usage: node scripts/release-train-recovery.mjs <validate-quarantine|triage-pass1|evaluate-rerun|bisect-and-revert>",
+    "Usage: node scripts/release-train-recovery.mjs <validate-quarantine|triage-pass1|evaluate-rerun|bisect-and-revert|cleanup-obsolete-reverts>",
   );
   process.exit(2);
 }

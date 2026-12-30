@@ -125,19 +125,42 @@ jobs:
               );
             }
 
-            if (labelsToAdd.length === 0) {
+            if (labelsToAdd.length > 0) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                labels: labelsToAdd,
+              });
+              core.info(
+                `Applied labels to issue #${issue.number}: ${labelsToAdd.join(", ")}`,
+              );
+            } else {
               core.info(
                 `Issue #${issue.number} needs no automatic labels.`,
               );
-              return;
             }
 
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issue.number,
-              labels: labelsToAdd,
-            });
-            core.info(
-              `Applied labels to issue #${issue.number}: ${labelsToAdd.join(", ")}`,
-            );
+            if (result.flaggedDuplicate && result.duplicate.bestMatch) {
+              const marker = "<!-- auto-triage-duplicate -->";
+              const { data: comments } = await github.rest.issues.listComments({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                per_page: 20,
+              });
+              const alreadyCommented = comments.some((c) => (c.body || "").includes(marker));
+              if (!alreadyCommented) {
+                const match = result.duplicate.bestMatch;
+                const scorePct = Math.round((result.duplicate.confidence || 0) * 100);
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issue.number,
+                  body:
+                    `${marker}\n` +
+                    `Auto-triage flagged this as a potential duplicate of **${match.id}** (${match.title}, ~${scorePct}% match).\n\n` +
+                    `Tavern Factory triage will either close this as a duplicate or remove the \`duplicate\` label if it is distinct.`,
+                });
+              }
+            }
