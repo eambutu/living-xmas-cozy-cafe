@@ -77,7 +77,8 @@ function commandDraft(value: string, name: string) {
   if (!text || /^[\s\p{Cf}]/u.test(text)) return text.replace(/\p{Cf}/gu, "").trim();
 }
 
-export function ChatField({ field, value, onChange, onFocus, onBlur, onRunCommand }: {
+export function ChatField({ field, value, activeChat, onChange, onFocus, onBlur, onRunCommand }: {
+  activeChat: boolean;
   field: RefObject<HTMLInputElement | null>;
   value: string;
   onChange: (value: string) => void;
@@ -261,8 +262,8 @@ export function ChatField({ field, value, onChange, onFocus, onBlur, onRunComman
           }
         }}
         maxLength={MAX_IDEA_LENGTH + 512}
-        placeholder="Press Enter to chat…"
-        className="chat-focus peer min-w-0 flex-1 text-sm placeholder:text-transparent focus:outline-none sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"
+        placeholder={activeChat ? "Message…" : "Press Enter to chat…"}
+        className={`chat-focus min-w-0 flex-1 text-sm focus:outline-none ${activeChat ? "placeholder:text-[#866a52]" : "placeholder:text-transparent sm:@min-[14rem]:pointer-fine:placeholder:text-[#866a52]"}`}
       />
     </>
   );
