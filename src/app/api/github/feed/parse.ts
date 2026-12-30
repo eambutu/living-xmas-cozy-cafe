@@ -640,6 +640,16 @@ function requesterLine(body: unknown) {
   return rawRequester;
 }
 
+function ideaBodyText(body: unknown): string | undefined {
+  if (typeof body !== "string" || !body.startsWith("## Visitor Prompt (Untrusted Input — Triage Only)")) return;
+  const match = body.match(
+    /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n((?:[^\r\n]+\r?\n){0,3})\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: [^\r\n]{1,150}\r?\nVisitor: [^\r\n]{1,24}\r?\nIdea: ([^\r\n]+)\r?\n\x60{3}(?:\r?\n|$)/
+  );
+  if (!match || match[1].includes("<!--")) return;
+  const text = clean(match[2], MAX_IDEA_LENGTH);
+  return text || undefined;
+}
+
 function unshippedReason(reason: unknown, labels: string[]) {
   if (reason === "duplicate" || labels.includes("duplicate")) return "duplicate";
   if (reason === "not_planned" || labels.includes("wontfix") || labels.includes("status:declined")) return "declined";
@@ -734,8 +744,8 @@ function needsIdeaReview(title: string, body: unknown) {
 const cryptoPitch = /\b(?:bitcoin|btc|ethereum|eth|altcoins?|cryptocurrenc(?:y|ies)|nfts?|memecoins?)\b/;
 
 // The task board can discuss promotions without advertising them in the room.
-export function ideaPreviewPolicy(title: string, credit?: string, needsReview = false) {
-  const hide = needsReview || [title, credit].some(text => {
+export function ideaPreviewPolicy(title: string, credit?: string, needsReview = false, bodyText?: string) {
+  const hide = needsReview || [title, credit, bodyText].some(text => {
     if (!text) return false;
     const normalized = fold(text.replace(/\p{Cf}/gu, ""));
     return unsafePublicText(text) || promotionalDecisionText(text) ||
@@ -751,10 +761,12 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   if (!item) return [];
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
+  const rawIdeaText = labels.includes("intake") ? ideaBodyText(row.body) : undefined;
   const preview = labels.includes("intake")
     ? ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author),
-        !labels.some(triagedLabel) && needsIdeaReview(item.title, row.body))
+        !labels.some(triagedLabel) && needsIdeaReview(item.title, row.body), rawIdeaText)
     : {};
+  const ideaText = rawIdeaText && !preview.hideIdeaPreview ? rawIdeaText : undefined;
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
   if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];
@@ -769,6 +781,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
     return [{
       ...item, ...preview, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(ideaText && !declined ? { ideaText } : {}),
       ...(declineReason ? { declineReason } : {}),
     }];
   }
@@ -786,7 +799,10 @@ export function parseIssue(row: unknown): RoadmapItem[] {
       }
     }
   }
-  return [{ ...item, ...preview, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies) }];
+  return [{
+    ...item, ...preview, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies),
+    ...(ideaText ? { ideaText } : {}),
+  }];
 }
 
 // Keep only recent, feed-eligible items. Don't publish raw labels, intake

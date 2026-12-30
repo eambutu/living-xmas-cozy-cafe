@@ -1,0 +1,78 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useWorldContext } from "../../WorldContext";
+import { setSelectedIdea, useSelectedIdea } from "./selectedIdea";
+
+export function IdeaOrbDialog() {
+  const idea = useSelectedIdea();
+  const { nowTick } = useWorldContext();
+  const card = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!idea) return;
+    function dismiss(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (card.current?.contains(target)) return;
+      if (target instanceof Element && target.closest("[data-idea-orb]")) return;
+      setSelectedIdea(null);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setSelectedIdea(null);
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [idea]);
+
+  if (!idea) return null;
+
+  const now = Math.max(nowTick, idea.created);
+  const minutes = Math.max(0, Math.floor((now - idea.created) / 60_000));
+  const fullText = idea.fullText ?? idea.text;
+
+  return (
+    <section
+      ref={card}
+      role="dialog"
+      aria-label={`Idea #${idea.number} by ${idea.by}`}
+      data-testid="idea-orb-dialog"
+      className="menu-sheet pointer-events-auto mb-2 max-h-full w-[min(360px,calc(100vw-24px))] self-end sm:self-center"
+    >
+      <div className="flex items-center gap-3 border-b-3 border-double border-[#ce9b50] bg-linear-to-br from-[#14352e] via-[#245343] to-[#11332e] px-3.5 py-2.5 text-[#ffefd1]">
+        <div className="min-w-0 flex-1">
+          <div className="menu-caption text-[#f4ce88]">Visitor Idea · #{idea.number}</div>
+          <h2 className="truncate font-serif text-lg leading-tight font-semibold tracking-tight">
+            <bdi>{idea.by}</bdi>
+          </h2>
+          <p className="text-xs text-[#f4e4c4]/85">
+            {minutes ? `${minutes} min ago` : "Just now"}
+          </p>
+        </div>
+        <button
+          type="button"
+          autoFocus
+          aria-label="Close"
+          title="Close"
+          onClick={() => setSelectedIdea(null)}
+          className="menu-close shrink-0"
+        >
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.8">
+            <path d="M3 3l10 10M3 13 13 3" />
+          </svg>
+        </button>
+      </div>
+      <div className="menu-paper min-h-0 flex-1 overflow-y-auto overscroll-contain !pt-3.5 !pb-4">
+        <p dir="auto" className="wrap-anywhere text-sm leading-relaxed text-[#40261b]">
+          {fullText}
+        </p>
+      </div>
+    </section>
+  );
+}

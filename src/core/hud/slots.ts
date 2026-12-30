@@ -11,6 +11,7 @@ import { CoreControlsRows, RoomMenu } from "../features/room-menu/RoomMenu";
 import { RecoveringServingBanner } from "../features/servings/RecoveringServingBanner";
 import { NowPlaying } from "../features/vinyl/NowPlaying";
 import { GuestCard } from "../features/directory/GuestCard";
+import { IdeaOrbDialog } from "../features/idea-orbs/IdeaOrbDialog";
 import { Participants } from "../features/directory/Participants";
 import { VoiceControl } from "../features/voice/VoiceControl";
 import { PlayerActions, SkateActions, WalkStick } from "../features/movement/PlayerActions";
@@ -79,6 +80,12 @@ function GuestCardSlot() {
   return React.createElement(GuestCard, { onOpenDM: openGuestDm });
 }
 
+function IdeaOrbDialogSlot() {
+  const { overlayOpen } = useHudUi();
+  if (overlayOpen) return null;
+  return React.createElement(IdeaOrbDialog);
+}
+
 function PlayerActionsSlot() {
   const { focusChat } = useHudUi();
   return React.createElement(PlayerActions, { focusChat });
@@ -134,6 +141,7 @@ function getSlotRegistry(): HudSlotRegistry {
         { id: "interactable-sheet", slot: "center-overlay", order: 10, Component: InteractableSheet },
         { id: "portal-prompt", slot: "center-overlay", order: 20, Component: PortalPrompt },
         { id: "guest-card", slot: "center-overlay", order: 30, Component: GuestCardSlot },
+        { id: "idea-orb-dialog", slot: "center-overlay", order: 35, Component: IdeaOrbDialogSlot },
       ]),
       "bottom-bar": sortSlot([
         { id: "player-actions", slot: "bottom-bar", order: 10, Component: PlayerActionsSlot },

@@ -10,6 +10,7 @@ import { IdeaWisp } from "../../avatars/IdeaWisp";
 import { hudParchment } from "../../hudStyles";
 import { useWorldContext } from "../../WorldContext";
 import { orbLimit, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
+import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
 const point = new Vector3();
 
@@ -23,19 +24,28 @@ function cardPosition(object: Object3D, camera: Camera, { width, height }: { wid
   return [Math.max(inset, Math.min(width - inset, x + side)), y < 210 ? y + 94 : y - 94];
 }
 
-function IdeaOrb({ idea, age, interactive }: { idea: RecentIdea; age: number; interactive: boolean }) {
+function IdeaOrb({ idea, age, interactive, selected }: {
+  idea: RecentIdea;
+  age: number;
+  interactive: boolean;
+  selected: boolean;
+}) {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
-  const [active, setActive] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const minutes = Math.floor(age / 60_000);
   const id = "recent-idea-" + idea.number;
+  const highlighted = previewing || selected;
+  const showTooltip = interactive && previewing && !selected;
+  const hasMore = !!idea.fullText && idea.fullText !== idea.text;
+
   useEffect(() => {
-    if (!active) return;
+    if (!previewing) return;
     function outside(event: PointerEvent) {
-      if (event.target !== button.current) setActive(false);
+      if (event.target !== button.current) setPreviewing(false);
     }
     function escape(event: KeyboardEvent) {
-      if (event.key === "Escape") setActive(false);
+      if (event.key === "Escape") setPreviewing(false);
     }
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape);
@@ -43,34 +53,38 @@ function IdeaOrb({ idea, age, interactive }: { idea: RecentIdea; age: number; in
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape);
     };
-  }, [active]);
+  }, [previewing]);
+
   return (
     <>
       <mesh rotation-x={-Math.PI / 2} raycast={() => null}>
         <ringGeometry args={[0.215, 0.233, 32]} />
-        <meshBasicMaterial color="#ffda8a" transparent opacity={active ? 1 : 0.65} depthWrite={false} />
+        <meshBasicMaterial color="#ffda8a" transparent opacity={highlighted ? 1 : 0.65} depthWrite={false} />
       </mesh>
-      <sprite position-y={0.11} scale={active ? 1 : 0.76} raycast={() => null}>
+      <sprite position-y={0.11} scale={highlighted ? 1 : 0.76} raycast={() => null}>
         <spriteMaterial map={glow} color="#ffa441" opacity={0.65} blending={AdditiveBlending} depthWrite={false} />
       </sprite>
       <mesh position-y={0.11} raycast={() => null}>
         <sphereGeometry args={[0.145, 16, 10]} />
-        <meshLambertMaterial color="#ffcf72" emissive={active ? "#ffda84" : "#c07025"} />
+        <meshLambertMaterial color="#ffcf72" emissive={highlighted ? "#ffda84" : "#c07025"} />
       </mesh>
       {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}>
-        <button ref={button} type="button" aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
-          aria-describedby={active ? id : undefined}
+        <button ref={button} type="button" data-idea-orb={idea.number}
+          aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
+          aria-describedby={showTooltip ? id : undefined}
+          aria-pressed={selected}
           className="grid size-11 cursor-pointer place-items-center rounded-full text-lg text-[#fffbe1] drop-shadow-[0_1px_2px_#a24e12] focus-visible:outline-2"
-          onPointerEnter={e => { if (e.pointerType === "mouse") setActive(true); }}
-          onPointerLeave={e => { if (e.pointerType === "mouse") setActive(false); }}
-          onFocus={e => { if (e.currentTarget.matches(":focus-visible")) setActive(true); }}
-          onBlur={() => setActive(false)}
+          onPointerEnter={e => { if (e.pointerType === "mouse") setPreviewing(true); }}
+          onPointerLeave={e => { if (e.pointerType === "mouse") setPreviewing(false); }}
+          onFocus={e => { if (e.currentTarget.matches(":focus-visible")) setPreviewing(true); }}
+          onBlur={() => setPreviewing(false)}
           onClick={e => {
             e.stopPropagation();
-            setActive(e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === "mouse" || !active);
+            setPreviewing(false);
+            toggleSelectedIdea(idea);
           }}>✦</button>
       </Html>}
-      {interactive && active && (
+      {showTooltip && (
         <Html center position-y={0.11} calculatePosition={cardPosition} zIndexRange={[10, 9]} style={{ pointerEvents: "none" }}>
           <div role="tooltip" id={id} className={`${hudParchment} w-[min(264px,calc(100vw-24px))] rounded-2xl px-4 py-3 text-sm leading-snug shadow-lg`}>
             <div className="mb-1 flex items-center gap-2 text-xs text-[#36624d]">
@@ -78,6 +92,7 @@ function IdeaOrb({ idea, age, interactive }: { idea: RecentIdea; age: number; in
               <span className="ml-auto shrink-0">{minutes ? `${minutes} min ago` : "Just now"}</span>
             </div>
             <p dir="auto" className="wrap-anywhere">{idea.text}</p>
+            {hasMore && <p className="mt-1.5 text-[11px] font-medium text-[#70503a]">Click to read full idea</p>}
           </div>
         </Html>
       )}
@@ -94,10 +109,13 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const basement = activeRoom.slug === "basement";
   const anchor = basement && ideaIntake ? ideaIntake.position : activeRoom.spawnPosition;
   const feed = useWorldFeed(!!worldFeed);
+  const selectedIdea = useSelectedIdea();
   const [local, setLocal] = useState<RecentIdea[]>([]);
-  useEffect(() => onIdeaCreated(({ number, snippet, postedAs }) => {
+  useEffect(() => onIdeaCreated(({ number, snippet, fullText, postedAs }) => {
     const idea: RecentIdea = {
-      number, text: snippet, by: postedAs ?? "Guest", created: Date.now(),
+      number, text: snippet,
+      ...(fullText ? { fullText } : {}),
+      by: postedAs ?? "Guest", created: Date.now(),
       origin: [...localPlayer.current.position],
     };
     setLocal(previous => [idea, ...previous].slice(0, orbLimit));
@@ -107,14 +125,37 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const phone = useThree(state => state.size.width < 640);
   const spots = useMemo(() => placeIdeas(recentIdeas(feed, local, now), floor, anchor, phone),
     [feed, local, now, floor, anchor, phone]);
+
+  useEffect(() => {
+    if (!selectedIdea) return;
+    if (activeInteractableSlug || activePortalPrompt) {
+      setSelectedIdea(null);
+      return;
+    }
+    const current = spots.find(({ idea }) => idea.number === selectedIdea.number)?.idea;
+    if (!current) {
+      setSelectedIdea(null);
+    } else if (current !== selectedIdea) {
+      setSelectedIdea(current);
+    }
+  }, [spots, selectedIdea, activeInteractableSlug, activePortalPrompt]);
+
+  useEffect(() => () => setSelectedIdea(null), []);
+
   const landing = spots.find(({ idea }) => idea.number === local[0]?.number);
+  const interactive = !activeInteractableSlug && !activePortalPrompt;
   return (
     <>
       {wisp > 0 && <IdeaWisp key={wisp} actor={actor} floor={floor} basement={basement}
         restingSpot={landing?.position} onDone={onDone} />}
       {spots.map(({ idea, position }) => (
         <group key={idea.number} name={"idea-orb:" + idea.number} position={position}>
-          <IdeaOrb idea={idea} age={now - idea.created} interactive={!activeInteractableSlug && !activePortalPrompt} />
+          <IdeaOrb
+            idea={idea}
+            age={now - idea.created}
+            interactive={interactive}
+            selected={selectedIdea?.number === idea.number}
+          />
         </group>
       ))}
     </>

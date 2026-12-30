@@ -75,6 +75,8 @@ export interface CommentPage {
 
 export interface RoadmapItem extends Change {
   requester?: string;
+  /** Screened full visitor idea text extracted from the intake block. */
+  ideaText?: string;
   hideIdeaPreview?: boolean;
   attentionQuestion?: AttentionQuestion;
   dispatchStatus?: DispatchStatus;
