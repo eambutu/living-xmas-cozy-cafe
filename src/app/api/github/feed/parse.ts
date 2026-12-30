@@ -241,8 +241,10 @@ function requestClauses(line: string) {
   for (let i = 1; i < parts.length; i += 2) {
     const part = parts[i + 1].trim().replace(/^(?:(?:and|but|then) )+/i, "");
     if (!part) continue;
+    const previous = clauses[clauses.length - 1];
+    const separateReceipt = receiptSubjects(part).length && !deliverySubjects(previous).every(Boolean);
     if (request.test(part) || staff.test(part) || /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
-        /^got it$/i.test(clauses.at(-1)!) || receiptSubjects(part).length || /[;—–]| - /.test(parts[i])) {
+        /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {
       clauses.push(part);
     } else {
       // Keep lists such as "a screenshot, logs and a video" together.
