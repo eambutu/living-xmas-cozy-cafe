@@ -210,16 +210,17 @@ for (const touch of [false, true]) {
       await expect(rows.last()).toContainText("The kettle is warm.");
       await expect(rows.nth(3)).toContainText(conversation[4]);
       expect(Math.abs((await rows.nth(3).boundingBox())!.y - top)).toBeLessThan(1);
-      // An unheard message still evicts a row, without changing the last visible message.
+      // An unheard message is ignored rather than evicting an audible row.
       sendMessage("Out of earshot", 50);
-      await expect(rows).toHaveCount(29);
-      await expect(rows.nth(2)).toContainText(conversation[4]);
-      expect(Math.abs((await rows.nth(2).boundingBox())!.y - top)).toBeLessThan(1);
-      const nextTop = (await rows.nth(3).boundingBox())!.y;
+      await expect(rows).toHaveCount(30);
+      await expect(log).not.toContainText("Out of earshot");
+      await expect(rows.nth(3)).toContainText(conversation[4]);
+      expect(Math.abs((await rows.nth(3).boundingBox())!.y - top)).toBeLessThan(1);
+      const nextTop = (await rows.nth(4).boundingBox())!.y;
       walkAway();
-      await expect(rows).toHaveCount(27);
-      await expect(rows.nth(1)).toContainText(conversation[5]);
-      expect(Math.abs((await rows.nth(1).boundingBox())!.y - nextTop)).toBeLessThan(1);
+      await expect(rows).toHaveCount(28);
+      await expect(rows.nth(2)).toContainText(conversation[5]);
+      expect(Math.abs((await rows.nth(2).boundingBox())!.y - nextTop)).toBeLessThan(1);
       if (touch) await collapse.tap();
       else await collapse.press("Space");
       await expect(rows).toHaveCount(12);

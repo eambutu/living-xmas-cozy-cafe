@@ -130,6 +130,18 @@ export class CozyRoomServer extends Server<Env> {
   private broadcastMessage(msg: ServerMessage, exclude?: string[]) {
     if (msg.type === "player_updated" || msg.type === "player_joined") this.checkpoint(msg.player.id);
     if (msg.type === "look") this.checkpoint(msg.id);
+    if (msg.type === "chat" || msg.type === "chat_reaction") {
+      const encoded = JSON.stringify(msg);
+      const excluded = exclude ? new Set(exclude) : undefined;
+      for (const id of this.players.keys()) {
+        if (excluded?.has(id)) continue;
+        const target = this.getConnection<RoomState>(id);
+        if (target && target.readyState === WebSocket.OPEN) {
+          target.send(encoded);
+        }
+      }
+      return;
+    }
     this.broadcast(JSON.stringify(msg), exclude);
   }
 

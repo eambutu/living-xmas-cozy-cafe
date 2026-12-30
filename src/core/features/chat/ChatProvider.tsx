@@ -92,10 +92,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
     const unsubWelcome = subscribeMessage("welcome", (msg) => {
       recentIds = new Set();
-      const history = msg.recentChat.filter(({ id }) => {
-        if (recentIds.has(id)) return false;
-        recentIds.add(id);
-        return true;
+      const listenerPos = localPlayer.current.position;
+      const history = msg.recentChat.filter((message) => {
+        if (recentIds.has(message.id)) return false;
+        recentIds.add(message.id);
+        const speaker = msg.players[message.senderId]?.position ?? message.position;
+        const audible = chatClarity(distance3D(listenerPos, speaker)) > AUDIBILITY_THRESHOLD;
+        const mentioned = Boolean(message.mentionedIds?.includes(msg.selfId));
+        return message.senderId === msg.selfId || audible || mentioned;
       });
       setRawChat(history);
       welcomed = true;
@@ -115,9 +119,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       if (senderBlocked) return;
       const speaker = sender?.position ?? message.position;
       const audible = chatClarity(distance3D(listener.position, speaker)) > AUDIBILITY_THRESHOLD;
-      if (message.kind === "action" && message.senderId !== listener.id && !audible) return;
+      const mentioned = Boolean(message.mentionedIds?.includes(listener.id));
+      if (message.senderId !== listener.id && !audible && !mentioned) return;
       if (welcomed && message.senderId !== listener.id && message.kind !== "action") {
-        if (message.mentionedIds?.includes(listener.id)) ping("mention", message.senderName);
+        if (mentioned) ping("mention", message.senderName);
         else if (audible) {
           ping("chat", message.senderName);
           const content = message.stickerId ? stickerLabels[message.stickerId] : message.text;
