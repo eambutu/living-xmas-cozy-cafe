@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { HouseMark } from "@/sdk/Menu";
 import { useHudUi } from "../../hud/HudUiContext";
 import { HudSlot } from "../../hud/slots";
 import styles from "../../HudOverlay.module.css";
@@ -17,21 +16,6 @@ import { ReactionCounts } from "./ChatReactions";
 import { HelpCard } from "./HelpCard";
 import { answerHelpQuestion, type HelpResult } from "./helpTopics";
 import { useWeatherCommand } from "./useWeatherCommand";
-import chatStyles from "./EmptyChat.module.css";
-
-function EmptyChat() {
-  return (
-    <div className={chatStyles.empty} data-testid="chat-empty">
-      <div>
-        <HouseMark />
-        <div>
-          <p className="font-serif text-base font-semibold leading-tight">It’s quiet here</p>
-          <p className="mt-0.5 text-xs text-[#70503a]">Say hello to guests nearby.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function SpatialChatBar() {
   const { activeRoom } = useRoomTransport();
@@ -63,13 +47,6 @@ export function SpatialChatBar() {
   const expanded = view === "expanded";
   const toggleLabel = expanded ? "Collapse chat" : "Expand chat";
   const messages = expanded ? spatialChat : spatialChat.slice(-12);
-  const compactSurface = messages.length
-    ? "group-data-chat-active:bg-[#fff6e4]/95"
-    : "group-data-chat-active:bg-[#fff6e4] group-data-chat-active:shadow-lg";
-  const showNotice = view === "idle" && (weather.notice || helpResult);
-  const panelVisibility = showNotice || (messages.length && !overlayOpen)
-    ? "flex"
-    : messages.length ? "hidden" : "hidden group-has-[input[aria-controls]]:invisible";
   const reading = useRef<{ row: Element; offset: number }[]>([]);
   const settlingScroll = useRef<number | null>(null);
   const messageIds = messages.map(message => message.id).join(",");
@@ -201,14 +178,14 @@ export function SpatialChatBar() {
         <div key={activeRoom.slug} className="flex shrink-0 items-center">
           <HudSlot slot="chat-composer" />
         </div>
-        <ChatField field={chatFieldRef} value={chatInput} activeChat={view !== "idle"} onChange={editChat}
+        <ChatField field={chatFieldRef} value={chatInput} onChange={editChat}
           onFocus={() => {
             startTyping(chatInput);
             if (!expanded) showLatest();
           }}
           onBlur={stopTyping} onRunCommand={submitChat} />
-        {!chatInput && view === "idle" && (
-          <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] sm:@min-[14rem]:pointer-fine:hidden">
+        {!chatInput && (
+          <span aria-hidden="true" className="pointer-events-none absolute left-[88px] text-sm text-[#866a52] peer-focus:hidden sm:@min-[14rem]:pointer-fine:hidden">
             Chat
           </span>
         )}
@@ -243,9 +220,9 @@ export function SpatialChatBar() {
         // so they clear the top bar on short landscape phones.
         className={`absolute inset-x-0 bottom-full ${expanded
           ? `${styles.expandedChat} sm:w-[min(30rem,65vw)] bg-[#fff6e4] shadow-xl`
-          : `max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] ${helpResult && view === "idle" ? "z-30 max-h-[calc(100dvh-var(--chat-gap,0.5rem)-7.5rem)] sm:w-[min(25rem,65vw)] [@media(max-height:420px)]:mb-2 [@media(max-height:420px)]:max-h-[calc(100dvh-8.5rem)]" : "max-h-[min(9rem,20dvh)]"} group-data-chat-active:max-h-[min(12rem,26dvh)] ${compactSurface}`} flex-col gap-1.5 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${panelVisibility}`}
+          : `max-[480px]:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] sm:group-has-[#emote-bar]:bottom-[calc(100%+var(--emote-clearance))] min-[480px]:max-sm:group-has-[#emote-bar]:left-[292px] mb-[var(--chat-gap,0.5rem)] ${helpResult && view === "idle" ? "z-30 max-h-[calc(100dvh-var(--chat-gap,0.5rem)-7.5rem)] sm:w-[min(25rem,65vw)] [@media(max-height:420px)]:mb-2 [@media(max-height:420px)]:max-h-[calc(100dvh-8.5rem)]" : "max-h-[min(9rem,20dvh)]"} group-data-chat-active:max-h-[min(12rem,26dvh)] group-data-chat-active:bg-[#fff6e4]/95`} flex-col gap-1.5 overflow-hidden text-xs group-data-chat-active:pointer-events-auto group-data-chat-active:flex group-data-chat-active:rounded-2xl group-data-chat-active:border group-data-chat-active:border-[#e5bd79] group-data-chat-active:p-3 ${!spatialChat.length && !weather.notice && !helpResult ? "hidden group-has-[input[aria-controls]]:invisible" : overlayOpen && !weather.notice && !helpResult ? "hidden" : "flex"}`}
       >
-        <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : !messages.length ? "border-b border-[#e5bd79]/60 [@media(min-height:32rem)]:-mt-1" : ""}`}>
+        <div className={`@container hidden shrink-0 items-center justify-end gap-1 font-semibold text-[#446348] group-data-chat-active:flex ${expanded ? "-mt-2 border-b border-[#e5bd79] pb-1" : ""}`}>
           <div className="flex flex-1 flex-wrap items-baseline justify-between gap-x-1 @max-[8rem]:hidden">
             <span className={expanded ? "text-sm font-bold" : ""}>Nearby · {hearingRadius}m</span>
             <span id="chat-command-tip" className="font-normal text-[#866a52] group-has-[input[aria-controls]]:hidden">Type / for commands</span>
@@ -268,7 +245,6 @@ export function SpatialChatBar() {
             </svg>
           </button>
         </div>
-        {view === "compact" && !messages.length && <EmptyChat />}
         {(messages.length > 0 || expanded) && (!overlayOpen || view !== "idle") && (
           <div
             id="chat-history"
@@ -285,9 +261,9 @@ export function SpatialChatBar() {
               if (event.key === " " || event.key.startsWith("Arrow")) event.stopPropagation();
             }}
             aria-label="Nearby spatial chat"
-            className={`chat-focus flex flex-col gap-1 overflow-hidden overscroll-contain group-data-chat-active:overflow-y-auto ${expanded ? "text-sm" : ""} ${!messages.length ? "flex-1" : ""}`}
+            className={`chat-focus flex flex-col gap-1 overflow-hidden overscroll-contain group-data-chat-active:overflow-y-auto ${expanded ? "text-sm" : ""}`}
           >
-            {!messages.length && <EmptyChat />}
+            {!messages.length && <span className="py-3 text-center text-[#866a52]">No nearby messages</span>}
             {messages.map((m, i) => {
               const age = nowTick - m.timestamp;
               const recent = i >= messages.length - 2 && age < 9000;
