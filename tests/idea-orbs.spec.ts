@@ -139,6 +139,22 @@ test("parseIssue exposes screened full idea text and hides edited body spam beyo
   expect(cadOffer.hideIdeaPreview).toBe(true);
   expect(cadOffer.ideaText).toBeUndefined();
 
+  const cadDesign = visitor(207, now, "Add two CAD models to the craft desk.", "Add two CAD models to the craft desk beside the drafting lamp.");
+  expect(cadDesign.hideIdeaPreview).toBeUndefined();
+  expect(cadDesign.ideaText).toBe("Add two CAD models to the craft desk beside the drafting lamp.");
+
+  const oversized = visitor(208, now, snippet, "a".repeat(600));
+  expect(oversized.hideIdeaPreview).toBe(true);
+  expect(oversized.ideaText).toBeUndefined();
+
+  const bidi = visitor(209, now, snippet, longIdea + " \u202Ereverse");
+  expect(bidi.hideIdeaPreview).toBe(true);
+  expect(bidi.ideaText).toBeUndefined();
+
+  const fillerPrice = visitor(210, now, snippet, longIdea + " Coats are 20\u034F USD.");
+  expect(fillerPrice.hideIdeaPreview).toBe(true);
+  expect(fillerPrice.ideaText).toBeUndefined();
+
   const [reviewLabeled] = parseIssue({
     ...issue,
     number: 205,
