@@ -1,0 +1,56 @@
+.empty {
+  container-type: size;
+  flex: 1 1 3.25rem;
+  display: grid;
+  place-items: center;
+  color: #254d3e;
+}
+
+.empty > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.empty svg {
+  width: 3.5rem;
+  height: auto;
+}
+
+@container (height >= 9rem) {
+  .empty > div {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .empty svg {
+    width: 4.75rem;
+  }
+
+  .empty p:first-child {
+    font-size: 1.25rem;
+  }
+}
+
+/* Leave room for the chat toggle and command tip alongside game controls. */
+@container (height < 3rem) or ((width < 14rem) and (height < 9rem)) {
+  .empty svg {
+    display: none;
+  }
+
+  .empty > div {
+    text-align: center;
+  }
+}
+
+@container (height < 2.5rem) or (width < 10rem) {
+  .empty p:last-child {
+    display: none;
+  }
+}
+
+@container (height < 1.25rem) or (width < 7rem) {
+  .empty > div {
+    display: none;
+  }
+}

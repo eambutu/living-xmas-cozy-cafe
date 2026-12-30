@@ -6,6 +6,7 @@
     "party/mentions.ts"
   ],
   "specs": [
+    "chat-history.spec.ts",
     "chat-presence.spec.ts",
     "chat-reactions.spec.ts",
     "help.spec.ts",

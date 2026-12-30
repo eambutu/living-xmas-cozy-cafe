@@ -70,6 +70,40 @@ for (const touch of [false, true]) {
   test.describe(device, () => {
     test.use({ hasTouch: touch, isMobile: touch, viewport: touch ? { width: 320, height: 640 } : { width: 1280, height: 720 } });
 
+    test("empty nearby chat welcomes guests until the first message", async ({ page }) => {
+      await observeWorld(page);
+      await page.routeWebSocket("**/parties/**", socket => socket.close());
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => !!window.cafeScene);
+      const field = page.getByRole("textbox", { name: "Spatial chat" });
+      const welcome = page.getByTestId("chat-empty");
+      const log = page.getByRole("log", { name: "Nearby spatial chat" });
+      await expect(welcome).toBeHidden();
+      if (touch) await field.tap();
+      else await field.click();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute("placeholder", "Message…");
+      const invitation = welcome.getByText("Say hello to guests nearby.");
+      await expect(invitation).toBeInViewport({ ratio: 1 });
+      await expect(log).toHaveCount(0);
+      await page.screenshot({ path: `smoke-screenshots/chat-empty-${device}.png` });
+      await field.fill("/");
+      await expect(page.getByRole("listbox", { name: "Chat commands" })).toBeVisible();
+      await expect(welcome).toBeHidden();
+      await field.fill("");
+      const expand = page.getByRole("button", { name: "Expand chat" });
+      if (touch) await expand.tap();
+      else await expand.click();
+      await expect(log).toContainText("It’s quiet here");
+      await expect(invitation).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `smoke-screenshots/chat-empty-expanded-${device}.png` });
+      await field.fill("Hello from the hearth!");
+      if (touch) await page.getByRole("button", { name: "Send", exact: true }).tap();
+      else await field.press("Enter");
+      await expect(log).toContainText("Hello from the hearth!");
+      await expect(welcome).toHaveCount(0);
+    });
+
     test("expanded history leaves the top hockey dock accessible", async ({ page }) => {
       await page.setViewportSize(touch ? { width: 390, height: 640 } : { width: 800, height: 520 });
       if (touch) await page.addInitScript(() => localStorage.setItem("cozy-cafe:tutorial:v1", "move"));
