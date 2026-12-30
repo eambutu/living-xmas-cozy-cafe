@@ -9,7 +9,7 @@ import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { IdeaWisp } from "../../avatars/IdeaWisp";
 import { hudParchment } from "../../hudStyles";
 import { useWorldContext } from "../../WorldContext";
-import { orbLimit, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
+import { formatIdeaAge, orbLimit, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
 import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
 const point = new Vector3();
@@ -33,10 +33,12 @@ function IdeaOrb({ idea, age, interactive, selected }: {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
   const [previewing, setPreviewing] = useState(false);
-  const minutes = Math.floor(age / 60_000);
+  const ageLabel = formatIdeaAge(age);
   const id = "recent-idea-" + idea.number;
+  const labelId = "recent-idea-label-" + idea.number;
   const highlighted = previewing || selected;
   const showTooltip = interactive && previewing && !selected;
+  const showGroundLabel = interactive && !showTooltip && !selected;
   const hasMore = !!idea.fullText && idea.fullText !== idea.text;
 
   useEffect(() => {
@@ -71,7 +73,7 @@ function IdeaOrb({ idea, age, interactive, selected }: {
       {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}>
         <button ref={button} type="button" data-idea-orb={idea.number}
           aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
-          aria-describedby={showTooltip ? id : undefined}
+          aria-describedby={showTooltip ? id : showGroundLabel ? labelId : undefined}
           aria-pressed={selected}
           className="grid size-11 cursor-pointer place-items-center rounded-full text-lg text-[#fffbe1] drop-shadow-[0_1px_2px_#a24e12] focus-visible:outline-2"
           onPointerEnter={e => { if (e.pointerType === "mouse") setPreviewing(true); }}
@@ -84,13 +86,23 @@ function IdeaOrb({ idea, age, interactive, selected }: {
             toggleSelectedIdea(idea);
           }}>✦</button>
       </Html>}
+      {showGroundLabel && (
+        <Html position-y={0.34} zIndexRange={[4, 3]} style={{ pointerEvents: "none", transform: "translate(-50%, calc(-100% - 6px))" }}>
+          <div
+            id={labelId}
+            data-testid={`idea-orb-label-${idea.number}`}
+            className={`${hudParchment} w-max max-w-[min(204px,48vw)] rounded-xl bg-[#fff6e4]/92 px-2.5 py-1 text-center text-[11px] leading-tight shadow-sm backdrop-blur-[2px] select-none`}
+          >
+            Change requested by <strong className="font-semibold text-[#36624d]"><bdi>{idea.by}</bdi></strong>, {ageLabel}
+          </div>
+        </Html>
+      )}
       {showTooltip && (
         <Html center position-y={0.11} calculatePosition={cardPosition} zIndexRange={[10, 9]} style={{ pointerEvents: "none" }}>
           <div role="tooltip" id={id} className={`${hudParchment} w-[min(264px,calc(100vw-24px))] rounded-2xl px-4 py-3 text-sm leading-snug shadow-lg`}>
-            <div className="mb-1 flex items-center gap-2 text-xs text-[#36624d]">
-              <strong className="truncate"><bdi>{idea.by}</bdi></strong>
-              <span className="ml-auto shrink-0">{minutes ? `${minutes} min ago` : "Just now"}</span>
-            </div>
+            <p className="mb-1 text-xs text-[#36624d]">
+              Change requested by <strong className="font-semibold"><bdi>{idea.by}</bdi></strong>, {ageLabel}
+            </p>
             <p dir="auto" className="wrap-anywhere">{idea.text}</p>
             {hasMore && <p className="mt-1.5 text-[11px] font-medium text-[#70503a]">Click to read full idea</p>}
           </div>

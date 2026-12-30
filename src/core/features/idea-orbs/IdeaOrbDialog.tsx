@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useWorldContext } from "../../WorldContext";
+import { formatIdeaAge } from "./ideas";
 import { setSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
 function closeAndRestoreFocus(ideaNumber: number) {
@@ -43,7 +44,7 @@ export function IdeaOrbDialog() {
   if (!idea) return null;
 
   const now = Math.max(nowTick, idea.created);
-  const minutes = Math.max(0, Math.floor((now - idea.created) / 60_000));
+  const ageLabel = formatIdeaAge(now - idea.created);
   const fullText = idea.fullText ?? idea.text;
 
   return (
@@ -57,12 +58,9 @@ export function IdeaOrbDialog() {
       <div className="flex items-center gap-3 border-b-3 border-double border-[#ce9b50] bg-linear-to-br from-[#14352e] via-[#245343] to-[#11332e] px-3.5 py-2.5 text-[#ffefd1]">
         <div className="min-w-0 flex-1">
           <div className="menu-caption text-[#f4ce88]">Visitor Idea · #{idea.number}</div>
-          <h2 className="truncate font-serif text-lg leading-tight font-semibold tracking-tight">
-            <bdi>{idea.by}</bdi>
+          <h2 className="font-serif text-base leading-snug font-semibold tracking-tight">
+            Change requested by <bdi>{idea.by}</bdi>, {ageLabel}
           </h2>
-          <p className="text-xs text-[#f4e4c4]/85">
-            {minutes ? `${minutes} min ago` : "Just now"}
-          </p>
         </div>
         <button
           type="button"

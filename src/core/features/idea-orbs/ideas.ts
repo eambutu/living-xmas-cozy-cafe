@@ -7,6 +7,14 @@ import { canStand, type Floor } from "../../floor";
 export const orbLimit = 4;
 const lifetime = 60 * 60_000;
 
+export function formatIdeaAge(ageMs: number): string {
+  if (!Number.isFinite(ageMs) || ageMs < 1000) return "just now";
+  const seconds = Math.floor(ageMs / 1000);
+  if (seconds < 60) return seconds === 1 ? "1 second ago" : `${seconds} seconds ago`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+}
+
 export interface RecentIdea {
   number: number;
   text: string;
