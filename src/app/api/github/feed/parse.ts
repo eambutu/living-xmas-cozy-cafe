@@ -224,11 +224,13 @@ function requestAnswered(line: string, received: Set<string>) {
   return received.has("answer") || received.has("reply");
 }
 
+// "Logs received later will be reviewed" describes the logs, not a delivery.
+const passiveReceipt = /^(.+?) (?:was |were )?received[.!]*$/i;
+
 function receiptSubjects(clause: string) {
   if (/^(?:thanks|thank you) for answering(?: (?:the|my|our) question)?[.!]*$/i.test(clause)) return ["answer"];
   const active = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received)|(?:we|i) (?:now )?have|(?:thanks|thank you) for) (.+)$/i;
-  const passive = /^(.+?) (?:was |were )?received\b/i;
-  const list = active.exec(clause)?.[1] ?? passive.exec(clause)?.[1];
+  const list = active.exec(clause)?.[1] ?? passiveReceipt.exec(clause)?.[1];
   return list ? deliverySubjects(list).filter(item => item !== undefined) : [];
 }
 
@@ -245,8 +247,8 @@ function requestClauses(line: string) {
     const part = normalize(parts[i + 1]);
     if (!part) continue;
     const previous = clauses[clauses.length - 1];
-    const separateReceipt = receiptSubjects(part).length > 0 &&
-      (receiptSubjects(previous).length > 0 || !deliverySubjects(previous).every(Boolean));
+    const separateReceipt = passiveReceipt.test(parts[i - 1].trimEnd()) ||
+      (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean));
     if (request.test(part) || staff.test(part) || (line.endsWith("?") && questionStart.test(part)) ||
         /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
         /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {
