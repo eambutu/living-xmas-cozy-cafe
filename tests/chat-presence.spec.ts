@@ -42,8 +42,11 @@ test("guests only see chat sent while they are present in the room", async ({ pa
   });
   const maple = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern?_pk=maple`);
   const unjoined = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern?_pk=lurker`);
+  const distant = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern?_pk=distant`);
   const mapleMessages: string[] = [];
   const unjoinedMessages: string[] = [];
+  const distantMessages: string[] = [];
+  let distantWelcomed = false;
   maple.onmessage = ({ data }) => {
     const frame = JSON.parse(String(data));
     if (frame.type === "chat" && typeof frame.message?.text === "string") {
@@ -56,13 +59,23 @@ test("guests only see chat sent while they are present in the room", async ({ pa
       unjoinedMessages.push(frame.message.text);
     }
   };
+  distant.onmessage = ({ data }) => {
+    const frame = JSON.parse(String(data));
+    if (frame.type === "welcome") distantWelcomed = true;
+    if (frame.type === "chat" && typeof frame.message?.text === "string") {
+      distantMessages.push(frame.message.text);
+    }
+  };
 
   try {
-    await Promise.all([once(maple, "open"), once(unjoined, "open")]);
+    await Promise.all([once(maple, "open"), once(unjoined, "open"), once(distant, "open")]);
     maple.send(JSON.stringify({ type: "join", name: "Maple", position: [-1, 0, 3] }));
+    distant.send(JSON.stringify({ type: "join", name: "Birch", position: [30, 0, 3] }));
+    await expect.poll(() => distantWelcomed).toBe(true);
     maple.send(JSON.stringify({ type: "chat", text: "Before you arrived" }));
     await expect.poll(() => mapleMessages).toContain("Before you arrived");
     expect(unjoinedMessages).toEqual([]);
+    expect(distantMessages).toEqual([]);
 
     unjoined.send(JSON.stringify({ type: "join", name: "Cedar", position: [0, 0, 3] }));
 
@@ -80,6 +93,11 @@ test("guests only see chat sent while they are present in the room", async ({ pa
     await expect(log).toContainText("Glad you made it!", { timeout: 10_000 });
     await expect(log).not.toContainText("Before you arrived");
     await expect.poll(() => unjoinedMessages).toEqual(["Glad you made it!"]);
+    expect(distantMessages).toEqual([]);
+
+    await new Promise((r) => setTimeout(r, 650));
+    maple.send(JSON.stringify({ type: "chat", text: "Wave to @Birch!" }));
+    await expect.poll(() => distantMessages).toEqual(["Wave to @Birch!"]);
 
     // Leave for another room while Maple sends another message, then return.
     await openRooms(page);
@@ -107,6 +125,7 @@ test("guests only see chat sent while they are present in the room", async ({ pa
   } finally {
     maple.close();
     unjoined.close();
+    distant.close();
     await worker.stop();
   }
 });

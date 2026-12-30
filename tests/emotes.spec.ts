@@ -403,8 +403,10 @@ test("server posts emote action lines with its own cooldown and blocks client fo
   const jun = new WebSocket(`ws://127.0.0.1:${worker.port}/parties/cozy-room-server/tavern`);
   const chats: SpatialChatMessage[] = [];
   const events: string[] = [];
+  let junWelcomed = false;
   jun.addEventListener("message", (event) => {
     const frame: ServerMessage = JSON.parse(event.data);
+    if (frame.type === "welcome") junWelcomed = true;
     if (frame.type === "chat") chats.push(frame.message);
     if (frame.type === "ns_event" && frame.namespace === EMOTE_NAMESPACE && frame.event === EMOTE_EVENT) {
       events.push(String(frame.payload));
@@ -417,6 +419,7 @@ test("server posts emote action lines with its own cooldown and blocks client fo
     await Promise.all([once(phillip, "open"), once(jun, "open")]);
     phillip.send(JSON.stringify({ type: "join", name: "phillip", position: [0, 0, 0] }));
     jun.send(JSON.stringify({ type: "join", name: "Jun", position: [1, 0, 0] }));
+    await expect.poll(() => junWelcomed).toBe(true);
 
     // Laugh posts a third-person action line from the server.
     emit(phillip, "laugh");

@@ -19,6 +19,7 @@ import { createRoomDispatcher } from "./handlers";
 import { extractClientIp } from "./handlers/world/moderation";
 import type { KillSwitchEnv } from "./kill-switch";
 import {
+  CHAT_HEARING_RADIUS,
   CONNECTION_TIMEOUT_CODE,
   CONNECTION_TIMEOUT_MS,
   KICKED_CLOSE_CODE,
@@ -133,8 +134,17 @@ export class CozyRoomServer extends Server<Env> {
     if (msg.type === "chat" || msg.type === "chat_reaction") {
       const encoded = JSON.stringify(msg);
       const excluded = exclude ? new Set(exclude) : undefined;
-      for (const id of this.players.keys()) {
+      for (const [id, player] of this.players.entries()) {
         if (excluded?.has(id)) continue;
+        if (msg.type === "chat") {
+          const { senderId, mentionedIds, position } = msg.message;
+          if (senderId !== id && !mentionedIds?.includes(id)) {
+            const dx = player.position[0] - position[0];
+            const dy = player.position[1] - position[1];
+            const dz = player.position[2] - position[2];
+            if (Math.hypot(dx, dy, dz) > CHAT_HEARING_RADIUS) continue;
+          }
+        }
         const target = this.getConnection<RoomState>(id);
         if (target && target.readyState === WebSocket.OPEN) {
           target.send(encoded);

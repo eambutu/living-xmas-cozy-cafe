@@ -5,6 +5,7 @@ export const chatEmojis = ["❤️", "😂", "❄️", "☕"] as const;
 export type ChatEmoji = (typeof chatEmojis)[number];
 export type ChatReactions = Record<string, ChatEmoji>;
 export const MAX_CHAT_REACTIONS = 64;
+export const CHAT_HEARING_RADIUS = 12;
 
 export function isChatEmoji(value: unknown): value is ChatEmoji {
   return chatEmojis.some((emoji) => emoji === value);
