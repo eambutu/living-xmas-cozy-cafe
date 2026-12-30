@@ -130,7 +130,7 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   wisp: number;
   onDone: () => void;
 }) {
-  const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt, selectedGuestId } = useWorldContext();
+  const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt, selectedGuestId, directory, players } = useWorldContext();
   const basement = activeRoom.slug === "basement";
   const anchor = basement && ideaIntake ? ideaIntake.position : activeRoom.spawnPosition;
   const feed = useWorldFeed(!!worldFeed);
@@ -169,7 +169,10 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
 
   const landing = spots.find(({ idea }) => idea.number === local[0]?.number);
   const interactive = !activeInteractableSlug && !activePortalPrompt;
-  const labelsVisible = interactive && !selectedIdea && !selectedGuestId;
+  const guestCardOpen = !!selectedGuestId && (directory.selfId
+    ? directory.guests.some(guest => guest.id === selectedGuestId)
+    : !!players[selectedGuestId]);
+  const labelsVisible = interactive && !selectedIdea && !guestCardOpen;
   return (
     <>
       {wisp > 0 && <IdeaWisp key={wisp} actor={actor} floor={floor} basement={basement}
