@@ -309,6 +309,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       recovered: ${{ steps.evaluate.outputs.recovered }}
+      clean_rerun: ${{ steps.evaluate.outputs.clean_rerun }}
       outcome: ${{ steps.bisect.outputs.outcome || steps.evaluate.outputs.outcome }}
       culprit_sha: ${{ steps.bisect.outputs.culprit_sha }}
       revert_pr_url: ${{ steps.bisect.outputs.revert_pr_url }}
@@ -574,7 +575,7 @@ jobs:
             }
 
       - name: Close obsolete release-train revert PRs
-        if: inputs.skip_tests != true && steps.promote.outputs.promoted == 'true' && needs.full-suite.result == 'success' && steps.promote.outputs.sha != ''
+        if: inputs.skip_tests != true && steps.promote.outputs.verification_failed != 'true' && steps.promote.outputs.sha != '' && (needs.full-suite.result == 'success' || needs.recover.outputs.clean_rerun == 'true')
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PROMOTED_SHA: ${{ steps.promote.outputs.sha }}

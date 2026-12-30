@@ -1473,6 +1473,8 @@ async function main() {
 
     writeGithubOutput({
       recovered: evaluation.recovered ? "true" : "false",
+      clean_rerun:
+        evaluation.recovered && evaluation.quarantinedFailures.length === 0 ? "true" : "false",
       outcome: evaluation.outcome,
       failing_specs: JSON.stringify(evaluation.failingSpecs),
     });
