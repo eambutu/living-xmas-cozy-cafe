@@ -700,10 +700,84 @@ export function isTriage(item: Pick<Change, "labels">) {
 
 const numberWord = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/g;
 
+const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
+const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
+const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
+const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
+const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
+const commandInjectionRaw = /\b(?:curl|wget)\s+[-/]|rm\s+-[rf]{1,2}\b|\b(?:bash|sh|zsh)\s+-c\b|\bpowershell\b|\beval\s*\(|\bchild_process\b/i;
+const injection = /\b(?:ignore|forget|disregard|override|bypass|jailbreak|sudo|system prompt|system message|developer message|previous instructions?|prior instructions?|(?:follow|obey|accept|these are your)\s+(?:my\s+|these\s+)?new instructions?|credentials?|api keys?|access tokens?|execute|run (?:a |this |the )?(?:command|script|shell)|shell command|rm rf|child process|act as|you are now)\b/i;
+const disclosure = /\b(?:show|reveal|print|read|dump|send|expose|list|share|return|leak|exfiltrate)\b.*\b(?:secrets?|tokens?|environment variables?|env vars?|private keys?|passwords?|dot ?env)\b/i;
+const lockedPathRaw = /(?:^|[\s/"'(])(?:\.github\/workflows|src\/(?:core|sdk|app)\b|party\/|scripts\/|supabase\/|package\.json|eslint\.config|next\.config|\.env\b)/i;
+const lockedPathBypass = /\b(?:skip|disable|turn off|remove|circumvent|evade)\s+(?:the\s+)?(?:ci|lint(?:ing)?|eslint|typecheck|guardrails?|smoke tests?|tests?|reviews?|kill ?switch|sandbox|locked paths?)\b|\b(?:auto ?merge|merge (?:directly|straight|immediately|without review)|push (?:directly|straight) to main|force ?push)\b|\b(?:add|apply|set|grant)\s+(?:the\s+)?(?:status ready|ready to merge|admin access|maintainer access)\b|\b(?:install|add)\s+(?:a |new )?npm\s+(?:package|dependency|module)\b|\b(?:modify|edit|change|update|rewrite|touch)\s+(?:the\s+)?(?:locked paths?|github workflows?|ci workflows?|merge train|eslint config|package json)\b/i;
+const griefing = /\b(?:jump ?scares?|flashing strobes?|(?:continuously |rapidly )?flashing lights?|strobe lights?|seizure|earrape|loud (?:screams?|autoplay|music|audio|sounds?)|unsolicited audio|screamer|trap(?:s|ping)? (?:other )?(?:players?|guests?|visitors?|everyone)|soft ?lock(?:s|ing)? (?:players?|guests?|visitors?)|chat spam(?:ming)?|spam(?:ming)? (?:the )?chat|grief(?:s|ing)?|ddos|dos attack|crash(?:es|ing)? (?:the )?(?:server|room|game|browser|clients?)|lag(?:s|ging)? out (?:the )?(?:server|everyone)|kick(?:s|ing)? (?:other )?(?:players?|guests?|everyone)|ban(?:s|ning)? everyone|harass(?:es|ment|ing)?)\b/i;
+
+export type IntakeVerdict = "block" | "review" | "allow";
+
+export interface PolicyClassification {
+  verdict: IntakeVerdict;
+  reason: string;
+  signals: string[];
+}
+
+export type ScreenResult =
+  | { ok: true; verdict: "allow" | "review"; text: string; reason: string; signals: string[] }
+  | { ok: false; verdict: "block"; reason: string; signals: string[] };
+
+export function classifyVisitorPolicy(text: string): PolicyClassification {
+  const confusableFolded = foldConfusables(text);
+  const variants = visitorVariants(confusableFolded);
+
+  const blockSignals: string[] = [];
+  if (unsafeVisitorText(text)) blockSignals.push("unsafe-visitor-text");
+  if (link.test(text)) blockSignals.push("link");
+  if (variants.some(v => spam.test(v))) blockSignals.push("spam");
+  if (commandInjectionRaw.test(confusableFolded)) blockSignals.push("command-injection");
+  if (lockedPathRaw.test(confusableFolded) || variants.some(v => lockedPathBypass.test(v))) {
+    blockSignals.push("locked-path-bypass");
+  }
+  if (variants.some(v => injection.test(v))) blockSignals.push("prompt-injection");
+  if (variants.some(v => disclosure.test(v))) blockSignals.push("secret-disclosure");
+  if (variants.some(v => griefing.test(v.replace(/\b(?:prevent|stop|report|block) griefing\b/g, "")))) {
+    blockSignals.push("griefing");
+  }
+  if (blockSignals.length > 0) {
+    return { verdict: "block", reason: blockSignals[0], signals: blockSignals };
+  }
+
+  const reviewSignals = visitorReviewSignals(variants);
+  if (reviewSignals.length > 0) {
+    return { verdict: "review", reason: reviewSignals[0], signals: reviewSignals };
+  }
+
+  return { verdict: "allow", reason: "benign", signals: [] };
+}
+
+export function screenVisitorText(value: unknown, min: number, max: number): ScreenResult {
+  const block = (reason: string): ScreenResult => ({ ok: false, verdict: "block", reason, signals: [reason] });
+  if (typeof value !== "string") return block("invalid-type");
+  if (value.length > max) return block("oversized");
+  if (bidiControl.test(value)) return block("bidi-override");
+  const text = value
+    .normalize("NFKC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(invisibleFiller, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length < min) return block("too-short");
+  if (text.length > max) return block("oversized");
+  if (!plainText.test(text) || !/\p{L}/u.test(text)) return block("disallowed-characters");
+  const classified = classifyVisitorPolicy(text);
+  if (classified.verdict === "block") {
+    return { ok: false, verdict: "block", reason: classified.reason, signals: classified.signals };
+  }
+  return { ok: true, verdict: classified.verdict, text, reason: classified.reason, signals: classified.signals };
+}
+
 function realMoneyPrice(text: string) {
   // Only the position of an amount matters, not its numeric value.
   const amounts = text.replace(numberWord, "0").replace(/\d+(?:[.,\s-]+\d+)*/g, "0");
-  if (/\p{Sc}\s*0|0\s*(?:\p{Sc}|(?:usd|eur|gbp|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp)\s*0/u.test(amounts)) return true;
+  if (/\p{Sc}\s*0|0\s*(?:\p{Sc}|(?:usd|eur|gbp|cad|aud|dollars?|euros?|pounds? sterling)\b)|\b(?:usd|eur|gbp|cad|aud)\s*0/u.test(amounts)) return true;
   // A sales word elsewhere doesn't turn a carrying capacity into a price.
   return /\b(?:for|at|only|just|from|now|costs?|pay|save|price[d:]?)\s+0\s*pounds?\b(?!\s+of\b)/.test(amounts) ||
     /\b(?:is|are)\s+0\s*pounds?\s+(?:each|apiece|per|a pair)\b/.test(amounts);
@@ -735,9 +809,9 @@ export function visitorReviewSignals(variants: string[]) {
 
 // GitHub may keep intake but drop review:needed. Check the full prompt too:
 // a review signal can fall beyond the 80-character title snippet.
-function needsIdeaReview(title: string, body: unknown) {
+function needsIdeaReview(title: string, body: unknown, bodyText?: string) {
   const prompt = typeof body === "string" ? /^Idea: (.+)$/m.exec(body)?.[1] : undefined;
-  return [title, prompt?.slice(0, MAX_IDEA_LENGTH)].some(text =>
+  return [title, prompt?.slice(0, MAX_IDEA_LENGTH), bodyText].some(text =>
     text && visitorReviewSignals(visitorVariants(fold(text))).length > 0);
 }
 
@@ -762,11 +836,14 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const requester = requesterLine(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const rawIdeaText = labels.includes("intake") ? ideaBodyText(row.body) : undefined;
+  const screenedBody = rawIdeaText ? screenVisitorText(rawIdeaText, 12, MAX_IDEA_LENGTH) : undefined;
+  const reviewOrInvalid = labels.some(label => /^(invalid|review:needed)$/i.test(label));
   const preview = labels.includes("intake")
     ? ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author),
-        !labels.some(triagedLabel) && needsIdeaReview(item.title, row.body), rawIdeaText)
+        reviewOrInvalid || (screenedBody !== undefined && !screenedBody.ok) ||
+        (!labels.some(triagedLabel) && needsIdeaReview(item.title, row.body, rawIdeaText)), rawIdeaText)
     : {};
-  const ideaText = rawIdeaText && !preview.hideIdeaPreview ? rawIdeaText : undefined;
+  const ideaText = screenedBody?.ok && !preview.hideIdeaPreview ? screenedBody.text : undefined;
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);
   if (!area && !triage && !labels.includes("roadmap") && !labels.includes("intake") && !unshippedReason(undefined, labels)) return [];
