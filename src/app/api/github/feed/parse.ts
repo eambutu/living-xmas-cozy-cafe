@@ -245,6 +245,7 @@ function receiptSubjects(clause: string) {
 }
 
 const staff = /^@?(?:builders?|maintainers?|reviewers?|factory|devin)(?:[,:]|$)/i;
+const negatedList = /^(?:(?:we|i)(?:['’]ve| have)? (?:got|received|have) )?(?:no|none|neither)\b/i;
 const pendingDelivery = /(?:^|[,;—–-]\s*)(?:still )?(?:pending|missing|outstanding)[.!]*$/i;
 const questionStart = /^(?:who|what|where|when|why|how|which|is|are|was|were|do|does|did|have|has|had|can|could|will|would|should)\b/i;
 const request = /^(?:on hold:\s*)?(?:(?:can|could|would) you )?(?:please\s+)?(?:upload|post|send|share|attach|provide|clarify|confirm|reply|let us know)(?=\s|[.:!?]|$)/i;
@@ -269,9 +270,12 @@ function requestClauses(line: string) {
       ? passiveSubjects(part, true).length > 0
       : passiveSubjects(parts[i - 1].trim()).length > 0 ||
         (receiptSubjects(part).length > 0 && !deliverySubjects(previous).every(Boolean));
+    // A later noun in "No video, logs, or crash dump" is still negated.
+    const stillNegated = negatedList.test(previous) && !/\breceived\b/i.test(previous) &&
+      /^(?:,| and )$/i.test(parts[i]) && !/^but\b/i.test(parts[i + 1].trim());
     if (request.test(part) || staff.test(part) || (line.endsWith("?") && questionStart.test(part)) ||
         /^(?:thanks|thank you|we|i|got it)\b/i.test(part) ||
-        /^got it$/i.test(previous) || separateReceipt || /[;—–]| - /.test(parts[i])) {
+        /^got it$/i.test(previous) || (separateReceipt && !stillNegated) || /[;—–]| - /.test(parts[i])) {
       clauses.push(part);
     } else {
       // Keep lists such as "a screenshot, logs and a video" together.
@@ -301,6 +305,10 @@ function guestInstruction(full: string, screened = false, received = new Set<str
     if (released.test(line)) return { reply: false, sentence, withdrawal: line };
     const advance = advanceThanks.test(line);
     for (const clause of requestClauses(line).reverse()) {
+      if (negatedList.test(clause) && /\b(?:got|received|have)\b/i.test(clause)) {
+        receipt ??= sentence;
+        continue;
+      }
       const subjects = advance ? [] : receiptSubjects(clause);
       const question = clause.endsWith("?") || (line.endsWith("?") && questionStart.test(clause));
       if (question || (request.test(clause) && !subjects.length)) {
