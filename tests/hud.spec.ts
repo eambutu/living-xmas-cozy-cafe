@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { unstable_dev } from "wrangler";
 import { scheduledStyle } from "../src/sdk/style";
+import { sampleFeed } from "../src/sdk/worldFeed";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import { connectToParty, observeWorld, openRooms } from "./world";
 
@@ -329,6 +330,7 @@ async function checkSharedProfile(page: Page, port: number) {
 
 test("phone HUD and menu fit both narrow widths and walking away hides nearby labels", async ({ page }) => {
   test.setTimeout(90_000);
+  await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?style=1");
   await expect(page.locator("[data-avatar-id]")).toBeVisible({ timeout: 20_000 });
