@@ -105,6 +105,7 @@ const pad = [1.04, 1.4, 0.1] as const;
 const hatch = [0, 0.7, 0.85] as const;
 const rocketHeight = 3.56;
 const cargoScale = 0.46;
+const returnTime = 5.4;
 const smooth = MathUtils.smoothstep;
 
 function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving: boolean }) {
@@ -117,8 +118,10 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
   const glow = useRef<Group>(null!);
   useFrame(({ clock }) => {
     const now = clock.elapsedTime;
-    // Dock mounts the parcel at dispatch, before it reaches the hatch.
-    const load = smooth(work.current, 0.4, 1.8);
+    // A parcel that landed after ignition waits on the tray until the ship returns.
+    const sinceLaunch = now - start.current;
+    const loadTime = work.current <= sinceLaunch ? Math.min(work.current, sinceLaunch - returnTime) : work.current;
+    const load = smooth(loadTime, 0.4, 1.8);
     const loaded = !!loader.current && (reduced || load === 1);
     const launch = seen.current !== revision && (!loader.current || loaded);
     if (launch) {
@@ -132,7 +135,7 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
     // Keep the nose rising smoothly below the vault as the ship shrinks.
     const recede = smooth(ascent, 0.35, 1);
     ship.current.position.y = pad[1] + (flying ? rocketHeight * recede + 1.4 * ascent ** 2 : 0);
-    ship.current.scale.setScalar(flying ? 1 - recede : smooth(elapsed, 4, 5.4));
+    ship.current.scale.setScalar(flying ? 1 - recede : smooth(elapsed, 4, returnTime));
     ship.current.visible = ship.current.scale.x > 0;
     const burn = smooth(elapsed, 0, 0.55);
     glow.current.visible = elapsed < 1.65;
@@ -153,7 +156,7 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
       );
       const reveal = receiving ? smooth(parcel.scale.y, 0, 1) : smooth(work.current, 0, 0.35);
       parcel.scale.setScalar(reveal * MathUtils.lerp(0.91, cargoScale, load));
-      parcel.visible = parcel.visible && load < 1 && elapsed >= 5.4;
+      parcel.visible = parcel.visible && !loaded;
     }
   });
   return (
