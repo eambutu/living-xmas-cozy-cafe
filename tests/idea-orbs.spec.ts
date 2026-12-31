@@ -325,6 +325,36 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(orb).toBeFocused();
 });
 
+test("an overlapping preview cannot take a neighboring orb's click or mark its own idea read", async ({ page }) => {
+  const now = Date.now();
+  await mockFeed(page, [
+    visitor(1, now - 10_000, "Leave milk for the café cat."),
+    visitor(2, now - 20_000),
+    { ...visitor(3, now - 30_000), status: "Shipped", state: "closed" },
+  ]);
+  await page.setViewportSize({ width: 960, height: 720 });
+  await observeWorld(page);
+  await page.goto("/?style=2");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeScene);
+  const lower = page.getByRole("button", { name: "Inspect idea #3 by Guest" });
+  const neighbor = page.getByRole("button", { name: "Inspect idea #1 by Guest" });
+  await lower.hover();
+  const preview = page.getByRole("tooltip").filter({ hasText: "Shipped" });
+  await expect(preview).toBeVisible();
+  const box = (await neighbor.boundingBox())!;
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  expect(await preview.evaluate((element, point) => {
+    const rect = element.getBoundingClientRect();
+    return point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom;
+  }, center)).toBe(true);
+  await page.mouse.click(center.x, center.y);
+  const dialog = page.getByRole("dialog", { name: "Idea #1 by Guest" });
+  await expect(dialog).toContainText("Leave milk for the café cat.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(lower).toBeVisible();
+});
+
 test("only reading a final status retires that orb, including after reload", async ({ page }) => {
   test.setTimeout(75_000);
   await page.setViewportSize({ width: 800, height: 600 });

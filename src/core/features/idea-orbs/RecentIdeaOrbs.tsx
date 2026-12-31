@@ -1,6 +1,6 @@
 import { Html } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { AdditiveBlending, Vector3, type Camera, type Group, type Object3D } from "three";
 import { falloff } from "@/sdk/model";
 import { usePainting } from "@/sdk/painting";
@@ -49,7 +49,7 @@ function labelPosition(object: Object3D, camera: Camera, { width, height }: { wi
   return [Math.max(insetX, Math.min(width - insetX, labelX)), above ? topY : bottomY];
 }
 
-function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide }: {
+function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide, previewNumber, setPreviewNumber }: {
   idea: RecentIdea;
   ideas: RecentIdea[];
   age: number;
@@ -57,12 +57,17 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
   selected: boolean;
   showLabel: boolean;
   labelSide: number;
+  previewNumber: number | null;
+  setPreviewNumber: Dispatch<SetStateAction<number | null>>;
 }) {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
   const preview = useRef<HTMLSpanElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
-  const [previewing, setPreviewing] = useState(false);
+  const previewing = previewNumber === idea.number;
+  const setPreviewing = useCallback((open: boolean) => {
+    setPreviewNumber(current => open ? idea.number : current === idea.number ? null : current);
+  }, [idea.number, setPreviewNumber]);
   const id = "recent-idea-" + idea.number;
   const labelId = "recent-idea-label-" + idea.number;
   const highlighted = previewing || selected;
@@ -81,10 +86,11 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
     document.addEventListener("keydown", escape);
     return () => {
       window.clearTimeout(leaveTimer.current);
+      setPreviewing(false);
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape);
     };
-  }, [previewing]);
+  }, [previewing, setPreviewing]);
 
   return (
     <>
@@ -99,8 +105,9 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
         <sphereGeometry args={[0.145, 16, 10]} />
         <meshLambertMaterial color="#ffcf72" emissive={highlighted ? "#ffda84" : "#c07025"} />
       </mesh>
+      {/* Keep neighboring orb targets above the open preview, even during the leave delay. */}
       {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}
-        wrapperClass="has-[[role=tooltip]]:z-10!"
+        wrapperClass={previewNumber === null ? "idea-orb" : previewing ? "z-10!" : "z-11!"}
         calculatePosition={(object, camera, size) => orbPosition(object, camera, size, preview.current)}>
         <button ref={button} type="button" data-idea-orb={idea.number}
           aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
@@ -168,6 +175,7 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const live = useWorldFeed(!!worldFeed);
   const selection = useSelectedIdea();
   const selectedNumber = selection?.idea.number;
+  const [previewNumber, setPreviewNumber] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const [local, setLocal] = useState<RecentIdea[]>([]);
   useEffect(() => onIdeaCreated(({ number, snippet, fullText, postedAs }) => {
@@ -247,6 +255,8 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
             age={now - idea.created}
             interactive={interactive}
             selected={selectedNumber === idea.number}
+            previewNumber={previewNumber}
+            setPreviewNumber={setPreviewNumber}
             showLabel={labelsVisible}
             labelSide={spots.length > 1 ? Math.sign(position[0] - (idea.origin ?? anchor)[0]) : 0}
           />
