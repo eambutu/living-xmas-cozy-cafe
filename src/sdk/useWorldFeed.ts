@@ -301,14 +301,12 @@ function summary<T>(scope: Exclude<WorldFeedScope, "feed">, query: string, valid
     } finally {
       window.clearTimeout(timeout);
       activeRequests--;
-      updateStatus(scope, {
-        refreshing: activeRequests > 0,
-        ...(ok ? { updatedAt: Date.now() } : {}),
-      });
+      updateStatus(scope, { refreshing: activeRequests > 0 });
     }
     if (request !== controller) return;
     request = undefined;
     value = next;
+    updateStatus(scope, { updatedAt: ok ? Date.now() : null });
     subscribers.forEach(notify => notify());
   }
 
@@ -331,6 +329,7 @@ function summary<T>(scope: Exclude<WorldFeedScope, "feed">, query: string, valid
         request?.abort();
         request = undefined;
         value = undefined;
+        updateStatus(scope, { updatedAt: null, refreshing: false });
         if (typeof document !== "undefined") {
           document.removeEventListener("visibilitychange", onSummaryVisibilityChange);
         }
