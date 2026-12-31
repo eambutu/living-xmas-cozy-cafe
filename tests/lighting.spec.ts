@@ -66,6 +66,8 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
     };
   });
   const notes = () => page.evaluate(() => (window as Window & { notes: number[] }).notes);
+  // Isolate coin-beep frequencies so slow frames that score an in-round chime do not pollute start checks.
+  const coinNotes = async () => (await notes()).filter((hz) => hz === 784 || hz === 1175);
   // Advance the audio clock past the overlap limiter between separate inputs.
   const advance = (time: number) => page.evaluate((value) => {
     Object.defineProperty(AudioContext.prototype, "currentTime", { configurable: true, value });
@@ -98,7 +100,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await advance(1);
   await page.keyboard.press("e");
   await startRound("Starlight Sleigh");
-  await expect.poll(notes).toEqual([784, 1175]);
+  await expect.poll(coinNotes).toEqual([784, 1175]);
   const cocoaCabinet: [number, number, number] = [-1.6, 1.48, -5.38];
   await hoverPoint(page, cocoaCabinet);
   await expect(secondary).toHaveAttribute("aria-keyshortcuts", "Q");
@@ -106,11 +108,12 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await advance(2);
   await page.keyboard.press("q");
   await startRound("Cocoa Catch");
-  await expect.poll(notes).toHaveLength(4);
+  await expect.poll(coinNotes).toEqual([784, 1175, 784, 1175]);
   await advance(3);
   await clickPoint(page, cocoaCabinet);
   await startRound("Cocoa Catch");
-  await expect.poll(notes).toHaveLength(6);
+  await expect.poll(coinNotes).toEqual([784, 1175, 784, 1175, 784, 1175]);
+  const beforeMute = (await notes()).length;
   const profile = page.getByRole("button", { name: /change character/ });
   await profile.click();
   await page.getByRole("switch", { name: "Notification chimes" }).click();
@@ -119,7 +122,7 @@ test("SDK cabinets share primary E, hover Q, mesh clicks and the guest's mute pr
   await hoverPoint(page, [1, 1.48, -5.38]);
   await primary.click();
   await startRound("Starlight Sleigh");
-  expect(await notes()).toHaveLength(6);
+  expect(await notes()).toHaveLength(beforeMute);
   await page.screenshot({ path: "smoke-screenshots/arcade-cabinets.png" });
 });
 
