@@ -37,7 +37,7 @@ export function outcomeKey(idea: RecentIdea) {
 
 // A wisp is just an animation. Never infer authorship from the nearby avatar
 // or display guest-supplied room event data as a public submission.
-export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
+export function recentIdeas(feed: WorldFeed, local: RecentIdea[]) {
   const ideas = new Map(local.filter(idea => !idea.confirmed).map(idea => [idea.number, idea]));
   if (!feed.sampleIssues) {
     for (const issue of feed.issues) {
@@ -59,7 +59,7 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
     }
   }
   return [...ideas.values()]
-    .filter(idea => idea.created <= now)
+    .filter(idea => Number.isFinite(idea.created))
     .sort((a, b) => b.created - a.created || b.number - a.number);
 }
 

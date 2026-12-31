@@ -173,10 +173,10 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   }, [feed, local]);
 
   const phone = useThree(state => state.size.width < 640);
-  const ideas = useMemo(() => recentIdeas(feed, local, now).filter(idea => {
+  const ideas = useMemo(() => recentIdeas(feed, local).filter(idea => {
     const key = outcomeKey(idea);
     return !key || !seen.has(key) || idea.number === selectedNumber;
-  }), [feed, local, now, seen, selectedNumber]);
+  }), [feed, local, seen, selectedNumber]);
   useEffect(() => {
     // Only explicit screened results can withdraw an orb, not missing rows
     // from the bounded feed, a failed lookup or the offline archive.
