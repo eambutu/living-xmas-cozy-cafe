@@ -1,6 +1,6 @@
 import { useCallback, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { MathUtils, type Group, type Mesh } from "three";
+import { MathUtils, type Group, type Mesh, type Object3D } from "three";
 import { Scenery, useDeploymentRevision, type Model } from "@sdk";
 import type { Stop } from "./mail";
 import { blueprint, robotHead, slots } from "./workshop";
@@ -31,10 +31,18 @@ const projections = {
   building: geometry("building"), review: geometry("review"), merged: geometry("merged"), declined: geometry("declined"),
 };
 
+// Three traverses invisible branches unless their group raycast returns false.
+function raycastVisible(this: Group) {
+  for (let node: Object3D | null = this.parent; node; node = node.parent) {
+    if (!node.visible) return false;
+  }
+  return this.visible;
+}
+
 export function Projection({ id }: { id: Stop }) {
   const globe = id === "intake" || id === "triage";
   return (
-    <group position-y={globe ? 0.56 : 0}>
+    <group position-y={globe ? 0.56 : 0} raycast={raycastVisible}>
       <Scenery build={projections[id]} shadows={false} />
       {!globe && id !== "merged" && id !== "ready" && (
         <mesh position-y={0.48}>
@@ -144,6 +152,7 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
     jet.current.scale.y = burn * (0.16 + smooth(ascent, 0, 0.62) + Math.sin(now * 9) * 0.04);
     // A new ticket on the pad cannot change the cargo already in flight.
     if (launch || !flying) cargo.current.visible = loaded;
+    cargo.current.userData.factorySlot = !flying && loaded ? 0 : undefined;
     if (loader.current) {
       const parcel = loader.current;
       // Bow out past the fin, then meet the onboard copy at the same pose.
@@ -165,7 +174,9 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
       <group name="deploy-rocket" ref={ship} position={pad}>
         <Scenery build={rocket} shadows={false} />
         <group ref={jet} name="exhaust" visible={false}><Scenery build={exhaust} shadows={false} /></group>
-        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale}><Projection id="merged" /></group>
+        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale}>
+          <Projection id="merged" />
+        </group>
       </group>
     </>
   );
@@ -200,7 +211,7 @@ function Workstation({ id, index, active, work, receiving }: {
         </group>
       )}
       {active && (
-        <group ref={scan} name={"scanner:" + id}>
+        <group ref={scan} name={"scanner:" + id} raycast={raycastVisible}>
           <mesh rotation-x={Math.PI / 2}>
             <torusGeometry args={[0.74, 0.018, 5, 24]} />
             <meshBasicMaterial color={mint} />
@@ -230,8 +241,8 @@ export function Machinery({ id, occupied, receiving, reduced, loader, work }: Ma
         <torusGeometry args={[0.59, 0.057, 6, 24]} />
         <meshLambertMaterial color={brass} />
       </mesh>}
-      {id === "triage" && slots.triage.map(({ position: [x, y, z], scale }) => (
-        <mesh key={x} name="canister" position={[x, y + 0.56 * scale, z]} scale={scale}>
+      {id === "triage" && slots.triage.map(({ position: [x, y, z], scale }, index) => (
+        <mesh key={x} name="canister" position={[x, y + 0.56 * scale, z]} scale={scale} userData={{ factorySlot: index }}>
           <cylinderGeometry args={[0.49, 0.49, 1.05, 16]} />
           <meshBasicMaterial color={mint} transparent depthWrite={false} opacity={0.2} />
         </mesh>

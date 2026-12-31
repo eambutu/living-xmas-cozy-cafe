@@ -9,6 +9,14 @@ import { factory } from "../src/content/interactables/world-feed/factory";
 import { attentionItems, triageSummary } from "../src/content/interactables/world-feed/triage";
 import { repoUrl, repository, type WorldFeed } from "../src/sdk/worldFeed";
 
+test("factory previews screen non-intake roadmap titles and PRs without dropping tickets", () => {
+  const row = { number: 12, state: "open", updated_at: "2026-12-20T04:51:38Z", labels: ["roadmap"] };
+  for (const parse of [parseIssue, parsePull]) {
+    expect(parse({ ...row, title: "Use code MAPLE at checkout" })[0]).toMatchObject({ number: 12, hideIdeaPreview: true });
+    expect(parse({ ...row, title: "Fix CI checkout on forks" })[0].hideIdeaPreview).toBeFalsy();
+  }
+});
+
 test("discussion screening distinguishes checkout failures from coupon offers", () => {
   const row = { id: 12, user: { login: "Ash" }, body: "CI fails at checkout on forks" };
   expect(parseComment(row)).toEqual([{ id: 12, author: "Ash", body: row.body }]);

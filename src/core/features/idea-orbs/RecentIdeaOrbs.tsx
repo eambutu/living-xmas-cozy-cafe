@@ -11,6 +11,7 @@ import { IdeaWisp } from "../../avatars/IdeaWisp";
 import { hudParchment } from "../../hudStyles";
 import { useWorldContext } from "../../WorldContext";
 import { IdeaByline } from "./IdeaByline";
+import { IdeaPreview } from "./IdeaPreview";
 import { orbLimit, outcomeKey, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
 import { trackUnread, useOrbHistory } from "./seenOutcomes";
 import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
@@ -134,17 +135,7 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
           }}>
           <span aria-hidden="true" className={`grid size-8 place-items-center rounded-full drop-shadow-[0_1px_2px_#a24e12] ${showTooltip ? "ring-1 ring-[#fff4ca] ring-offset-2 ring-offset-[#904c18]/40" : ""}`}>✦</span>
           {showTooltip && (
-            <span ref={preview} role="tooltip" id={id}
-              className={`group absolute bottom-full left-1/2 w-[min(264px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl px-4 py-3 text-left text-sm leading-snug shadow-lg hover:border-[#b88033] ${hudParchment}`}>
-              <span className="mb-1 block pr-5 text-xs text-[#36624d]">
-                <IdeaByline idea={idea} age={age} />
-              </span>
-              <span dir="auto" className="block wrap-anywhere">{idea.text}</span>
-              <svg aria-hidden="true" className="absolute top-3 right-3 text-[#905b24] opacity-0 group-hover:opacity-100"
-                width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" />
-              </svg>
-            </span>
+            <IdeaPreview orb={{ id, ref: preview }} text={idea.text} byline={<IdeaByline idea={idea} age={age} />} />
           )}
         </button>
       </Html>}

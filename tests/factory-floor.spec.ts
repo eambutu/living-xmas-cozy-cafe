@@ -8,7 +8,7 @@ import { assignSlots, boxColor, inspectionSlots, rack, slots } from "../src/cont
 import { Model } from "../src/sdk/model";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
-import { pauseBeforeWalking, project } from "./world";
+import { hoverPoint, pauseBeforeWalking, project } from "./world";
 
 function factoryFeed(): WorldFeed {
   const issue = (number: number, title: string, labels: string[]) => parseIssue({
@@ -243,13 +243,59 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("projection:ready"))).toBe(false);
 });
 
-async function modelPoint(page: Page, name: string, height = 0) {
-  const center = await page.evaluate(({ name, height }) => {
+async function modelCenter(page: Page, name: string, height: number, depth = 0) {
+  return page.evaluate(({ name, height, depth }) => {
     const model = window.cafeScene.getObjectByName(name)!;
-    return model.localToWorld(model.position.clone().set(0, height, 0)).toArray();
-  }, { name, height });
-  return project(page, center);
+    return model.localToWorld(model.position.clone().set(0, height, depth)).toArray();
+  }, { name, height, depth });
 }
+
+async function modelPoint(page: Page, name: string, height = 0) {
+  return project(page, await modelCenter(page, name, height));
+}
+
+test("factory previews follow individual holograms and drawers without taking over station clicks", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1536, height: 768 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const feed = factoryFeed();
+  const idea = feed.issues[3];
+  idea.title = "Visitor idea (cozy) — Lantern walk";
+  idea.requester = "Juniper · tavern · receipt";
+  idea.labels.push("intake");
+  idea.createdAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  feed.issues.push({ ...idea, number: 70, title: "Under review", hideIdeaPreview: true });
+  for (let i = 1; i <= 7; i++) {
+    feed.issues.push({ ...idea, number: 70 + i, title: "Snowy path " + i });
+  }
+  await visitFactory(page, feed, [24, 0, 3.92]);
+  const hover = async (name: string, y = 0.48, z = 0) => hoverPoint(page, await modelCenter(page, name, y, z));
+  const card = page.getByRole("tooltip");
+  await hover("parcel:idea-64");
+  await expect(card).toContainText("Idea #64 · Building");
+  await expect(card).toContainText("Juniper");
+  await expect(card).toContainText("2 days ago");
+  await expect(card).toContainText("Lantern walk");
+  await expect(card).not.toContainText(/Visitor idea|receipt|Click to read/);
+  await expect(card).toHaveCSS("pointer-events", "none");
+  await page.screenshot({ path: "smoke-screenshots/factory-preview.png" });
+  await hover("parcel:idea-70");
+  await expect(card).toHaveCount(0);
+  await hover("parcel:idea-71");
+  await expect(card).toContainText("Snowy path 1");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  await hover("drawers:building", 0.51, 1.505);
+  await expect(card).toContainText("Snowy path 7");
+  await page.mouse.move(4, 4);
+  await expect(card).toHaveCount(0);
+  const point = await hover("parcel:pr-65");
+  await expect(card).toContainText("PR #65 · Checks running");
+  await expect(card).toContainText("Warm the hearth");
+  await page.mouse.click(point.x, point.y);
+  await expect(page.getByRole("dialog", { name: "Tavern Factory" }).getByRole("combobox")).toHaveValue("review", { timeout: 20_000 });
+  await expect(card).toHaveCount(0);
+});
 
 test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
   test.setTimeout(90_000);
@@ -442,6 +488,7 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
         y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
         scale: ship.scale.x, glow: window.cafeScene.getObjectByName("ignition")!.visible,
         loaded: ship.getObjectByName("cargo")!.visible,
+        previewSlot: ship.getObjectByName("cargo")!.userData.factorySlot,
         loading: parcel.visible, loader: parcel.position.x, clearance: parcel.position.z,
       };
     });
@@ -464,8 +511,10 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   expect(ascending.y).toBeGreaterThan(2);
   expect(ascending.scale).toBeLessThan(1);
   expect(ascending).toMatchObject({ loading: false, loaded: true, glow: false });
+  expect(ascending.previewSlot).toBeUndefined();
   await page.screenshot({ path: "smoke-screenshots/factory-ascent.png" });
   expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1 });
+  expect(await advance(1800)).toMatchObject({ loaded: true, previewSlot: 0 });
   await advance(30_000);
   expect((await advance(1000)).thrust).toBe(false);
 });
@@ -571,6 +620,49 @@ test("a new deployment still shows the notice without launching under reduced mo
 
 test.describe("factory floor on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("holding a secondary hologram previews just that ticket until release", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const feed = factoryFeed();
+    feed.issues.push({ ...feed.issues[3], number: 71, title: "Snowy path" });
+    await visitFactory(page, feed);
+    const point = await modelPoint(page, "parcel:idea-71", 0.48);
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const preview = page.getByRole("tooltip");
+    await expect(preview).toContainText("Idea #71 · Building");
+    await expect(preview).toContainText("Snowy path");
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(preview).toHaveCount(0);
+  });
+
+  test("holding a full bench's featured ticket never previews its replacement", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const feed = factoryFeed();
+    for (let i = 1; i <= slots.building.length; i++) {
+      feed.issues.push({ ...feed.issues[3], number: 70 + i, title: "Winter path " + i });
+    }
+    await visitFactory(page, feed);
+    const point = await modelPoint(page, "parcel:idea-64", 0.48);
+    // Reproduce an overlapping, hidden projection without depending on the transfer frame.
+    await page.evaluate(() => {
+      const parcel = window.cafeScene.getObjectByName("parcel:idea-64")!;
+      const hidden = window.cafeScene.getObjectByName("parcel:idea-71")!.getObjectByName("projection:building")!;
+      const center = parcel.localToWorld(parcel.position.clone().set(0, 0.48, 0));
+      hidden.position.copy(hidden.parent!.worldToLocal(center.lerp(window.cafeCamera.position, 0.15)));
+      hidden.position.y -= 0.48;
+      hidden.visible = false;
+      hidden.updateMatrixWorld();
+    });
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const preview = page.getByRole("tooltip");
+    await expect(preview).toContainText("Idea #64 · Building");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("parcel:idea-71")?.userData.factorySlot === 0);
+    await expect(preview).toHaveCount(0);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+
   test("tap a welding arm with reduced motion, inspect the issue and switch stations", async ({ page }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -599,6 +691,7 @@ test.describe("factory floor on a phone", () => {
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("intake", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Snowflake mail/ })).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 
   test("declined bay shows decline reason and opens comments on a phone without overflow", async ({ page }) => {
