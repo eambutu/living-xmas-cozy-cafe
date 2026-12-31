@@ -156,12 +156,14 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
     setPage(0);
   }), [localPlayer]);
 
-  // Once the feed takes over, an old receipt must not reappear as Intake.
+  // Keep the landing origin while the feed owns the idea, not a stale receipt
+  // that could reappear as Intake when the issue rolls out of the feed.
   useEffect(() => {
-    if (feed.sampleIssues || !local.length || wisp) return;
-    const pending = local.filter(idea => !feed.issues.some(issue => issue.number === idea.number));
-    if (pending.length !== local.length) setLocal(pending);
-  }, [feed, local, wisp]);
+    if (feed.sampleIssues || !local.length) return;
+    const synced = local.map(idea => !idea.confirmed && feed.issues.some(issue => issue.number === idea.number)
+      ? { ...idea, confirmed: true } : idea);
+    if (synced.some((idea, index) => idea !== local[index])) setLocal(synced);
+  }, [feed, local]);
 
   const now = Math.max(nowTick, local[0]?.created ?? 0);
   const phone = useThree(state => state.size.width < 640);

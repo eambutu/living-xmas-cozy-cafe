@@ -27,6 +27,7 @@ export interface RecentIdea {
   status: RoadmapItem["status"];
   closedAt?: string;
   origin?: Vec3;
+  confirmed?: boolean;
 }
 
 export function outcomeKey(idea: RecentIdea) {
@@ -37,10 +38,10 @@ export function outcomeKey(idea: RecentIdea) {
 // A wisp is just an animation. Never infer authorship from the nearby avatar
 // or display guest-supplied room event data as a public submission.
 export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
-  const ideas = new Map(local.map(idea => [idea.number, idea]));
+  const ideas = new Map(local.filter(idea => !idea.confirmed).map(idea => [idea.number, idea]));
   if (!feed.sampleIssues) {
     for (const issue of feed.issues) {
-      const preview = ideas.get(issue.number);
+      const preview = local.find(idea => idea.number === issue.number);
       ideas.delete(issue.number);
       if (!issue.labels.includes("intake") || issue.hideIdeaPreview ||
           issue.labels.some(label => /^(invalid|review:needed)$/i.test(label)) ||
