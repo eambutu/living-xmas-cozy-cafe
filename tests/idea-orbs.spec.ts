@@ -4,7 +4,7 @@ import { formatIdeaAge, outcomeKey, placeIdeas, recentIdeas } from "../src/core/
 import { buildFloor, canStand } from "../src/core/floor";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { sampleFeed } from "../src/sdk/worldFeed";
-import { issue, openChat, prompt, wisp } from "./intake-helpers";
+import { bookmarks, issue, openChat, prompt, wisp } from "./intake-helpers";
 import { observeWorld, watchRender } from "./world";
 
 function visitorBody(text: string, requester = "Guest · tavern · abcd1234", name = "Guest") {
@@ -382,6 +382,14 @@ test("unread orbs outside the recent feed use screened lookups, not stored visit
   await expect(page.getByTestId("idea-orb-label-72")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:idea-orb-outcomes:v1"))).toBe("71");
   expect(await page.evaluate(() => localStorage.getItem("cozy-cafe:bookmark-snapshots:v2"))).toBeNull();
+  // A bookmark added after the orb lookup shares the cooldown and must still
+  // get its shipped snapshot without having to make a second request.
+  await page.evaluate(key => {
+    localStorage.setItem(key, "[71]");
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, bookmarks);
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("cozy-cafe:bookmark-snapshots:v2") ?? "{}")[71]?.status)).toBe("Shipped");
   await page.getByRole("button", { name: "Inspect idea #71 by Guest" }).click();
   await expect(page.getByTestId("idea-orb-dialog")).toContainText("Shipped");
   await page.keyboard.press("Escape");

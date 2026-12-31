@@ -275,8 +275,8 @@ function useIssueLookup(
 ) {
   const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const savedKey = saved.join(",");
-  // An open board can pick up IDs released by a quota-limited background scan.
-  const interactiveVersion = background ? 0 : lookupVersion;
+  // Bookmark owners also consume results fetched first by another subscriber.
+  const bookmarkVersion = snapshots ? lookupVersion : 0;
 
   useEffect(() => {
     if (feed.sampleIssues) return;
@@ -298,6 +298,8 @@ function useIssueLookup(
         if (live.state === "closed" && live.status === "Shipped") shipped.push(live);
         else reopened.push(id);
       } else if (!snapshots?.has(id)) {
+        const cached = lookupStore.items.get(id);
+        if (cached?.state === "closed" && cached.status === "Shipped") shipped.push(cached);
         missing.push(id);
       }
     }
@@ -307,7 +309,7 @@ function useIssueLookup(
     if (missing.length) {
       void fetchMissingIssues(missing, snapshots ? savedSet : null, background);
     }
-  }, [feed, savedKey, snapshots, temporaryIssue, background, interactiveVersion]);
+  }, [feed, savedKey, snapshots, temporaryIssue, background, bookmarkVersion]);
 
   return useMemo(() => {
     void lookupVersion;
