@@ -552,10 +552,15 @@ export async function GET(request: Request) {
     return Response.json(await lookupIssues(ids, request.headers.get("x-bookmark-lookup") === "background"));
   }
   const receipt = request.headers.get("x-intake-pulse");
-  const hasPulse = receipt != null;
+  const hasPulse = receipt != null || params.get("pulse") === "1";
   if (hasPulse) {
-    const issued = verifyPulse(receipt);
-    if (!issued) return new Response(null, { status: 403 });
+    const issued = receipt ? verifyPulse(receipt) : 0;
+    if (!issued) {
+      return new Response(null, {
+        status: 403,
+        headers: { "Cache-Control": "no-store", Vary: "x-intake-pulse" },
+      });
+    }
     if (issued > feedCache.until - ttl) feedCache.until = 0;
     if (feedCache.prompters && issued > feedCache.prompters.until - summaryTtl) {
       feedCache.prompters = undefined;
@@ -571,7 +576,10 @@ export async function GET(request: Request) {
     const network = await feedCache.network.result;
     return Response.json(network, {
       status: network ? 200 : 503,
-      headers: { "Cache-Control": network && !hasPulse ? summaryCacheControl : "no-store" },
+      headers: {
+        "Cache-Control": network && !hasPulse ? summaryCacheControl : "no-store",
+        Vary: "x-intake-pulse",
+      },
     });
   }
   // The basement leaderboard has a separate intake window from the World Feed.
@@ -582,7 +590,10 @@ export async function GET(request: Request) {
     const people = await feedCache.prompters.result;
     return Response.json(people, {
       status: people ? 200 : 503,
-      headers: { "Cache-Control": people && !hasPulse ? summaryCacheControl : "no-store" },
+      headers: {
+        "Cache-Control": people && !hasPulse ? summaryCacheControl : "no-store",
+        Vary: "x-intake-pulse",
+      },
     });
   }
   // Coalesce concurrent visitors and cache failures too, so offline clients
@@ -592,6 +603,9 @@ export async function GET(request: Request) {
     feedCache.result = load();
   }
   return Response.json(await feedCache.result, {
-    headers: { "Cache-Control": hasPulse ? "no-store" : mainFeedCacheControl },
+    headers: {
+      "Cache-Control": hasPulse ? "no-store" : mainFeedCacheControl,
+      Vary: "x-intake-pulse",
+    },
   });
 }

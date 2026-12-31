@@ -123,10 +123,10 @@ async function refresh(pulse?: string, bypassBrowserCache = false) {
   inFlight++;
   updateStatus({ refreshing: true });
   try {
-    const response = await fetch("/api/github/feed", {
+    const response = await fetch(pulse ? "/api/github/feed?pulse=1" : "/api/github/feed", {
       headers: pulse ? { "x-intake-pulse": pulse } : undefined,
       signal: AbortSignal.timeout(8000),
-      ...(bypassBrowserCache ? { cache: "no-store" as const } : {}),
+      ...(pulse || bypassBrowserCache ? { cache: "no-store" as const } : {}),
     });
     if (!response.ok) throw new Error("Feed unavailable");
     next = await response.json() as WorldFeed;
@@ -279,10 +279,10 @@ function summary<T>(query: string, valid: (value: T) => boolean) {
     summaryInFlight++;
     updateStatus({ refreshing: true });
     try {
-      const response = await fetch("/api/github/feed?" + query, {
+      const response = await fetch("/api/github/feed?" + query + (pulse ? "&pulse=1" : ""), {
         headers: pulse ? { "x-intake-pulse": pulse } : undefined,
         signal: controller.signal,
-        ...(bypassBrowserCache ? { cache: "no-store" as const } : {}),
+        ...(pulse || bypassBrowserCache ? { cache: "no-store" as const } : {}),
       });
       const data = response.ok ? await response.json() : null;
       if (data && valid(data)) {

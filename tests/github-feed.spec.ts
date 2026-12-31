@@ -671,29 +671,44 @@ test("feed endpoints emit edge Cache-Control headers and bypass edge cache on x-
     const mainRes = await GET(new Request("http://localhost/api/github/feed"));
     expect(mainRes.status).toBe(200);
     expect(mainRes.headers.get("Cache-Control")).toBe("public, s-maxage=15, stale-while-revalidate=30");
+    expect(mainRes.headers.get("Vary")).toBe("x-intake-pulse");
 
     const promptersRes = await GET(new Request("http://localhost/api/github/feed?prompters=1"));
     expect(promptersRes.status).toBe(200);
     expect(promptersRes.headers.get("Cache-Control")).toBe("public, s-maxage=60, stale-while-revalidate=60");
+    expect(promptersRes.headers.get("Vary")).toBe("x-intake-pulse");
 
     const networkRes = await GET(new Request("http://localhost/api/github/feed?network=1"));
     expect(networkRes.status).toBe(200);
     expect(networkRes.headers.get("Cache-Control")).toBe("public, s-maxage=60, stale-while-revalidate=60");
+    expect(networkRes.headers.get("Vary")).toBe("x-intake-pulse");
+
+    // ?pulse=1 without a valid receipt must fail closed with 403 and no-store
+    const missingPulseRes = await GET(new Request("http://localhost/api/github/feed?pulse=1"));
+    expect(missingPulseRes.status).toBe(403);
+    expect(missingPulseRes.headers.get("Cache-Control")).toBe("no-store");
+
+    const badPulseRes = await GET(new Request("http://localhost/api/github/feed?pulse=1", {
+      headers: { "x-intake-pulse": "99.1700000000000." + "a".repeat(43) },
+    }));
+    expect(badPulseRes.status).toBe(403);
+    expect(badPulseRes.headers.get("Cache-Control")).toBe("no-store");
 
     const pulse = signPulse(99, now + 10, "cache-control-pulse-secret");
-    const mainPulseRes = await GET(new Request("http://localhost/api/github/feed", {
+    const mainPulseRes = await GET(new Request("http://localhost/api/github/feed?pulse=1", {
       headers: { "x-intake-pulse": pulse },
     }));
     expect(mainPulseRes.status).toBe(200);
     expect(mainPulseRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(mainPulseRes.headers.get("Vary")).toBe("x-intake-pulse");
 
-    const promptersPulseRes = await GET(new Request("http://localhost/api/github/feed?prompters=1", {
+    const promptersPulseRes = await GET(new Request("http://localhost/api/github/feed?prompters=1&pulse=1", {
       headers: { "x-intake-pulse": pulse },
     }));
     expect(promptersPulseRes.status).toBe(200);
     expect(promptersPulseRes.headers.get("Cache-Control")).toBe("no-store");
 
-    const networkPulseRes = await GET(new Request("http://localhost/api/github/feed?network=1", {
+    const networkPulseRes = await GET(new Request("http://localhost/api/github/feed?network=1&pulse=1", {
       headers: { "x-intake-pulse": pulse },
     }));
     expect(networkPulseRes.status).toBe(200);
