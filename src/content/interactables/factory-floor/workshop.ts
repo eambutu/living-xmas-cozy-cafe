@@ -251,14 +251,26 @@ export function rackGrid(id: Stop, count: number) {
   const rows = Math.max(1, Math.round(Math.sqrt(count * 1.2 / span)));
   const columns = Math.max(1, Math.ceil(count / rows));
   const width = Math.min(1.12, span / columns, 1.2 / rows);
-  return { columns, width, height: width * 0.43, rows };
+  const height = width * 0.43;
+  function center(index: number): Vec3 {
+    return [
+      (index % columns - (columns - 1) / 2) * width,
+      0.51 + ((rows - 1) / 2 - Math.floor(index / columns)) * height,
+      1.505,
+    ];
+  }
+  function indexAt(x: number, y: number) {
+    const column = Math.floor(x / width + columns / 2);
+    const row = Math.floor((0.51 - y) / height + rows / 2);
+    return column >= 0 && column < columns ? row * columns + column : -1;
+  }
+  return { columns, width, height, rows, center, indexAt };
 }
 
 export function rack(m: Model, id: Stop, waiting: Ticket[]) {
-  const { columns, width, height, rows } = rackGrid(id, waiting.length);
+  const { center, width, height } = rackGrid(id, waiting.length);
   waiting.forEach((ticket, i) => {
-    const x = (i % columns - (columns - 1) / 2) * width;
-    const y = 0.51 + ((rows - 1) / 2 - Math.floor(i / columns)) * height;
+    const [x, y] = center(i);
     m.add("box", boxColor(ticket), [x, y, 1.45], [width * 0.94, height * 0.9, 0.1]);
     m.add("box", brass, [x, y - height * 0.33, 1.51], [width * 0.42, height * 0.1, 0.04]);
   });

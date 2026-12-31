@@ -8,7 +8,7 @@ import { assignSlots, boxColor, inspectionSlots, rack, slots } from "../src/cont
 import { Model } from "../src/sdk/model";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
-import { pauseBeforeWalking, project } from "./world";
+import { hoverPoint, pauseBeforeWalking, project } from "./world";
 
 function factoryFeed(): WorldFeed {
   const issue = (number: number, title: string, labels: string[]) => parseIssue({
@@ -243,13 +243,59 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("projection:ready"))).toBe(false);
 });
 
-async function modelPoint(page: Page, name: string, height = 0) {
-  const center = await page.evaluate(({ name, height }) => {
+async function modelCenter(page: Page, name: string, height: number, depth = 0) {
+  return page.evaluate(({ name, height, depth }) => {
     const model = window.cafeScene.getObjectByName(name)!;
-    return model.localToWorld(model.position.clone().set(0, height, 0)).toArray();
-  }, { name, height });
-  return project(page, center);
+    return model.localToWorld(model.position.clone().set(0, height, depth)).toArray();
+  }, { name, height, depth });
 }
+
+async function modelPoint(page: Page, name: string, height = 0) {
+  return project(page, await modelCenter(page, name, height));
+}
+
+test("factory previews follow individual holograms and drawers without taking over station clicks", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1536, height: 768 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const feed = factoryFeed();
+  const idea = feed.issues[3];
+  idea.title = "Visitor idea (cozy) — Lantern walk";
+  idea.requester = "Juniper · tavern · receipt";
+  idea.labels.push("intake");
+  idea.createdAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  feed.issues.push({ ...idea, number: 70, title: "Under review", hideIdeaPreview: true });
+  for (let i = 1; i <= 7; i++) {
+    feed.issues.push({ ...idea, number: 70 + i, title: "Snowy path " + i });
+  }
+  await visitFactory(page, feed, [24, 0, 3.92]);
+  const hover = async (name: string, y = 0.48, z = 0) => hoverPoint(page, await modelCenter(page, name, y, z));
+  const card = page.getByRole("tooltip");
+  await hover("parcel:idea-64");
+  await expect(card).toContainText("Idea #64 · Building");
+  await expect(card).toContainText("Juniper");
+  await expect(card).toContainText("2 days ago");
+  await expect(card).toContainText("Lantern walk");
+  await expect(card).not.toContainText(/Visitor idea|receipt|Click to read/);
+  await expect(card).toHaveCSS("pointer-events", "none");
+  await page.screenshot({ path: "smoke-screenshots/factory-preview.png" });
+  await hover("parcel:idea-70");
+  await expect(card).toHaveCount(0);
+  await hover("parcel:idea-71");
+  await expect(card).toContainText("Snowy path 1");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  await hover("drawers:building", 0.51, 1.505);
+  await expect(card).toContainText("Snowy path 7");
+  await page.mouse.move(4, 4);
+  await expect(card).toHaveCount(0);
+  const point = await hover("parcel:pr-65");
+  await expect(card).toContainText("PR #65 · Checks running");
+  await expect(card).toContainText("Warm the hearth");
+  await page.mouse.click(point.x, point.y);
+  await expect(page.getByRole("dialog", { name: "Tavern Factory" }).getByRole("combobox")).toHaveValue("review");
+  await expect(card).toHaveCount(0);
+});
 
 test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
   test.setTimeout(90_000);
@@ -599,6 +645,7 @@ test.describe("factory floor on a phone", () => {
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("intake", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Snowflake mail/ })).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 
   test("declined bay shows decline reason and opens comments on a phone without overflow", async ({ page }) => {

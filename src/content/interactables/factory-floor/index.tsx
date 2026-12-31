@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useFrame } from "@react-three/fiber";
-import type { Group } from "three";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import type { Group, Object3D } from "three";
 import {
-  defineInteractable, MenuRule, MenuSheet, paint, Scenery, useGitHubAuth, usePainting, useWorldFeed,
-  type InteractableOverlayProps, type Model, type Station,
+  defineInteractable, FeedPreview, MenuRule, MenuSheet, paint, Scenery, useGitHubAuth, usePainting, useWorldFeed,
+  type InteractableOverlayProps, type Model, type Station, type Vec3,
 } from "@sdk";
 import { CommentForms } from "../world-feed/CommentComposer";
 import { factory, feedSource } from "../world-feed/factory";
@@ -75,9 +75,22 @@ function TicketPlate({ ticket, compact = false }: { ticket: Ticket; compact?: bo
   );
 }
 
+// Fiber fires out for individual meshes, including when crossing a single ticket.
+function leftGroup(event: ThreeEvent<PointerEvent>) {
+  return event.intersections[0]?.eventObject !== event.eventObject;
+}
+
+function TicketPreview({ ticket, position, dismiss }: { ticket: Ticket; position: Vec3; dismiss: () => void }) {
+  const sample = ticket.key.startsWith("sample-") ? "Sample · " : ticket.key.startsWith("archive-") ? "Archive · " : "";
+  return <FeedPreview item={ticket.item} stage={sample + ticket.detail} position={position} onDismiss={dismiss} />;
+}
+
 function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
   const build = useCallback((m: Model) => rack(m, id, waiting), [id, waiting]);
-  const { columns, rows, width, height } = rackGrid(id, waiting.length);
+  const { columns, rows, width, height, center, indexAt } = rackGrid(id, waiting.length);
+  const [index, setIndex] = useState(-1);
+  const dismiss = useCallback(() => setIndex(-1), []);
+  const ticket = waiting[index];
   const w = Math.min(192, Math.floor(1536 / columns));
   const h = 80;
   const face = usePainting(useCallback(() => paint(w * columns, h * rows, c => {
@@ -93,12 +106,20 @@ function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
     });
   }), [columns, rows, waiting, w]));
   return (
-    <group name={"drawers:" + id}>
+    <group name={"drawers:" + id}
+      onPointerMove={event => {
+        if (event.pointerType !== "mouse" || event.buttons) return;
+        // The numbered face, drawer bodies and pulls share one local grid.
+        const { x, y } = event.eventObject.worldToLocal(event.point.clone());
+        setIndex(indexAt(x, y));
+      }}
+      onPointerOut={event => { if (leftGroup(event)) dismiss(); }}>
       <Scenery build={build} shadows={false} />
       <mesh position={[0, 0.51, 1.505]}>
         <planeGeometry args={[width * columns, height * rows]} />
         <meshBasicMaterial map={face} alphaTest={0.5} />
       </mesh>
+      {ticket && <TicketPreview ticket={ticket} dismiss={dismiss} position={center(index)} />}
     </group>
   );
 }
@@ -117,6 +138,22 @@ function Dock({ index, occupied, from, reduced }: {
   const carrier = useRef<Group>(null!);
   const incoming = useRef<Group>(null);
   const projected = useRef<Group>(null);
+  const [hover, setHover] = useState<{ slot: number; position: Vec3 } | null>(null);
+  const dismiss = useCallback(() => setHover(null), []);
+  const preview = hover && occupied[hover.slot];
+  function inspect(event: ThreeEvent<PointerEvent>) {
+    if (event.pointerType !== "mouse" || event.buttons) return;
+    // The glass canisters and rocket hatch can sit in front of their parcels.
+    let slot: number | undefined;
+    for (let node: Object3D | null = event.object; node && node !== event.eventObject; node = node.parent) {
+      if (!node.visible) return dismiss();
+      slot ??= node.userData.factorySlot;
+    }
+    if (slot === undefined || !occupied[slot]) return dismiss();
+    if (hover?.slot !== slot) {
+      setHover({ slot, position: event.eventObject.worldToLocal(event.point.clone()).toArray() });
+    }
+  }
   const landing = useRef<number | null>(null);
   // Clearing the transfer queue must not unload and replay the same parcel.
   const resetSource = id === "merged" ? undefined : from;
@@ -167,13 +204,14 @@ function Dock({ index, occupied, from, reduced }: {
   }, -1);
 
   return (
-    <group name={"dock:" + id}>
+    <group name={"dock:" + id} onPointerMove={inspect} onPointerOut={event => { if (leftGroup(event)) dismiss(); }}>
+      {hover && preview && <TicketPreview ticket={preview} position={hover.position} dismiss={dismiss} />}
       <group rotation-y={bay.yaw} scale={bay.scale}>
         <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} reduced={reduced} loader={projected} />
         {others.map(({ position, scale }, i) => {
           const next = occupied[i + 1];
           return next && (
-            <group key={next.key} name={"parcel:" + next.key} position={position} scale={scale}>
+            <group key={next.key} name={"parcel:" + next.key} position={position} scale={scale} userData={{ factorySlot: i + 1 }}>
               <group name={"projection:" + id}><Projection id={id} /></group>
               <TicketPlate ticket={next} compact />
             </group>
@@ -182,7 +220,7 @@ function Dock({ index, occupied, from, reduced }: {
       </group>
       <group ref={carrier}>
         {ticket && (
-          <group name={"parcel:" + ticket.key} position={first.position} scale={first.scale}>
+          <group name={"parcel:" + ticket.key} position={first.position} scale={first.scale} userData={{ factorySlot: 0 }}>
             {from && (
               <group ref={incoming} name={"incoming:" + from}>
                 <Projection id={from} />

@@ -1,7 +1,7 @@
 import { cleanIdeaTitle } from "@/sdk/factoryNotifications";
 import { prompterName } from "@/sdk/intake";
 import type { Vec3 } from "@/sdk/types";
-import type { RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
+import type { Change, RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
 import { canStand, type Floor } from "../../floor";
 
 export const orbLimit = 4;
@@ -35,6 +35,11 @@ export function outcomeKey(idea: RecentIdea) {
   return `${idea.number}:${idea.status}:${idea.closedAt ?? ""}`;
 }
 
+export function canPreview(item: RoadmapItem | Change) {
+  return !("hideIdeaPreview" in item && item.hideIdeaPreview) &&
+    !item.labels.some(label => /^(invalid|review:needed)$/i.test(label));
+}
+
 // A wisp is just an animation. Never infer authorship from the nearby avatar
 // or display guest-supplied room event data as a public submission.
 export function recentIdeas(feed: WorldFeed, local: RecentIdea[]) {
@@ -43,9 +48,7 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[]) {
     for (const issue of feed.issues) {
       const preview = local.find(idea => idea.number === issue.number);
       ideas.delete(issue.number);
-      if (!issue.labels.includes("intake") || issue.hideIdeaPreview ||
-          issue.labels.some(label => /^(invalid|review:needed)$/i.test(label)) ||
-          !issue.createdAt) continue;
+      if (!issue.labels.includes("intake") || !canPreview(issue) || !issue.createdAt) continue;
       const text = cleanIdeaTitle(issue.title).trim();
       if (!text || text === issue.title) continue;
       const fullText = issue.status === "Declined" ? undefined : issue.ideaText;

@@ -165,7 +165,9 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
       <group name="deploy-rocket" ref={ship} position={pad}>
         <Scenery build={rocket} shadows={false} />
         <group ref={jet} name="exhaust" visible={false}><Scenery build={exhaust} shadows={false} /></group>
-        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale}><Projection id="merged" /></group>
+        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale} userData={{ factorySlot: 0 }}>
+          <Projection id="merged" />
+        </group>
       </group>
     </>
   );
@@ -230,8 +232,8 @@ export function Machinery({ id, occupied, receiving, reduced, loader, work }: Ma
         <torusGeometry args={[0.59, 0.057, 6, 24]} />
         <meshLambertMaterial color={brass} />
       </mesh>}
-      {id === "triage" && slots.triage.map(({ position: [x, y, z], scale }) => (
-        <mesh key={x} name="canister" position={[x, y + 0.56 * scale, z]} scale={scale}>
+      {id === "triage" && slots.triage.map(({ position: [x, y, z], scale }, index) => (
+        <mesh key={x} name="canister" position={[x, y + 0.56 * scale, z]} scale={scale} userData={{ factorySlot: index }}>
           <cylinderGeometry args={[0.49, 0.49, 1.05, 16]} />
           <meshBasicMaterial color={mint} transparent depthWrite={false} opacity={0.2} />
         </mesh>
