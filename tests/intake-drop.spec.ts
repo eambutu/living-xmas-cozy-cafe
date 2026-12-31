@@ -406,6 +406,8 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
     await page.setViewportSize({ width: 1440, height: 900 });
     const guests = [page, mobile];
     let published = false;
+    let pulseReceipt = "";
+    const pulseConfirmations: string[] = [];
     for (const guest of guests) {
       await guest.addInitScript(({ key, phone }) => {
         sessionStorage.setItem(key, JSON.stringify({
@@ -416,9 +418,18 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
       }, { key: RELOAD_SNAPSHOT_KEY, phone: guest === mobile });
       await connectToParty(guest, worker.port);
       await observeWorld(guest);
-      await guest.route("**/api/github/feed", route => route.fulfill({
-        json: published ? { ...sampleFeed, sampleIssues: false, issues: parseIssue(issue) } : sampleFeed,
-      }));
+      await guest.route(/\/api\/github\/feed(?:\?pulse=1)?$/, route => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get("pulse") === "1") {
+          if (!pulseReceipt || route.request().headers()["x-intake-pulse"] !== pulseReceipt) {
+            return route.fulfill({ status: 403 });
+          }
+          pulseConfirmations.push(guest === mobile ? "mobile" : "desktop");
+        }
+        return route.fulfill({
+          json: published ? { ...sampleFeed, sampleIssues: false, issues: parseIssue(issue) } : sampleFeed,
+        });
+      });
       await guest.goto("/?room=basement", { waitUntil: "domcontentloaded" });
       await guest.waitForFunction(() => !!window.cafeScene?.getObjectByName("idea-intake:pulse"));
       await expect(guest.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
@@ -478,9 +489,10 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
     await mobile.keyboard.up("d");
     await page.route("**/api/github/intake", route => {
       published = true;
+      pulseReceipt = "123." + Date.now() + "." + "a".repeat(43);
       return route.fulfill({ json: {
         mode: "created", number: issue.number, issueUrl: repoUrl + "/issues/123", queued: true,
-        author: "Guest", snippet: prompt, pulse: "123." + Date.now() + "." + "a".repeat(43),
+        author: "Guest", snippet: prompt, pulse: pulseReceipt,
       } });
     });
     const point = await project(page, [-4.27, 1.83, -0.25]);
@@ -525,6 +537,7 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
       page.getByRole("button", { name: "Send request to factory" }).click(),
     ]);
     await expect(page.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");
+    expect([...pulseConfirmations].sort()).toEqual(["desktop", "mobile"]);
     expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123]");
     await expectFit(page);
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-intake:pulse")?.visible);
