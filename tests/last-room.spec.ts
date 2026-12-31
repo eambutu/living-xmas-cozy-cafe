@@ -10,6 +10,62 @@ import { openRooms } from "./world";
 
 test.use({ viewport: { width: 890, height: 500 } });
 
+// Headless Chromium keeps every Playwright tab "visible", so two open tabs
+// run competing SwiftShader WebGL loops on the same renderer/GPU process.
+// Pause background-tab rAF while another tab is active, matching a real browser.
+async function controlFrames(page: Page) {
+  await page.addInitScript(() => {
+    const nativeRaf = window.requestAnimationFrame.bind(window);
+    const nativeCancel = window.cancelAnimationFrame.bind(window);
+    let paused = false;
+    let nextId = 1;
+    const queued = new Map<number, FrameRequestCallback>();
+    const active = new Map<number, { nativeId: number; cb: FrameRequestCallback }>();
+    const schedule = (id: number, cb: FrameRequestCallback) => {
+      const nativeId = nativeRaf((ts) => {
+        active.delete(id);
+        cb(ts);
+      });
+      active.set(id, { nativeId, cb });
+    };
+    window.requestAnimationFrame = (cb) => {
+      const id = nextId++;
+      if (paused) queued.set(id, cb);
+      else schedule(id, cb);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      queued.delete(id);
+      const entry = active.get(id);
+      if (entry) {
+        active.delete(id);
+        nativeCancel(entry.nativeId);
+      }
+    };
+    Object.assign(window, {
+      cafePauseFrames(value: boolean) {
+        if (paused === value) return;
+        paused = value;
+        if (paused) {
+          for (const [id, entry] of active) {
+            nativeCancel(entry.nativeId);
+            queued.set(id, entry.cb);
+          }
+          active.clear();
+        } else {
+          const pending = [...queued.entries()];
+          queued.clear();
+          for (const [id, cb] of pending) schedule(id, cb);
+        }
+      },
+    });
+  });
+  return (paused: boolean) =>
+    page.evaluate((value) => {
+      (window as Window & { cafePauseFrames?: (v: boolean) => void }).cafePauseFrames?.(value);
+    }, paused);
+}
+
 async function switchRoom(page: Page, title: string) {
   await openRooms(page);
   await page
@@ -43,7 +99,7 @@ test("reloading restores the last room visited and updates when returning to Tav
 
   await switchRoom(page, "Backroom Arcade");
   await expect
-    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY))
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
     .toBe("arcade");
   expect(await page.evaluate((key) => sessionStorage.getItem(key), LAST_ROOM_STORAGE_KEY)).toBe("arcade");
 
@@ -52,7 +108,7 @@ test("reloading restores the last room visited and updates when returning to Tav
 
   await switchRoom(page, "The Hearth & Mug Tavern");
   await expect
-    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY))
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
     .toBe("tavern");
 
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -108,12 +164,13 @@ test("disabled or unknown saved rooms fall back to the default room", async ({ p
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 15_000 });
   await expect
-    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY))
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
     .toBe("tavern");
 });
 
 test("each tab reloads its own last room while a reopened tab restores from localStorage", async ({ page, context }) => {
   test.setTimeout(90_000);
+  const setPageFramesPaused = await controlFrames(page);
   await page.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "The Hearth & Mug Tavern" })).toBeVisible({ timeout: 15_000 });
@@ -121,14 +178,19 @@ test("each tab reloads its own last room while a reopened tab restores from loca
     .poll(() => page.evaluate((key) => sessionStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
     .toBe("tavern");
 
+  await setPageFramesPaused(true);
   const secondTab = await context.newPage();
-  await secondTab.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
-  await secondTab.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
-  await expect(secondTab.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
-  await expect
-    .poll(() => secondTab.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
-    .toBe("arcade");
-  await secondTab.close();
+  try {
+    await secondTab.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
+    await secondTab.goto("/?room=arcade", { waitUntil: "domcontentloaded" });
+    await expect(secondTab.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
+    await expect
+      .poll(() => secondTab.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
+      .toBe("arcade");
+  } finally {
+    await secondTab.close();
+    await setPageFramesPaused(false);
+  }
 
   // First tab's sessionStorage still remembers Tavern on reload without overwriting
   // localStorage's newer room from the second tab.
@@ -137,11 +199,16 @@ test("each tab reloads its own last room while a reopened tab restores from loca
   expect(await page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY)).toBe("arcade");
 
   // A fresh tab still opens the newer shared room (Arcade) from localStorage.
+  await setPageFramesPaused(true);
   const reopened = await context.newPage();
-  await reopened.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
-  await reopened.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(reopened.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 15_000 });
-  await reopened.close();
+  try {
+    await reopened.routeWebSocket(/\/parties\/cozy-room-server\//, () => {});
+    await reopened.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(reopened.getByRole("heading", { name: "Backroom Arcade" })).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await reopened.close();
+    await setPageFramesPaused(false);
+  }
 });
 
 test.describe("unnamed guest", () => {
@@ -160,7 +227,7 @@ test.describe("unnamed guest", () => {
     await input.press("Enter");
     await expect(dialog).toBeHidden();
     await expect
-      .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY))
+      .poll(() => page.evaluate((key) => localStorage.getItem(key), LAST_ROOM_STORAGE_KEY), { timeout: 15_000 })
       .toBe("arcade");
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
