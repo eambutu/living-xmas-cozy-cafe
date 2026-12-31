@@ -430,11 +430,12 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
     await page.clock.fastForward(ms);
     return page.evaluate(() => {
       const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
+      const parcel = window.cafeScene.getObjectByName("projection:merged")!;
       return {
         y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
+        scale: ship.scale.x, glow: window.cafeScene.getObjectByName("ignition")!.visible,
         loaded: ship.getObjectByName("cargo")!.visible,
-        loading: window.cafeScene.getObjectByName("projection:merged")!.visible,
-        loader: window.cafeScene.getObjectByName("projection:merged")!.position.x,
+        loading: parcel.visible, loader: parcel.position.x, clearance: parcel.position.z,
       };
     });
   };
@@ -445,14 +446,19 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
     return page.evaluate(() => !!window.cafeScene.getObjectByName("incoming:review"));
   }).toBe(true);
   expect(await advance(3000)).toMatchObject({ thrust: false, loading: true, loaded: false });
-  expect((await advance(900)).loader).toBeGreaterThan(-0.94);
+  const crossing = await advance(900);
+  expect(crossing.loader).toBeGreaterThan(-0.94);
+  expect(crossing.clearance).toBeGreaterThan(0.8);
+  await page.screenshot({ path: "smoke-screenshots/factory-loading.png" });
   version = "new-build";
   await advance(30_000);
-  await expect.poll(async () => (await advance(400)).thrust, { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => advance(400), { timeout: 15_000 }).toMatchObject({ thrust: true, glow: true });
   const ascending = await advance(1800);
   expect(ascending.y).toBeGreaterThan(2);
-  expect(ascending).toMatchObject({ loading: false, loaded: true });
-  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false });
+  expect(ascending.scale).toBeLessThan(1);
+  expect(ascending).toMatchObject({ loading: false, loaded: true, glow: false });
+  await page.screenshot({ path: "smoke-screenshots/factory-ascent.png" });
+  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1 });
   await advance(30_000);
   expect((await advance(1000)).thrust).toBe(false);
 });
@@ -490,6 +496,48 @@ test("a deployment during a transfer waits for the parcel to reach the hatch", a
   expect(await advance(1200)).toEqual({ thrust: false, cargo: false });
   expect(await advance(2300)).toEqual({ thrust: false, cargo: false });
   await expect.poll(() => advance(400), { timeout: 15_000 }).toEqual({ thrust: true, cargo: true });
+  // Keep the same ticket loaded after dispatch clears and across the old loop boundary.
+  expect(await advance(6000)).toEqual({ thrust: false, cargo: true });
+  expect(await advance(1800)).toEqual({ thrust: false, cargo: true });
+});
+
+test("a parcel arriving during flight crosses the tray after the rocket returns", async ({ page }) => {
+  test.setTimeout(90_000);
+  let version = "initial";
+  await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
+  await page.clock.install();
+  const feed = factoryFeed();
+  feed.pulls.pop();
+  await visitFactory(page, feed, [34, 0, 1.1]);
+  await pauseBeforeWalking(page);
+  let deliver!: () => void;
+  const release = new Promise<void>(resolve => { deliver = resolve; });
+  await page.route("**/api/github/feed", async route => {
+    await release;
+    await route.fallback();
+  });
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
+  version = "shipping";
+  await page.clock.fastForward(60_000);
+  const advance = async (ms: number) => {
+    await page.clock.fastForward(ms);
+    return page.evaluate(() => {
+      const scene = window.cafeScene;
+      const parcel = scene.getObjectByName("projection:merged");
+      return {
+        thrust: scene.getObjectByName("exhaust")!.visible, loaded: scene.getObjectByName("cargo")!.visible,
+        loading: parcel?.visible, x: parcel?.position.x,
+      };
+    });
+  };
+  await expect.poll(() => advance(100)).toMatchObject({ thrust: true, loaded: false });
+  deliver();
+  await expect.poll(async () => (await advance(50)).x).toBeDefined();
+  expect(await advance(4900)).toMatchObject({ loaded: false, loading: true, x: -0.94 });
+  const crossing = await advance(1400);
+  expect(crossing.x).toBeGreaterThan(-0.94);
+  expect(crossing).toMatchObject({ loaded: false, loading: true });
+  expect(await advance(1200)).toMatchObject({ loaded: true, loading: false });
 });
 
 test("a new deployment still shows the notice without launching under reduced motion", async ({ page }) => {
@@ -507,8 +555,11 @@ test("a new deployment still shows the notice without launching under reduced mo
   await page.clock.fastForward(1500);
   expect(await page.evaluate(() => {
     const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
-    return { y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible, loaded: ship.getObjectByName("cargo")!.visible };
-  })).toEqual({ y: 1.4, thrust: false, loaded: true });
+    return {
+      y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
+      glow: window.cafeScene.getObjectByName("ignition")!.visible, loaded: ship.getObjectByName("cargo")!.visible,
+    };
+  })).toEqual({ y: 1.4, thrust: false, glow: false, loaded: true });
 });
 
 test.describe("factory floor on a phone", () => {

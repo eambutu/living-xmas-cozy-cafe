@@ -117,16 +117,18 @@ function Dock({ index, occupied, from, reduced }: {
   const carrier = useRef<Group>(null!);
   const incoming = useRef<Group>(null);
   const projected = useRef<Group>(null);
-  const start = useRef<number | null>(null);
-  useLayoutEffect(() => { start.current = null; }, [ticket?.key, from]);
+  const landing = useRef<number | null>(null);
+  // Clearing the transfer queue must not unload and replay the same parcel.
+  const resetSource = id === "merged" ? undefined : from;
+  useLayoutEffect(() => { landing.current = null; }, [ticket?.key, resetSource]);
 
   useFrame(({ clock }) => {
     const now = clock.elapsedTime;
-    start.current ??= now;
-    const elapsed = now - start.current;
+    landing.current ??= now + travel;
+    const sinceLanding = now - landing.current;
     // Launch in front of the old pad (which may already have a new ticket),
     // clear the gantries, then settle into the destination's orientation.
-    const t = travel ? Math.min(1, elapsed / travel) : 1;
+    const t = travel ? Math.max(0, Math.min(1, 1 + sinceLanding / travel)) : 1;
     const slide = Math.max(0, Math.min(1, (t - 0.2) / 0.6));
     const remaining = 1 - slide * slide * (3 - 2 * slide);
     const lift = Math.min(1, t * 5, (1 - t) * 5);
@@ -143,7 +145,7 @@ function Dock({ index, occupied, from, reduced }: {
       incoming.current.visible = t < 0.8;
       incoming.current.scale.y = Math.max(0.01, Math.min(1, (0.8 - t) * 5));
     }
-    work.current = ticket && !reduced ? Math.max(0, elapsed - travel) : 0;
+    work.current = ticket && !reduced ? Math.max(0, sinceLanding) : 0;
     const output = projected.current;
     if (!output) return;
     output.visible = t >= 0.8;
