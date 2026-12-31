@@ -488,6 +488,7 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
         y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
         scale: ship.scale.x, glow: window.cafeScene.getObjectByName("ignition")!.visible,
         loaded: ship.getObjectByName("cargo")!.visible,
+        previewSlot: ship.getObjectByName("cargo")!.userData.factorySlot,
         loading: parcel.visible, loader: parcel.position.x, clearance: parcel.position.z,
       };
     });
@@ -510,8 +511,9 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   expect(ascending.y).toBeGreaterThan(2);
   expect(ascending.scale).toBeLessThan(1);
   expect(ascending).toMatchObject({ loading: false, loaded: true, glow: false });
+  expect(ascending.previewSlot).toBeUndefined();
   await page.screenshot({ path: "smoke-screenshots/factory-ascent.png" });
-  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1 });
+  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1, previewSlot: 0 });
   await advance(30_000);
   expect((await advance(1000)).thrust).toBe(false);
 });

@@ -138,20 +138,20 @@ function Dock({ index, occupied, from, reduced }: {
   const carrier = useRef<Group>(null!);
   const incoming = useRef<Group>(null);
   const projected = useRef<Group>(null);
-  const [hover, setHover] = useState<{ slot: number; position: Vec3 } | null>(null);
+  const [hover, setHover] = useState<{ slot: number; target: Object3D; position: Vec3 } | null>(null);
   const dismiss = useCallback(() => setHover(null), []);
   const preview = hover && occupied[hover.slot];
   function inspect(event: ThreeEvent<PointerEvent>) {
     if (event.pointerType !== "mouse" || event.buttons) return;
     // The glass canisters and rocket hatch can sit in front of their parcels.
-    let slot: number | undefined;
+    let target: Object3D | undefined;
     for (let node: Object3D | null = event.object; node && node !== event.eventObject; node = node.parent) {
       if (!node.visible) return dismiss();
-      slot ??= node.userData.factorySlot;
+      if (node.userData.factorySlot !== undefined) target = node;
     }
-    if (slot === undefined || !occupied[slot]) return dismiss();
-    if (hover?.slot !== slot) {
-      setHover({ slot, position: event.eventObject.worldToLocal(event.point.clone()).toArray() });
+    if (!target || !occupied[target.userData.factorySlot]) return dismiss();
+    if (hover?.target !== target) {
+      setHover({ slot: target.userData.factorySlot, target, position: event.eventObject.worldToLocal(event.point.clone()).toArray() });
     }
   }
   const landing = useRef<number | null>(null);
@@ -160,6 +160,7 @@ function Dock({ index, occupied, from, reduced }: {
   useLayoutEffect(() => { landing.current = null; }, [ticket?.key, resetSource]);
 
   useFrame(({ clock }) => {
+    if (hover && (!hover.target.parent || hover.target.userData.factorySlot !== hover.slot)) dismiss();
     const now = clock.elapsedTime;
     landing.current ??= now + travel;
     const sinceLanding = now - landing.current;

@@ -144,6 +144,7 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
     jet.current.scale.y = burn * (0.16 + smooth(ascent, 0, 0.62) + Math.sin(now * 9) * 0.04);
     // A new ticket on the pad cannot change the cargo already in flight.
     if (launch || !flying) cargo.current.visible = loaded;
+    cargo.current.userData.factorySlot = !flying && loaded ? 0 : undefined;
     if (loader.current) {
       const parcel = loader.current;
       // Bow out past the fin, then meet the onboard copy at the same pose.
@@ -165,7 +166,7 @@ function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving
       <group name="deploy-rocket" ref={ship} position={pad}>
         <Scenery build={rocket} shadows={false} />
         <group ref={jet} name="exhaust" visible={false}><Scenery build={exhaust} shadows={false} /></group>
-        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale} userData={{ factorySlot: 0 }}>
+        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale}>
           <Projection id="merged" />
         </group>
       </group>
