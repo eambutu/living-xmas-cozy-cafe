@@ -35,9 +35,8 @@ export function outcomeKey(idea: RecentIdea) {
   return `${idea.number}:${idea.status}:${idea.closedAt ?? ""}`;
 }
 
-export function canPreview(item: RoadmapItem | Change) {
-  return !("hideIdeaPreview" in item && item.hideIdeaPreview) &&
-    !item.labels.some(label => /^(invalid|review:needed)$/i.test(label));
+export function canPreview(item: Change) {
+  return !item.hideIdeaPreview && !item.labels.some(label => /^(invalid|review:needed)$/i.test(label));
 }
 
 // A wisp is just an animation. Never infer authorship from the nearby avatar

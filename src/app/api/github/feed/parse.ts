@@ -633,6 +633,7 @@ export function parsePull(row: unknown): Change[] {
     && row.head.repo.full_name.toLowerCase() === repository.toLowerCase();
   const triaged = item.labels.some(label => triagedLabel(label.toLowerCase()));
   if (!item.merged && !trusted && !sameRepo && !triaged) return [];
+  Object.assign(item, ideaPreviewPolicy(item.title, item.hideAuthor ? undefined : item.author));
   if (item.state === "open") item.draft = row.draft === true;
   const linkedIssues = parseLinkedIssues(row.body, item.number);
   return [linkedIssues.length ? { ...item, linkedIssues } : item];
@@ -1011,11 +1012,9 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const screenedBody = rawIdeaText ? screenVisitorText(rawIdeaText, 12, MAX_IDEA_LENGTH) : undefined;
   const ideaPreviewText = screenedBody?.ok ? screenedBody.text : rawIdeaText;
   const reviewOrInvalid = labels.some(label => /^(invalid|review:needed)$/i.test(label));
-  const preview = labels.includes("intake")
-    ? ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author),
-        reviewOrInvalid || (screenedBody !== undefined && !screenedBody.ok) ||
-        (!labels.some(triagedLabel) && needsIdeaReview(item.title, row.body, ideaPreviewText)), ideaPreviewText)
-    : {};
+  const preview = ideaPreviewPolicy(item.title, prompterName(requester, item.hideAuthor ? undefined : item.author),
+    reviewOrInvalid || (screenedBody !== undefined && !screenedBody.ok) ||
+    (labels.includes("intake") && !labels.some(triagedLabel) && needsIdeaReview(item.title, row.body, ideaPreviewText)), ideaPreviewText);
   const ideaText = screenedBody?.ok && !preview.hideIdeaPreview ? screenedBody.text : undefined;
   const area = labels.map(label => groups.get(label)).find(Boolean);
   const triage = isTriage(item);

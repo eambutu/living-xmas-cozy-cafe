@@ -37,6 +37,7 @@ export interface Change {
   author: string;
   /** Keep authorship for Mine, but don't credit automated or screened accounts. */
   hideAuthor?: boolean;
+  hideIdeaPreview?: boolean;
   updatedAt: string;
   url: string;
   labels: string[];
@@ -77,7 +78,6 @@ export interface RoadmapItem extends Change {
   requester?: string;
   /** Screened full visitor idea text extracted from the intake block. */
   ideaText?: string;
-  hideIdeaPreview?: boolean;
   attentionQuestion?: AttentionQuestion;
   dispatchStatus?: DispatchStatus;
   triageNote?: {
