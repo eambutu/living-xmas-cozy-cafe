@@ -34,7 +34,7 @@ export function useSeenOutcomes() {
 export function markOutcomeSeen(key: string) {
   const entries = read().split("\n").filter(Boolean);
   if (entries.includes(key)) return;
-  const next = [key, ...entries].slice(0, 256).join("\n");
+  const next = [key, ...entries].join("\n");
   try {
     localStorage.setItem(storageKey, next);
     fallback = undefined;

@@ -317,6 +317,12 @@ test("only reading a final status retires that orb, including after reload", asy
   const shipped = { ...open, state: "closed" as const, status: "Shipped" as const, closedAt: new Date(now).toISOString() };
   const declined = { ...visitor(52, now - 86_400_000), state: "closed" as const, status: "Declined" as const };
   await mockFeed(page, [open, declined]);
+  await page.addInitScript(() => {
+    const key = "cozy-cafe:idea-orb-outcomes:v1";
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, Array.from({ length: 256 }, (_, i) => (i + 100) + ":Shipped:").join("\n"));
+    }
+  });
   await observeWorld(page);
   await page.goto("/");
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
@@ -346,6 +352,8 @@ test("only reading a final status retires that orb, including after reload", asy
   await page.keyboard.press("Escape");
   await expect(orb).toHaveCount(0);
   await expect(other).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("cozy-cafe:idea-orb-outcomes:v1")?.split("\n")))
+    .toContain("355:Shipped:");
   await page.reload();
   await expect(other).toBeVisible({ timeout: 20_000 });
   await expect(orb).toHaveCount(0);
