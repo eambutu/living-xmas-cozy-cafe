@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { generateKeyPairSync } from "node:crypto";
 import { addCheckHistory, addStageChanges, parseComment, parseHealth, parseIssue, parsePull, parseRecentCi, pullChecks } from "../src/app/api/github/feed/parse";
 import { clearInstallationTokenCache } from "../src/app/api/github/intake/auth";
+import { signPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
 import { factory } from "../src/content/interactables/world-feed/factory";
@@ -563,4 +564,151 @@ test("GitHub endpoint serves a cached feed with safe GitHub links", async ({ req
     expect(item).toHaveProperty("dependsOn");
   }
   expect(await (await request.get("/api/github/feed")).json()).toEqual(data);
+});
+
+test("GitHub ETag conditional requests reuse cached payloads on 304 and update on 200", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const savedToken = process.env.GITHUB_TOKEN;
+  let now = 1_780_000_000_000;
+  const seenIfNoneMatch: Record<string, (string | null)[]> = {};
+  let issueTitle = "Initial lantern task";
+  let issueEtag = 'W/"issues-v1"';
+  let return304 = false;
+  try {
+    Date.now = () => now;
+    process.env.GITHUB_TOKEN = "etag-test-token";
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    feedCache.etags.clear();
+
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const key = url.pathname + url.search;
+      const headers = new Headers(init?.headers);
+      const inm = headers.get("If-None-Match");
+      (seenIfNoneMatch[key] ??= []).push(inm);
+
+      if (url.pathname.endsWith("/issues")) {
+        if (return304 && inm === issueEtag) {
+          return new Response(null, { status: 304, headers: { ETag: issueEtag } });
+        }
+        return Response.json(
+          [{
+            number: 821,
+            state: "open",
+            title: issueTitle,
+            updated_at: "2026-12-30T12:00:00Z",
+            labels: ["roadmap", "area:factory", "status:ready"],
+            user: { login: "Maple" },
+            body: "",
+          }],
+          { headers: { ETag: issueEtag } },
+        );
+      }
+      return Response.json([], { headers: { ETag: 'W/"empty-v1"' } });
+    };
+
+    const firstRes = await GET(new Request("http://localhost/api/github/feed"));
+    expect(firstRes.status).toBe(200);
+    const firstFeed: WorldFeed = await firstRes.json();
+    expect(firstFeed.issues.map(i => i.title)).toEqual(["Initial lantern task"]);
+
+    // Within 15s TTL, server cache serves without hitting GitHub again
+    now += 10_000;
+    await GET(new Request("http://localhost/api/github/feed"));
+    const issuesKey = `/repos/${repository}/issues?state=all&per_page=30&sort=updated&direction=desc&page=1`;
+    expect(seenIfNoneMatch[issuesKey]).toEqual([null]);
+
+    // After 15s TTL expires, revalidation sends If-None-Match and reuses payload on 304
+    now += 6_000;
+    return304 = true;
+    const secondRes = await GET(new Request("http://localhost/api/github/feed"));
+    expect(secondRes.status).toBe(200);
+    const secondFeed: WorldFeed = await secondRes.json();
+    expect(secondFeed.issues.map(i => i.title)).toEqual(["Initial lantern task"]);
+    expect(seenIfNoneMatch[issuesKey]).toEqual([null, 'W/"issues-v1"']);
+
+    // When upstream changes and returns 200 with a new ETag, cached payload updates
+    now += 16_000;
+    return304 = false;
+    issueTitle = "Updated lantern task";
+    issueEtag = 'W/"issues-v2"';
+    const thirdRes = await GET(new Request("http://localhost/api/github/feed"));
+    expect(thirdRes.status).toBe(200);
+    const thirdFeed: WorldFeed = await thirdRes.json();
+    expect(thirdFeed.issues.map(i => i.title)).toEqual(["Updated lantern task"]);
+    expect(seenIfNoneMatch[issuesKey]).toEqual([null, 'W/"issues-v1"', 'W/"issues-v1"']);
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    feedCache.etags.clear();
+    if (savedToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = savedToken;
+  }
+});
+
+test("feed endpoints emit edge Cache-Control headers and bypass edge cache on x-intake-pulse", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const savedToken = process.env.GITHUB_TOKEN;
+  const savedPulse = process.env.INTAKE_PULSE_SECRET;
+  const now = 1_780_000_100_000;
+  try {
+    Date.now = () => now;
+    process.env.GITHUB_TOKEN = "cache-control-test-token";
+    process.env.INTAKE_PULSE_SECRET = "cache-control-pulse-secret";
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    feedCache.prompters = undefined;
+    feedCache.network = undefined;
+    feedCache.etags.clear();
+
+    globalThis.fetch = async () => Response.json([]);
+
+    const mainRes = await GET(new Request("http://localhost/api/github/feed"));
+    expect(mainRes.status).toBe(200);
+    expect(mainRes.headers.get("Cache-Control")).toBe("public, s-maxage=15, stale-while-revalidate=30");
+
+    const promptersRes = await GET(new Request("http://localhost/api/github/feed?prompters=1"));
+    expect(promptersRes.status).toBe(200);
+    expect(promptersRes.headers.get("Cache-Control")).toBe("public, s-maxage=60, stale-while-revalidate=60");
+
+    const networkRes = await GET(new Request("http://localhost/api/github/feed?network=1"));
+    expect(networkRes.status).toBe(200);
+    expect(networkRes.headers.get("Cache-Control")).toBe("public, s-maxage=60, stale-while-revalidate=60");
+
+    const pulse = signPulse(99, now + 10, "cache-control-pulse-secret");
+    const mainPulseRes = await GET(new Request("http://localhost/api/github/feed", {
+      headers: { "x-intake-pulse": pulse },
+    }));
+    expect(mainPulseRes.status).toBe(200);
+    expect(mainPulseRes.headers.get("Cache-Control")).toBe("no-store");
+
+    const promptersPulseRes = await GET(new Request("http://localhost/api/github/feed?prompters=1", {
+      headers: { "x-intake-pulse": pulse },
+    }));
+    expect(promptersPulseRes.status).toBe(200);
+    expect(promptersPulseRes.headers.get("Cache-Control")).toBe("no-store");
+
+    const networkPulseRes = await GET(new Request("http://localhost/api/github/feed?network=1", {
+      headers: { "x-intake-pulse": pulse },
+    }));
+    expect(networkPulseRes.status).toBe(200);
+    expect(networkPulseRes.headers.get("Cache-Control")).toBe("no-store");
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
+    feedCache.until = 0;
+    feedCache.result = undefined;
+    feedCache.prompters = undefined;
+    feedCache.network = undefined;
+    feedCache.etags.clear();
+    if (savedToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = savedToken;
+    if (savedPulse === undefined) delete process.env.INTAKE_PULSE_SECRET;
+    else process.env.INTAKE_PULSE_SECRET = savedPulse;
+  }
 });

@@ -1,7 +1,53 @@
-import type { Change, InteractableOverlayProps, RoadmapItem, useGitHubAuth } from "@sdk";
+import { useEffect, useState } from "react";
+import { refreshNow, useWorldFeedStatus, type Change, type InteractableOverlayProps, type RoadmapItem, type useGitHubAuth } from "@sdk";
 import { ProposeIdea } from "./CommentComposer";
 import { stages, type Stage } from "./factory";
 import { feedTabs, type FeedTab } from "./feedView";
+
+export function formatUpdatedAgo(updatedAt: number | null, now = Date.now()) {
+  if (updatedAt === null) return "";
+  const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
+  if (seconds < 5) return "Updated just now";
+  if (seconds < 60) return `Updated ${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `Updated ${minutes}m ago`;
+  return `Updated ${Math.floor(minutes / 60)}h ago`;
+}
+
+export function FeedRefreshControl() {
+  const { updatedAt, refreshing } = useWorldFeedStatus();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (updatedAt === null) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, [updatedAt]);
+
+  const updatedLabel = formatUpdatedAgo(updatedAt, now);
+
+  return (
+    <div className="factory-refresh" data-testid="world-feed-refresh-controls">
+      {updatedLabel && (
+        <span className="factory-updated" data-testid="world-feed-updated">
+          {updatedLabel}
+        </span>
+      )}
+      <button
+        type="button"
+        className="menu-key factory-refresh-btn"
+        data-testid="world-feed-refresh"
+        disabled={refreshing}
+        aria-busy={refreshing}
+        aria-label={refreshing ? "Refreshing feed" : "Refresh feed"}
+        onClick={() => { void refreshNow(); }}
+      >
+        {refreshing ? "Refreshing…" : "Refresh"}
+      </button>
+    </div>
+  );
+}
 
 export function FeedToolbar({
   tab,
@@ -106,6 +152,7 @@ export function FeedToolbar({
             {temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}
           </span>
         )}
+        <FeedRefreshControl />
         {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (

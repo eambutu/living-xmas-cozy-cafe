@@ -1,3 +1,3 @@
-export { useFactoryNetwork } from "../useWorldFeed";
+export { refreshNow, useFactoryNetwork, useWorldFeedStatus, type WorldFeedStatus } from "../useWorldFeed";
 export { prompterKey, prompterName } from "../intake";
 export type { FactoryNetwork } from "../worldFeed";
