@@ -410,7 +410,9 @@ test("the curved TV paints four stage changes and all counts instead of mode tab
     const draw = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
       if (text === "Factory activity") this.canvas.dataset.feed = "";
-      if (this.canvas.dataset.feed !== undefined) this.canvas.dataset.feed += text + "\n";
+      if (this.canvas.dataset.feed !== undefined) {
+        this.canvas.dataset.feed += JSON.stringify({ text, x: args[0], y: args[1] }) + "\n";
+      }
       draw.call(this, text, ...args);
     };
   });
@@ -421,13 +423,19 @@ test("the curved TV paints four stage changes and all counts instead of mode tab
     return (wall?.material.map?.image as HTMLCanvasElement | undefined)?.dataset.feed ?? "";
   });
   await expect.poll(screen).toContain("Issue #45");
-  const lines = (await screen()).split("\n");
+  const labels: { text: string; x: number; y: number }[] = (await screen()).trim().split("\n").map(line => JSON.parse(line));
+  const lines = labels.map(label => label.text);
   expect(lines.filter(line => line.startsWith("→"))).toEqual(["→ Queued", "→ Checks passed", "→ Shipped", "→ Building"]);
   expect(lines).toContain("PR #47");
   expect(lines).toContain("Issue #45 · Social · Requested by: Pine");
   expect(lines.join(" ")).not.toMatch(/@ghost|abcdef00|GitHub Ivy/);
-  expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Blocked", "2 Queued", "1 Building", "0 Open PR",
-    "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped", "0 Declined"]);
+  expect(lines.slice(2, 12)).toEqual(["0 Intake", "0 Declined", "0 Blocked", "2 Queued", "1 Building",
+    "0 Open PR", "0 Pending", "0 Needs Fix", "1 In Review", "1 Shipped"]);
+  const [intake, declined, , queued] = labels.slice(2);
+  expect(declined.x).toBe(intake.x);
+  expect(declined.y).toBeGreaterThan(intake.y);
+  expect(queued.y).toBe(intake.y);
+  expect(queued.x).toBeGreaterThan(intake.x);
   expect(lines).not.toContain("All issues");
   expect(lines).not.toContain("Recent activity");
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });

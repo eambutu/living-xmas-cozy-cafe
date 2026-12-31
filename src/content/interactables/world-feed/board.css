@@ -104,8 +104,19 @@
 .factory-gate :is(h3, strong) { color: #ffda94; }
 .factory-gate svg, .factory-map li:last-child svg { background: #f7d694; }
 
+.factory-return {
+  position: relative;
+  margin-top: 20px;
+  padding: 6px 14px;
+  border-left: 3px solid var(--ink);
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 14px;
+}
+.factory-return h3 { color: inherit; font-size: 18px; }
+
 /* Two runs of three stops, linked by the full-width review gate. */
-.factory-map li:not(:last-child)::after {
+.factory-map li:not(:last-child)::after, .factory-return::before {
   content: "";
   position: absolute;
   background: var(--brass);
@@ -114,6 +125,13 @@
   top: 23px;
   left: calc(50% + 44px);
   clip-path: polygon(0 40%, calc(100% - 12px) 40%, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, calc(100% - 12px) 60%, 0 60%);
+}
+.factory-return::before {
+  background: var(--ink);
+  width: 20px;
+  top: -21px;
+  left: calc(50% - 10px);
+  transform: rotate(90deg);
 }
 .factory-map li:nth-child(3)::after, .factory-map li.factory-gate::after {
   width: 30px;
@@ -148,6 +166,30 @@
     transform: rotate(90deg);
   }
   .factory-map li.factory-gate::after { top: calc(100% + 6px); }
+  .factory-map .factory-fork {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+  }
+  .factory-fork::before {
+    content: "";
+    position: absolute;
+    left: 25px;
+    top: 40px;
+    bottom: 0;
+    border-left: 2px solid var(--brass);
+  }
+  .factory-return {
+    grid-column: 2;
+    margin: 0;
+    padding: 5px 8px;
+    font-size: inherit;
+  }
+  .factory-return::before {
+    width: 26px;
+    left: -33px;
+    top: calc(50% - 7px);
+    transform: none;
+  }
 }
 
 .factory-tools {

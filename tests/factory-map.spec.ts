@@ -53,8 +53,17 @@ for (const mobile of [false, true]) {
       await expect(view).toBeHidden();
       const figure = sheet.getByRole("figure", { name: "From idea to tavern" });
       await expect(figure.getByRole("heading")).toHaveText([
-        "Intake", "Triage", "Builders", "CI + Devin Review", "Merge train", "Release train", "Production",
+        "Intake", "Triage", "Declined", "Builders", "CI + Devin Review", "Merge train", "Release train", "Production",
       ]);
+      const triage = figure.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Triage" }) });
+      await expect(figure.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Builders" }) }))
+        .toContainText("build and test approved ideas");
+      const declined = triage.locator('[data-stage="Declined"]');
+      await expect(declined).toContainText("stop here");
+      expect(await declined.evaluate(el => ({
+        incoming: getComputedStyle(el, "::before").content !== "none",
+        outgoing: getComputedStyle(el, "::after").content !== "none",
+      }))).toEqual({ incoming: true, outgoing: false });
       const stops = await figure.getByRole("listitem").evaluateAll(items => items.map(item => {
         const { x, y } = item.getBoundingClientRect();
         return { x, y, arrow: getComputedStyle(item, "::after").content !== "none" };

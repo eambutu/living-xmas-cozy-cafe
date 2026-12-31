@@ -2,8 +2,8 @@ import type { Change, RoadmapItem, Vec3 } from "@sdk";
 import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory";
 
 export const stops = [
-  { id: "intake", name: "Intake", prop: "Orb collector", note: "New ideas drift into a brass capsule." },
-  { id: "triage", name: "Triage", prop: "Canister scan", note: "The sorter scans each idea for missing pieces and blockers." },
+  { id: "intake", name: "Intake", prop: "Orb collector", note: "New ideas drift into a brass capsule for triage. Approved ideas go to the builders; declined ideas go to the return bay." },
+  { id: "triage", name: "Triage", prop: "Canister scan", note: "The sorter checks for blockers, then sends ideas to the blueprint press or the return bay." },
   { id: "ready", name: "Ready", prop: "Blueprint press", note: "An orb goes through the tunnel. A blueprint rolls out." },
   { id: "building", name: "Building", prop: "Assembly line", note: "Eight arms turn plans into holograms, including draft PRs." },
   { id: "review", name: "PR / Review", prop: "Inspection bays", note: "The inspector scans each open PR before shipping." },
@@ -14,7 +14,7 @@ export const stops = [
 export type Stop = typeof stops[number]["id"];
 export const origin: Vec3 = [21.1, 0, -3.46];
 
-// Two angled kiosks flank the viewing aisle. Dimensions are in machine space.
+// The angled intake and return kiosks face each other across the fork.
 function bay(x: number, width: number, yaw = 0) {
   return { x: x - origin[0], z: yaw ? 6.3 : 0, width, depth: 2.9, yaw, scale: yaw ? 0.85 : 1 };
 }
@@ -25,7 +25,7 @@ export const bays: Record<Stop, ReturnType<typeof bay>> = {
   building: bay(21.1, 5.5),
   review: bay(28.55, 6.4),
   merged: bay(35.85, 4.8),
-  declined: bay(35.85, 3, -0.74),
+  declined: bay(14.75, 3, -0.74),
 };
 
 export type Ticket = { key: string; item: Change | RoadmapItem; kind: "Idea" | "PR"; detail: string };

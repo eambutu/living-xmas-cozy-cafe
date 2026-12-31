@@ -6,12 +6,13 @@ const stations = [
   },
   {
     name: "Triage",
-    detail: "The factory screens ideas and queues approved work.",
+    detail: "The factory screens each new idea.",
     icon: "M3 4h18l-7 9v6l-4 2v-8z",
+    fork: true,
   },
   {
     name: "Builders",
-    detail: "Devin agents code, test and open a pull request.",
+    detail: "Devin agents build and test approved ideas, then open a pull request.",
     icon: "M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16",
   },
   {
@@ -42,8 +43,8 @@ export function FactoryMap() {
     <figure className="factory-map" aria-labelledby="factory-map-title">
       <figcaption id="factory-map-title">From idea to tavern</figcaption>
       <ol role="list">
-        {stations.map(({ name, detail, icon, gate }) => (
-          <li key={name} className={gate ? "factory-gate" : undefined}>
+        {stations.map(({ name, detail, icon, gate, fork }) => (
+          <li key={name} className={gate ? "factory-gate" : fork ? "factory-fork" : undefined}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d={icon} />
@@ -53,6 +54,12 @@ export function FactoryMap() {
               <p>{detail}</p>
               {gate && <p><strong>Both must pass.</strong> Builders fix failures.</p>}
             </div>
+            {fork && (
+              <div className="factory-return" data-stage="Declined">
+                <h3>Declined</h3>
+                <p>Duplicates and ideas we won’t build stop here.</p>
+              </div>
+            )}
           </li>
         ))}
       </ol>
