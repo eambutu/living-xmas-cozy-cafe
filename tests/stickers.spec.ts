@@ -10,6 +10,62 @@ const participants = (page: Page) => page.getByRole("button", { name: /^Particip
 const picker = (page: Page) => page.getByRole("region", { name: "Choose a sticker" });
 const thread = (page: Page) => page.getByRole("log", { name: "Direct messages" });
 
+// Headless Chromium keeps every Playwright tab visible, so two open Tavern tabs
+// run competing SwiftShader WebGL loops on the same GPU process. Pause the
+// inactive tab's rAF loop while the other guest boots or interacts.
+async function controlFrames(page: Page) {
+  await page.addInitScript(() => {
+    const nativeRaf = window.requestAnimationFrame.bind(window);
+    const nativeCancel = window.cancelAnimationFrame.bind(window);
+    let paused = false;
+    let nextId = 1;
+    const queued = new Map<number, FrameRequestCallback>();
+    const active = new Map<number, { nativeId: number; cb: FrameRequestCallback }>();
+    const schedule = (id: number, cb: FrameRequestCallback) => {
+      const nativeId = nativeRaf((ts) => {
+        active.delete(id);
+        cb(ts);
+      });
+      active.set(id, { nativeId, cb });
+    };
+    window.requestAnimationFrame = (cb) => {
+      const id = nextId++;
+      if (paused) queued.set(id, cb);
+      else schedule(id, cb);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      queued.delete(id);
+      const entry = active.get(id);
+      if (entry) {
+        active.delete(id);
+        nativeCancel(entry.nativeId);
+      }
+    };
+    Object.assign(window, {
+      cafePauseFrames(value: boolean) {
+        if (paused === value) return;
+        paused = value;
+        if (paused) {
+          for (const [id, entry] of active) {
+            nativeCancel(entry.nativeId);
+            queued.set(id, entry.cb);
+          }
+          active.clear();
+        } else {
+          const pending = [...queued.entries()];
+          queued.clear();
+          for (const [id, cb] of pending) schedule(id, cb);
+        }
+      },
+    });
+  });
+  return (paused: boolean) =>
+    page.evaluate((value) => {
+      (window as Window & { cafePauseFrames?: (v: boolean) => void }).cafePauseFrames?.(value);
+    }, paused);
+}
+
 async function visit(page: Page, port: number, name: string) {
   await connectToParty(page, port);
   await observeWorld(page);
@@ -63,9 +119,14 @@ test("two guests exchange room and private stickers, rejecting unknown IDs and m
         send.call(this, data);
       };
     });
+    const pauseMaple = await controlFrames(page);
+    const pauseJun = await controlFrames(jun);
     await page.setViewportSize({ width: 320, height: 640 });
     await visit(page, worker.port, "Maple");
+    await pauseMaple(true);
     await visit(jun, worker.port, "Jun");
+    await pauseJun(true);
+    await pauseMaple(false);
     await expect(participants(page)).toHaveAccessibleName(/2 guests in world/);
 
     const trigger = page.getByRole("button", { name: "Stickers", exact: true });
@@ -74,11 +135,15 @@ test("two guests exchange room and private stickers, rejecting unknown IDs and m
     await expect(picker(page)).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: "smoke-screenshots/sticker-picker.png" });
     await picker(page).getByRole("button", { name: "Steaming cocoa" }).click();
+    await pauseMaple(true);
+    await pauseJun(false);
     const room = jun.getByRole("log", { name: "Nearby spatial chat" });
     await expect(room.getByRole("img", { name: "Steaming cocoa" })).toBeVisible();
     await expect(jun.locator('[data-avatar-id="honey-bear"]').getByRole("img", { name: "Steaming cocoa" })).toBeVisible();
     await jun.screenshot({ path: "smoke-screenshots/sticker-room.png" });
 
+    await pauseJun(true);
+    await pauseMaple(false);
     await openThread(page, "Jun");
     const draft = page.getByLabel("Direct message", { exact: true });
     await draft.fill("For later");
@@ -94,6 +159,8 @@ test("two guests exchange room and private stickers, rejecting unknown IDs and m
     await picker(page).getByRole("button", { name: "Sleepy cat" }).click();
     await expect(thread(page).getByRole("img", { name: "Sleepy cat" })).toBeVisible();
     await expect(draft).toHaveValue("For later");
+    await pauseMaple(true);
+    await pauseJun(false);
     await expect(participants(jun)).toHaveAccessibleName(/Unread DM/);
     await jun.setViewportSize({ width: 800, height: 680 });
     await openThread(jun, "Maple");
