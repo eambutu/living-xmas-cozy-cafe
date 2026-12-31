@@ -477,8 +477,8 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   await page.clock.install();
   const feed = factoryFeed();
   await visitFactory(page, feed, [34, 0, 1.1]);
-  await page.screenshot({ path: "smoke-screenshots/factory-rocket.png" });
   await pauseBeforeWalking(page);
+  await page.screenshot({ path: "smoke-screenshots/factory-rocket.png" });
   const advance = async (ms: number) => {
     await page.clock.fastForward(ms);
     return page.evaluate(() => {
@@ -497,8 +497,8 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   await advance(60_000);
   await expect.poll(async () => {
     await advance(100);
-    return page.evaluate(() => !!window.cafeScene.getObjectByName("incoming:review"));
-  }).toBe(true);
+    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.x ?? 0) < -1);
+  }, { timeout: 15_000 }).toBe(true);
   expect(await advance(3000)).toMatchObject({ thrust: false, loading: true, loaded: false });
   const crossing = await advance(900);
   expect(crossing.loader).toBeGreaterThan(-0.94);
@@ -538,8 +538,8 @@ test("a deployment during a transfer waits for the parcel to reach the hatch", a
   await page.clock.fastForward(60_000);
   await expect.poll(async () => {
     await page.clock.fastForward(100);
-    return page.evaluate(() => !!window.cafeScene.getObjectByName("incoming:review"));
-  }).toBe(true);
+    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.x ?? 0) < -1);
+  }, { timeout: 15_000 }).toBe(true);
   deploy();
   await expect(page.getByRole("status").getByTitle("shipping")).toBeVisible();
   const advance = async (ms: number) => {
@@ -586,9 +586,9 @@ test("a parcel arriving during flight crosses the tray after the rocket returns"
       };
     });
   };
-  await expect.poll(() => advance(100)).toMatchObject({ thrust: true, loaded: false });
+  await expect.poll(() => advance(100), { timeout: 15_000 }).toMatchObject({ thrust: true, loaded: false });
   deliver();
-  await expect.poll(async () => (await advance(50)).x).toBeDefined();
+  await expect.poll(async () => (await advance(50)).x, { timeout: 15_000 }).toBe(-0.94);
   expect(await advance(4900)).toMatchObject({ loaded: false, loading: true, x: -0.94 });
   const crossing = await advance(1400);
   expect(crossing.x).toBeGreaterThan(-0.94);
