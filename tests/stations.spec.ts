@@ -13,7 +13,7 @@ import {
   traySlots,
 } from "../party/servings";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
-import { clickPoint, haloOpacity, observeWorld, project, pauseBeforeWalking, openRooms } from "./world";
+import { clickPoint, haloOpacity, installPausedClock, observeWorld, project, pauseBeforeWalking, openRooms } from "./world";
 
 type Move = Extract<ClientMessage, { type: "move" }>;
 
@@ -162,7 +162,6 @@ test("the machine starts empty, brews on E and hands over a hot drink", async ({
 
 test("the selected pastry leaves through the back and rounds the glass into the guest's paw", async ({ page }) => {
   test.setTimeout(75_000);
-  await page.clock.install();
   await visit(page, [5.01, 0, -2.15], socket => socket.close());
   await expect(page.getByRole("button", { name: "Take pastry" })).toHaveAttribute("aria-keyshortcuts", "E");
   await expect.poll(() => haloOpacity(page, "bar-counter.pastry-cupboard")).toBe(1);
@@ -170,9 +169,9 @@ test("the selected pastry leaves through the back and rounds the glass into the 
   const menu = page.getByRole("dialog", { name: "Pastry cupboard" });
   await expect(menu.getByRole("button", { name: "Matcha Scone" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "Chestnut Mont Blanc" })).toBeVisible();
-  await page.screenshot({ path: "smoke-screenshots/cupboard-menu.png" });
   // Step the offline prep timer and rendered path together, even on slow WebGL.
-  await pauseBeforeWalking(page);
+  await installPausedClock(page);
+  await page.screenshot({ path: "smoke-screenshots/cupboard-menu.png" });
   await menu.getByRole("button", { name: "Butter Croissant" }).click();
   await expect(page.getByRole("button", { name: "Taking · Butter Croissant" })).toBeAttached();
   await page.mouse.move(1, 1);
