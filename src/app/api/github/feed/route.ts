@@ -1,72 +1,49 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseDispatchStatus, parseFactoryNetwork, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
-import { feedCache, type CachedEtag, type CachedIssue } from "./cache";
+import { feedCache, type CachedIssue } from "./cache";
 import { loadIntakeSafety } from "./intakeSafety";
 import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
 import { verifyPulse } from "../intake/pulse";
 
-const ttl = 15_000;
-const lookupWindowMs = 60_000;
+const ttl = 60_000;
 const closedIssueTtl = 10 * 60_000;
 const maxRecentDeclines = 6;
-const summaryTtl = 60_000;
+const summaryTtl = 5 * ttl;
 const promptersPageSize = 100;
 const promptersMaxPages = 10;
 const maxLookupIds = 25;
 const maxCachedIssues = 500;
-const maxCachedEtags = 256;
 const lookupConcurrency = 5;
 const maxAuthLookupsPerMinute = 60;
 const maxPublicLookupsPerMinute = 15;
-const mainFeedCacheControl = "public, s-maxage=15, stale-while-revalidate=30";
-const summaryCacheControl = "public, s-maxage=60, stale-while-revalidate=60";
-
-function setCachedEtag(key: string, entry: CachedEtag) {
-  feedCache.etags.delete(key);
-  feedCache.etags.set(key, entry);
-  while (feedCache.etags.size > maxCachedEtags) {
-    const oldest = feedCache.etags.keys().next().value;
-    if (oldest === undefined) break;
-    feedCache.etags.delete(oldest);
-  }
-}
 
 async function github(path: string, signal = AbortSignal.timeout(5000), publicPath?: string, token?: string | null) {
   const fallbackToken = process.env.GITHUB_TOKEN?.trim() || null;
   let activeToken = token === undefined ? fallbackToken : token;
   async function request(auth?: string | null) {
     const url = "https://api.github.com/repos/" + repository + "/" + (auth ? path : publicPath ?? path);
-    const etagKey = (auth ? "auth:" : "pub:") + url;
-    const cached = feedCache.etags.get(etagKey);
-    const response = await fetch(url, {
+    return fetch(url, {
       headers: {
         Accept: "application/vnd.github+json",
         "User-Agent": "living-xmas-cozy-cafe",
         ...(auth ? { Authorization: "Bearer " + auth } : {}),
-        ...(cached ? { "If-None-Match": cached.etag } : {}),
       },
       signal,
       cache: "no-store",
     });
-    return { response, etagKey, cached };
   }
   let authenticated = !!activeToken;
-  let { response, etagKey, cached } = await request(activeToken);
+  let response = await request(activeToken);
   if (activeToken && response.status === 401) invalidateInstallationToken(activeToken);
   if (activeToken && fallbackToken && fallbackToken !== activeToken && [401, 403, 429].includes(response.status)) {
     activeToken = fallbackToken;
-    ({ response, etagKey, cached } = await request(activeToken));
+    response = await request(activeToken);
   }
   if (activeToken && publicPath && [401, 403, 429].includes(response.status)) {
     authenticated = false;
     activeToken = null;
-    ({ response, etagKey, cached } = await request());
-  }
-  if (response.status === 304 && cached) {
-    const nextEtag = response.headers.get("etag")?.trim() || cached.etag;
-    setCachedEtag(etagKey, { etag: nextEtag, data: cached.data, more: cached.more });
-    return { data: cached.data, authenticated, token: activeToken, more: cached.more };
+    response = await request();
   }
   if (!response.ok) {
     const error = new Error("Feed unavailable") as Error & { status?: number };
@@ -74,10 +51,7 @@ async function github(path: string, signal = AbortSignal.timeout(5000), publicPa
     throw error;
   }
   const data: unknown = await response.json();
-  const more = response.headers.get("link")?.includes('rel="next"') ?? false;
-  const etag = response.headers.get("etag")?.trim();
-  if (etag) setCachedEtag(etagKey, { etag, data, more });
-  return { data, authenticated, token: activeToken, more };
+  return { data, authenticated, token: activeToken, more: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
 async function list(path: string, signal?: AbortSignal, publicPath?: string, token?: string | null) {
@@ -340,7 +314,7 @@ function setCachedIssue(id: number, entry: CachedIssue) {
 
 function consumeLookupBudget(authenticated: boolean, background: boolean): boolean {
   const now = Date.now();
-  if (now - feedCache.lookupWindowStart >= lookupWindowMs) {
+  if (now - feedCache.lookupWindowStart >= ttl) {
     feedCache.lookupWindowStart = now;
     feedCache.lookupCount = 0;
   }
@@ -552,15 +526,9 @@ export async function GET(request: Request) {
     return Response.json(await lookupIssues(ids, request.headers.get("x-bookmark-lookup") === "background"));
   }
   const receipt = request.headers.get("x-intake-pulse");
-  const hasPulse = receipt != null || params.get("pulse") === "1";
-  if (hasPulse) {
-    const issued = receipt ? verifyPulse(receipt) : 0;
-    if (!issued) {
-      return new Response(null, {
-        status: 403,
-        headers: { "Cache-Control": "no-store", Vary: "x-intake-pulse" },
-      });
-    }
+  if (receipt != null) {
+    const issued = verifyPulse(receipt);
+    if (!issued) return new Response(null, { status: 403 });
     if (issued > feedCache.until - ttl) feedCache.until = 0;
     if (feedCache.prompters && issued > feedCache.prompters.until - summaryTtl) {
       feedCache.prompters = undefined;
@@ -574,13 +542,7 @@ export async function GET(request: Request) {
       feedCache.network = { until: Date.now() + summaryTtl, result: loadNetwork().catch(() => null) };
     }
     const network = await feedCache.network.result;
-    return Response.json(network, {
-      status: network ? 200 : 503,
-      headers: {
-        "Cache-Control": network && !hasPulse ? summaryCacheControl : "no-store",
-        Vary: "x-intake-pulse",
-      },
-    });
+    return Response.json(network, { status: network ? 200 : 503 });
   }
   // The basement leaderboard has a separate intake window from the World Feed.
   if (params.get("prompters") === "1") {
@@ -588,13 +550,7 @@ export async function GET(request: Request) {
       feedCache.prompters = { until: Date.now() + summaryTtl, result: loadPrompters().catch(() => null) };
     }
     const people = await feedCache.prompters.result;
-    return Response.json(people, {
-      status: people ? 200 : 503,
-      headers: {
-        "Cache-Control": people && !hasPulse ? summaryCacheControl : "no-store",
-        Vary: "x-intake-pulse",
-      },
-    });
+    return Response.json(people, { status: people ? 200 : 503 });
   }
   // Coalesce concurrent visitors and cache failures too, so offline clients
   // cannot turn a rate limit into a retry storm.
@@ -602,10 +558,5 @@ export async function GET(request: Request) {
     feedCache.until = Date.now() + ttl;
     feedCache.result = load();
   }
-  return Response.json(await feedCache.result, {
-    headers: {
-      "Cache-Control": hasPulse ? "no-store" : mainFeedCacheControl,
-      Vary: "x-intake-pulse",
-    },
-  });
+  return Response.json(await feedCache.result);
 }

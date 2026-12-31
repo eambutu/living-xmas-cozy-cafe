@@ -9,7 +9,6 @@
   ],
   "specs": [
     "github-feed.spec.ts",
-    "factory-refresh.spec.ts",
     "prompters.spec.ts",
     "world-feed.spec.ts",
     "agent-network.spec.ts",

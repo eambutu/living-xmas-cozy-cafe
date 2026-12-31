@@ -10,7 +10,7 @@ const label = "factory:alert";
 const workflow = "actions/workflows/ci-guardrails.yml/runs";
 const releaseTrainWorkflow = "actions/workflows/release-train.yml/runs";
 
-export const DEFAULT_WORKFLOW_RUN_THROTTLE_MS = 3 * 60 * 1000;
+export const DEFAULT_WORKFLOW_RUN_THROTTLE_MS = 10 * 60 * 1000;
 export const DEFAULT_STALE_MAIN_CI_MINUTES = 60;
 const CLOCK_SKEW_MS = 60 * 1000;
 

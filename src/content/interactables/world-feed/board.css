@@ -159,32 +159,6 @@
 
 .factory-tools > .menu-action { min-height: 44px; }
 
-.factory-refresh {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-}
-.factory-updated {
-  font-size: 12px;
-  color: var(--ink-soft, #5a4431);
-  white-space: nowrap;
-}
-.factory-refresh-btn {
-  min-height: 44px;
-  padding-inline: 14px;
-  white-space: nowrap;
-}
-.factory-refresh-btn:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-.factory-panel-refresh {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 8px;
-}
-
 .factory-filters {
   flex: 1 1 860px;
   min-width: 0;
