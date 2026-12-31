@@ -380,6 +380,7 @@ test("unread orbs outside the recent feed use screened lookups, not stored visit
   await page.reload();
   await expect(label).toContainText("Shipped", { timeout: 25_000 });
   await expect(page.getByTestId("idea-orb-label-72")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("cozy-cafe:idea-orb-outcomes:v1"))).toBe("71");
   expect(await page.evaluate(() => localStorage.getItem("cozy-cafe:bookmark-snapshots:v2"))).toBeNull();
   await page.getByRole("button", { name: "Inspect idea #71 by Guest" }).click();
   await expect(page.getByTestId("idea-orb-dialog")).toContainText("Shipped");

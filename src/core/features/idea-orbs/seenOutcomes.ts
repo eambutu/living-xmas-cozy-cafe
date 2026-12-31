@@ -38,14 +38,18 @@ export function useOrbHistory() {
   }, [raw]);
 }
 
-export function trackUnread(ideas: RecentIdea[]) {
+export function trackUnread(ideas: RecentIdea[], removed: number[]) {
   const entries = new Set(read().split("\n").filter(Boolean));
+  let changed = false;
+  for (const id of removed) {
+    if (entries.delete(String(id))) changed = true;
+  }
   const size = entries.size;
   for (const idea of ideas) {
     const key = outcomeKey(idea);
     if (!key || !entries.has(key)) entries.add(String(idea.number));
   }
-  if (entries.size !== size) write(entries);
+  if (changed || entries.size !== size) write(entries);
 }
 
 export function markOutcomeSeen(key: string) {

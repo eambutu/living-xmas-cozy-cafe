@@ -178,8 +178,14 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
     return !key || !seen.has(key) || idea.number === selectedNumber;
   }), [feed, local, now, seen, selectedNumber]);
   useEffect(() => {
-    if (ideas.some(idea => !seen.has(String(idea.number)))) trackUnread(ideas);
-  }, [ideas, seen]);
+    // Only explicit screened results can withdraw an orb, not missing rows
+    // from the bounded feed, a failed lookup or the offline archive.
+    const visible = new Set(ideas.map(idea => idea.number));
+    const removed = feed.sampleIssues ? [] : feed.issues
+      .filter(issue => seen.has(String(issue.number)) && !visible.has(issue.number))
+      .map(issue => issue.number);
+    if (removed.length || ideas.some(idea => !seen.has(String(idea.number)))) trackUnread(ideas, removed);
+  }, [feed, ideas, seen]);
   // Keep four touch-safe spots, following the dialog through the entire feed.
   const start = Math.min(page, Math.max(0, Math.ceil(ideas.length / orbLimit) - 1)) * orbLimit;
   const spots = useMemo(() => placeIdeas(ideas.slice(start, start + orbLimit), floor, anchor, phone),
