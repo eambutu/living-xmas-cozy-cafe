@@ -635,6 +635,24 @@ test.describe("factory floor on a phone", () => {
     await expect(preview).toHaveCount(0);
   });
 
+  test("holding a full bench's featured ticket never previews its replacement", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const feed = factoryFeed();
+    for (let i = 1; i <= slots.building.length; i++) {
+      feed.issues.push({ ...feed.issues[3], number: 70 + i, title: "Winter path " + i });
+    }
+    await visitFactory(page, feed);
+    const point = await modelPoint(page, "parcel:idea-64", 0.48);
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const preview = page.getByRole("tooltip");
+    await expect(preview).toContainText("Idea #64 · Building");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.waitForFunction(() => window.cafeScene.getObjectByName("parcel:idea-71")?.userData.factorySlot === 0);
+    await expect(preview).toHaveCount(0);
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+
   test("tap a welding arm with reduced motion, inspect the issue and switch stations", async ({ page }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: "reduce" });

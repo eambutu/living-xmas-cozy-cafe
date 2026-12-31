@@ -101,9 +101,12 @@ function TicketPreview({ ticket, position, dismiss }: { ticket: Ticket; position
 function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
   const build = useCallback((m: Model) => rack(m, id, waiting), [id, waiting]);
   const { columns, rows, width, height, center, indexAt } = rackGrid(id, waiting.length);
-  const [index, setIndex] = useState(-1);
-  const dismiss = useCallback(() => setIndex(-1), []);
-  const ticket = waiting[index];
+  const [hover, setHover] = useState<{ index: number; key: string } | null>(null);
+  const dismiss = useCallback(() => setHover(null), []);
+  const ticket = hover && waiting[hover.index];
+  useLayoutEffect(() => {
+    if (hover && ticket?.key !== hover.key) dismiss();
+  }, [hover, ticket, dismiss]);
   const w = Math.min(192, Math.floor(1536 / columns));
   const h = 80;
   const face = usePainting(useCallback(() => paint(w * columns, h * rows, c => {
@@ -121,7 +124,9 @@ function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
   function inspect(event: ThreeEvent<PointerEvent>) {
     // The numbered face, drawer bodies and pulls share one local grid.
     const { x, y } = event.eventObject.worldToLocal(event.point.clone());
-    setIndex(indexAt(x, y));
+    const index = indexAt(x, y);
+    if (!waiting[index]) return dismiss();
+    if (hover?.index !== index) setHover({ index, key: waiting[index].key });
   }
   return (
     <group name={"drawers:" + id} {...previewEvents(inspect, dismiss)}>
@@ -130,7 +135,7 @@ function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
         <planeGeometry args={[width * columns, height * rows]} />
         <meshBasicMaterial map={face} alphaTest={0.5} />
       </mesh>
-      {ticket && <TicketPreview ticket={ticket} dismiss={dismiss} position={center(index)} />}
+      {hover && ticket?.key === hover.key && <TicketPreview ticket={ticket} dismiss={dismiss} position={center(hover.index)} />}
     </group>
   );
 }
@@ -149,7 +154,7 @@ function Dock({ index, occupied, from, reduced }: {
   const carrier = useRef<Group>(null!);
   const incoming = useRef<Group>(null);
   const projected = useRef<Group>(null);
-  const [hover, setHover] = useState<{ slot: number; target: Object3D; position: Vec3 } | null>(null);
+  const [hover, setHover] = useState<{ slot: number; key: string; target: Object3D; position: Vec3 } | null>(null);
   const dismiss = useCallback(() => setHover(null), []);
   const preview = hover && occupied[hover.slot];
   function inspect(event: ThreeEvent<PointerEvent>) {
@@ -159,9 +164,11 @@ function Dock({ index, occupied, from, reduced }: {
       if (!node.visible) return dismiss();
       if (node.userData.factorySlot !== undefined) target = node;
     }
-    if (!target || !occupied[target.userData.factorySlot]) return dismiss();
+    if (!target) return dismiss();
+    const slot = target.userData.factorySlot;
+    if (!occupied[slot]) return dismiss();
     if (hover?.target !== target) {
-      setHover({ slot: target.userData.factorySlot, target, position: event.eventObject.worldToLocal(event.point.clone()).toArray() });
+      setHover({ slot, key: occupied[slot].key, target, position: event.eventObject.worldToLocal(event.point.clone()).toArray() });
     }
   }
   const landing = useRef<number | null>(null);
@@ -170,7 +177,7 @@ function Dock({ index, occupied, from, reduced }: {
   useLayoutEffect(() => { landing.current = null; }, [ticket?.key, resetSource]);
 
   useFrame(({ clock }) => {
-    if (hover && (!hover.target.parent || hover.target.userData.factorySlot !== hover.slot)) dismiss();
+    if (hover && (preview?.key !== hover.key || !hover.target.parent || hover.target.userData.factorySlot !== hover.slot)) dismiss();
     const now = clock.elapsedTime;
     landing.current ??= now + travel;
     const sinceLanding = now - landing.current;
@@ -216,7 +223,7 @@ function Dock({ index, occupied, from, reduced }: {
 
   return (
     <group name={"dock:" + id} {...previewEvents(inspect, dismiss)}>
-      {hover && preview && <TicketPreview ticket={preview} position={hover.position} dismiss={dismiss} />}
+      {hover && preview?.key === hover.key && <TicketPreview ticket={preview} position={hover.position} dismiss={dismiss} />}
       <group rotation-y={bay.yaw} scale={bay.scale}>
         <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} reduced={reduced} loader={projected} />
         {others.map(({ position, scale }, i) => {
