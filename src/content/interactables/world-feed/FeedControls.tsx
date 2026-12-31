@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { refreshNow, useWorldFeedStatus, type Change, type InteractableOverlayProps, type RoadmapItem, type useGitHubAuth } from "@sdk";
+import { refreshNow, useWorldFeedStatus, type Change, type InteractableOverlayProps, type RoadmapItem, type WorldFeedScope, type useGitHubAuth } from "@sdk";
 import { ProposeIdea } from "./CommentComposer";
 import { stages, type Stage } from "./factory";
 import { feedTabs, type FeedTab } from "./feedView";
@@ -14,8 +14,8 @@ export function formatUpdatedAgo(updatedAt: number | null, now = Date.now()) {
   return `Updated ${Math.floor(minutes / 60)}h ago`;
 }
 
-export function FeedRefreshControl() {
-  const { updatedAt, refreshing } = useWorldFeedStatus();
+export function FeedRefreshControl({ scope = "feed" }: { scope?: WorldFeedScope } = {}) {
+  const { updatedAt, refreshing } = useWorldFeedStatus(scope);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -152,7 +152,7 @@ export function FeedToolbar({
             {temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}
           </span>
         )}
-        <FeedRefreshControl />
+        <FeedRefreshControl scope={showNetwork ? "network" : "feed"} />
         {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
       </div>
       {githubAuth.configured && !githubAuth.signedIn && (

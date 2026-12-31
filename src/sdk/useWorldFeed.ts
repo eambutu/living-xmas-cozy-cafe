@@ -7,6 +7,8 @@ export const MANUAL_REFRESH_THROTTLE_MS = 5_000;
 export const VISIBILITY_DEBOUNCE_MS = 300;
 const VISIBILITY_MIN_GAP_MS = 1_500;
 
+export type WorldFeedScope = "feed" | "prompters" | "network";
+
 export type WorldFeedStatus = {
   updatedAt: number | null;
   refreshing: boolean;
@@ -18,7 +20,6 @@ let visibilityTimer: number | undefined;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryAttempts = 0;
 let inFlight = 0;
-let summaryInFlight = 0;
 let lastFailed = false;
 const listeners = new Set<() => void>();
 const statusListeners = new Set<() => void>();
@@ -26,17 +27,22 @@ let recentPulses: { sender: string; receipt: string; time: number }[] = [];
 let lastApplied = -Infinity;
 let lastManualRefreshAt = -Infinity;
 let lastVisibilityRefreshAt = -Infinity;
-let feedStatus: WorldFeedStatus = { updatedAt: null, refreshing: false };
+const scopeStatus: Record<WorldFeedScope, WorldFeedStatus> = {
+  feed: { updatedAt: null, refreshing: false },
+  prompters: { updatedAt: null, refreshing: false },
+  network: { updatedAt: null, refreshing: false },
+};
 
 function isDocumentHidden() {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 
-function updateStatus(patch: Partial<WorldFeedStatus>) {
-  const nextUpdatedAt = patch.updatedAt !== undefined ? patch.updatedAt : feedStatus.updatedAt;
-  const nextRefreshing = patch.refreshing !== undefined ? patch.refreshing : feedStatus.refreshing;
-  if (nextUpdatedAt === feedStatus.updatedAt && nextRefreshing === feedStatus.refreshing) return;
-  feedStatus = { updatedAt: nextUpdatedAt, refreshing: nextRefreshing };
+function updateStatus(scope: WorldFeedScope, patch: Partial<WorldFeedStatus>) {
+  const current = scopeStatus[scope];
+  const nextUpdatedAt = patch.updatedAt !== undefined ? patch.updatedAt : current.updatedAt;
+  const nextRefreshing = patch.refreshing !== undefined ? patch.refreshing : current.refreshing;
+  if (nextUpdatedAt === current.updatedAt && nextRefreshing === current.refreshing) return;
+  scopeStatus[scope] = { updatedAt: nextUpdatedAt, refreshing: nextRefreshing };
   statusListeners.forEach(notify => notify());
 }
 
@@ -121,7 +127,7 @@ async function refresh(pulse?: string, bypassBrowserCache = false) {
   let next = sampleFeed;
   let ok = false;
   inFlight++;
-  updateStatus({ refreshing: true });
+  updateStatus("feed", { refreshing: true });
   try {
     const response = await fetch(pulse ? "/api/github/feed?pulse=1" : "/api/github/feed", {
       headers: pulse ? { "x-intake-pulse": pulse } : undefined,
@@ -139,8 +145,8 @@ async function refresh(pulse?: string, bypassBrowserCache = false) {
     // Use the local archive while GitHub is unavailable.
   } finally {
     inFlight--;
-    updateStatus({
-      refreshing: inFlight > 0 || summaryInFlight > 0,
+    updateStatus("feed", {
+      refreshing: inFlight > 0,
       ...(ok ? { updatedAt: Date.now() } : {}),
     });
   }
@@ -207,8 +213,8 @@ export function useWorldFeed(enabled = true) {
   return useSyncExternalStore(enabled ? subscribe : skipSubscription, enabled ? () => feed : archive, archive);
 }
 
-export function useWorldFeedStatus() {
-  return useSyncExternalStore(subscribeStatus, () => feedStatus, () => emptyStatus);
+export function useWorldFeedStatus(scope: WorldFeedScope = "feed") {
+  return useSyncExternalStore(subscribeStatus, () => scopeStatus[scope], () => emptyStatus);
 }
 
 export async function readFeedComments(number: number, page: number, signal: AbortSignal): Promise<CommentPage> {
@@ -222,12 +228,13 @@ export async function readFeedComments(number: number, page: number, signal: Abo
 }
 
 // Both summaries have a separate window and only poll while visible.
-function summary<T>(query: string, valid: (value: T) => boolean) {
+function summary<T>(scope: Exclude<WorldFeedScope, "feed">, query: string, valid: (value: T) => boolean) {
   let value: T | null | undefined;
   let interval: number | undefined;
   let visTimer: number | undefined;
   let lastVisRefreshAt = -Infinity;
   let request: AbortController | undefined;
+  let activeRequests = 0;
   const subscribers = new Set<() => void>();
 
   function clearVisTimer() {
@@ -276,8 +283,8 @@ function summary<T>(query: string, valid: (value: T) => boolean) {
     const timeout = window.setTimeout(() => controller.abort(), 10_000);
     let next: T | null = null;
     let ok = false;
-    summaryInFlight++;
-    updateStatus({ refreshing: true });
+    activeRequests++;
+    updateStatus(scope, { refreshing: true });
     try {
       const response = await fetch("/api/github/feed?" + query + (pulse ? "&pulse=1" : ""), {
         headers: pulse ? { "x-intake-pulse": pulse } : undefined,
@@ -293,9 +300,9 @@ function summary<T>(query: string, valid: (value: T) => boolean) {
       // Don't invent rankings or attribute fictional work to real people.
     } finally {
       window.clearTimeout(timeout);
-      summaryInFlight--;
-      updateStatus({
-        refreshing: inFlight > 0 || summaryInFlight > 0,
+      activeRequests--;
+      updateStatus(scope, {
+        refreshing: activeRequests > 0,
         ...(ok ? { updatedAt: Date.now() } : {}),
       });
     }
@@ -342,8 +349,8 @@ function summary<T>(query: string, valid: (value: T) => boolean) {
   };
 }
 
-const ranking = summary<Prompter[]>("prompters=1", Array.isArray);
-const network = summary<FactoryNetwork>("network=1", data =>
+const ranking = summary<Prompter[]>("prompters", "prompters=1", Array.isArray);
+const network = summary<FactoryNetwork>("network", "network=1", data =>
   Array.isArray(data.humans) && Array.isArray(data.nodes) && Array.isArray(data.edges) && !!data.totals);
 
 /** Trigger an immediate refresh of the World Feed and any active summary views, throttled to once per 5s. */

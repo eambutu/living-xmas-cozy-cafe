@@ -64,7 +64,7 @@ function Prompters() {
   const ranked = rank(people ?? [], sort);
   return (
     <section className="factory-prompters" aria-label="Top prompters">
-      <div className="factory-panel-refresh"><FeedRefreshControl /></div>
+      <div className="factory-panel-refresh"><FeedRefreshControl scope="prompters" /></div>
       <p className="menu-note">Recent submissions (up to 1,000) by public display name or GitHub author. Select a name to see shipped ideas.</p>
       {!ranked.length ? (
         <p className="menu-aside mt-5" role="status">
