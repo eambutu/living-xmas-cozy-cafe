@@ -577,7 +577,7 @@ test("parseReportGeneratedAt extracts generatedAt from rendered report and rejec
   );
 });
 
-test("shouldThrottleRun throttles workflow_run within 10 minutes and bypasses workflow_dispatch/schedule/dry-run", async () => {
+test("shouldThrottleRun throttles workflow_run within 3 minutes and bypasses workflow_dispatch/schedule/dry-run", async () => {
   const makeApi = (generatedAtIso, authorLogin = "github-actions") => {
     let calls = 0;
     const body = generatedAtIso
@@ -609,10 +609,10 @@ test("shouldThrottleRun throttles workflow_run within 10 minutes and bypasses wo
     return { api, getCalls: () => calls };
   };
 
-  assert.equal(DEFAULT_WORKFLOW_RUN_THROTTLE_MS, 600_000);
+  assert.equal(DEFAULT_WORKFLOW_RUN_THROTTLE_MS, 180_000);
 
-  // Fresh report (4m ago) on workflow_run -> throttled
-  const fresh = makeApi(new Date(now - 4 * 60_000).toISOString());
+  // Fresh report (2m ago) on workflow_run -> throttled
+  const fresh = makeApi(new Date(now - 2 * 60_000).toISOString());
   const freshResult = await shouldThrottleRun({
     api: fresh.api,
     repo: "eambutu/living-xmas-cozy-cafe",
@@ -624,7 +624,7 @@ test("shouldThrottleRun throttles workflow_run within 10 minutes and bypasses wo
   assert.equal(freshResult.issueNumber, 242);
   assert.equal(fresh.getCalls(), 1);
 
-  // Boundary: exactly 10m ago (600,000ms) on workflow_run -> NOT throttled
+  // Boundary: exactly 3m ago (180,000ms) on workflow_run -> NOT throttled
   const boundary = makeApi(new Date(now - DEFAULT_WORKFLOW_RUN_THROTTLE_MS).toISOString());
   const boundaryResult = await shouldThrottleRun({
     api: boundary.api,
@@ -635,6 +635,18 @@ test("shouldThrottleRun throttles workflow_run within 10 minutes and bypasses wo
   assert.equal(boundaryResult.throttled, false);
   assert.equal(boundaryResult.reason, "stale");
   assert.equal(boundary.getCalls(), 1);
+
+  // Older report (4m ago) on workflow_run -> NOT throttled under 3m window
+  const fourMinAgo = makeApi(new Date(now - 4 * 60_000).toISOString());
+  const fourMinResult = await shouldThrottleRun({
+    api: fourMinAgo.api,
+    repo: "eambutu/living-xmas-cozy-cafe",
+    eventName: "workflow_run",
+    now,
+  });
+  assert.equal(fourMinResult.throttled, false);
+  assert.equal(fourMinResult.reason, "stale");
+  assert.equal(fourMinAgo.getCalls(), 1);
 
   // Bypass: workflow_dispatch, schedule, and dry-run never throttle and make 0 API calls
   for (const opts of [
@@ -932,5 +944,6 @@ test("factory-health.yml triggers on Merge Train and Production Release Train co
   assert.match(workflowText, /github\.event\.workflow_run\.name == 'Production Release Train'/);
   assert.match(workflowText, /github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(workflowText, /github\.event\.workflow_run\.repository\.full_name == github\.repository/);
+  assert.match(workflowText, /cron:\s*'\*\/5 \* \* \* \*'/);
   assert.match(workflowText, /GITHUB_EVENT_NAME:\s*\$\{\{\s*github\.event_name\s*\}\}/);
 });

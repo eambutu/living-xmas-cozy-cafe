@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { defineInteractable, MenuSheet, useWorldFeed, type InteractableOverlayProps } from "@sdk";
 import { feedSource } from "../world-feed/factory";
 import { factoryHealth } from "../world-feed/health";
+import { FeedRefreshControl } from "../world-feed/FeedControls";
 import { HealthPanel } from "../world-feed/HealthPanel";
 import { monitorPlacement, SideMonitor } from "../world-feed/SideMonitor";
 import "../world-feed/board.css";
@@ -50,6 +51,7 @@ function HealthOverlay({ onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   return (
     <MenuSheet title="Factory Health" eyebrow={feedSource(feed)} onClose={onClose}>
+      <div className="factory-panel-refresh"><FeedRefreshControl /></div>
       <HealthPanel feed={feed} />
     </MenuSheet>
   );
