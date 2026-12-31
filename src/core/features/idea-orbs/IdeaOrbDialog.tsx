@@ -1,22 +1,38 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { MenuAction } from "@/sdk/Menu";
 import { useWorldContext } from "../../WorldContext";
-import { formatIdeaAge } from "./ideas";
+import { IdeaByline } from "./IdeaByline";
+import { outcomeKey } from "./ideas";
+import { markOutcomeSeen } from "./seenOutcomes";
 import { setSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
 function closeAndRestoreFocus(ideaNumber: number) {
   setSelectedIdea(null);
   requestAnimationFrame(() => {
-    const orb = document.querySelector<HTMLElement>(`[data-idea-orb="${ideaNumber}"]`);
+    const orb = document.querySelector<HTMLElement>(`[data-idea-orb="${ideaNumber}"]`)
+      ?? document.querySelector<HTMLElement>("[data-idea-orb]");
     orb?.focus({ preventScroll: true });
   });
 }
 
 export function IdeaOrbDialog() {
-  const idea = useSelectedIdea();
+  const selection = useSelectedIdea();
+  const idea = selection?.idea;
   const { nowTick } = useWorldContext();
   const card = useRef<HTMLElement>(null);
+  const outcome = idea && outcomeKey(idea);
+
+  useEffect(() => {
+    if (!outcome) return;
+    const viewed = () => {
+      if (!document.hidden) markOutcomeSeen(outcome);
+    };
+    viewed();
+    document.addEventListener("visibilitychange", viewed);
+    return () => document.removeEventListener("visibilitychange", viewed);
+  }, [outcome]);
 
   useEffect(() => {
     if (!idea) return;
@@ -41,10 +57,10 @@ export function IdeaOrbDialog() {
     };
   }, [idea]);
 
-  if (!idea) return null;
+  if (!selection || !idea) return null;
 
-  const now = Math.max(nowTick, idea.created);
-  const ageLabel = formatIdeaAge(now - idea.created);
+  const { ideas } = selection;
+  const index = ideas.indexOf(idea);
   const fullText = idea.fullText ?? idea.text;
 
   return (
@@ -59,7 +75,7 @@ export function IdeaOrbDialog() {
         <div className="min-w-0 flex-1">
           <div className="menu-caption text-[#f4ce88]">Visitor Idea · #{idea.number}</div>
           <h2 className="font-serif text-base leading-snug font-semibold tracking-tight">
-            Change requested by <bdi>{idea.by}</bdi>, {ageLabel}
+            <IdeaByline idea={idea} age={nowTick - idea.created} />
           </h2>
         </div>
         <button
@@ -75,11 +91,19 @@ export function IdeaOrbDialog() {
           </svg>
         </button>
       </div>
-      <div tabIndex={0} className="menu-paper min-h-0 flex-1 overflow-y-auto overscroll-contain !pt-3.5 !pb-4">
+      <div key={idea.number} tabIndex={0} className="menu-paper min-h-0 flex-1 overflow-y-auto overscroll-contain !pt-3.5 !pb-4">
         <p dir="auto" className="wrap-anywhere text-sm leading-relaxed text-[#40261b]">
           {fullText}
         </p>
       </div>
+      {ideas.length > 1 && (
+        <MenuAction
+          className="mx-3 mb-3 !min-h-11"
+          onClick={() => setSelectedIdea({ idea: ideas[(index + 1) % ideas.length], ideas })}
+        >
+          Next idea · {index + 1} of {ideas.length}
+        </MenuAction>
+      )}
     </section>
   );
 }

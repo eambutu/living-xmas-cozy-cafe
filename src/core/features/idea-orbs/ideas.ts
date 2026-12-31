@@ -1,18 +1,21 @@
 import { cleanIdeaTitle } from "@/sdk/factoryNotifications";
 import { prompterName } from "@/sdk/intake";
 import type { Vec3 } from "@/sdk/types";
-import type { WorldFeed } from "@/sdk/worldFeed";
+import type { RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
 import { canStand, type Floor } from "../../floor";
 
 export const orbLimit = 4;
-const lifetime = 60 * 60_000;
 
 export function formatIdeaAge(ageMs: number): string {
   if (!Number.isFinite(ageMs) || ageMs < 1000) return "just now";
   const seconds = Math.floor(ageMs / 1000);
   if (seconds < 60) return seconds === 1 ? "1 second ago" : `${seconds} seconds ago`;
   const minutes = Math.floor(seconds / 60);
-  return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+  if (minutes < 60) return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day ago" : `${days} days ago`;
 }
 
 export interface RecentIdea {
@@ -21,7 +24,14 @@ export interface RecentIdea {
   fullText?: string;
   by: string;
   created: number;
+  status: RoadmapItem["status"];
+  closedAt?: string;
   origin?: Vec3;
+}
+
+export function outcomeKey(idea: RecentIdea) {
+  if (idea.status !== "Shipped" && idea.status !== "Declined") return null;
+  return `${idea.number}:${idea.status}:${idea.closedAt ?? ""}`;
 }
 
 // A wisp is just an animation. Never infer authorship from the nearby avatar
@@ -32,14 +42,14 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
     for (const issue of feed.issues) {
       const preview = ideas.get(issue.number);
       ideas.delete(issue.number);
-      if (!issue.labels.includes("intake") || issue.hideIdeaPreview || issue.status === "Declined" ||
+      if (!issue.labels.includes("intake") || issue.hideIdeaPreview ||
           issue.labels.some(label => /^(invalid|review:needed)$/i.test(label)) ||
           !issue.createdAt) continue;
       const text = cleanIdeaTitle(issue.title).trim();
       if (!text || text === issue.title) continue;
-      const fullText = issue.ideaText ?? preview?.fullText;
+      const fullText = issue.status === "Declined" ? undefined : issue.ideaText ?? preview?.fullText;
       ideas.set(issue.number, {
-        number: issue.number, text,
+        number: issue.number, text, status: issue.status, closedAt: issue.closedAt,
         ...(fullText ? { fullText } : {}),
         created: Date.parse(issue.createdAt),
         by: preview?.by ?? prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author) ?? "Guest",
@@ -48,9 +58,8 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
     }
   }
   return [...ideas.values()]
-    .filter(idea => idea.created <= now && now - idea.created < lifetime)
-    .sort((a, b) => b.created - a.created || b.number - a.number)
-    .slice(0, orbLimit);
+    .filter(idea => idea.created <= now)
+    .sort((a, b) => b.created - a.created || b.number - a.number);
 }
 
 // Try the wisp's usual landing spots first; keep repeated drops distinct.
