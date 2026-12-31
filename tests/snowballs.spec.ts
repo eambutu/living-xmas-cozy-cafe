@@ -11,6 +11,14 @@ import { hoverPoint, observeWorld, project } from "./world";
 
 test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
+// Pin Date.now() without installing Playwright's fake clock, whose unthrottled
+// 16ms requestAnimationFrame catch-up loop floods SwiftShader during room switches.
+async function setWallTime(page: Page, time: number) {
+  await page.evaluate((t) => {
+    Date.now = () => t;
+  }, time);
+}
+
 async function snowyRoom(
   page: Page,
   room: string,
@@ -75,15 +83,15 @@ test("tap to pick up, aim, throw, see the shared flight and splat, and stay acti
   ]);
   // A software-rendered frame can outlast the entire flight. Step through both phases.
   const at = Date.now();
-  await page.clock.setFixedTime(at + 300);
+  await setWallTime(page, at + 300);
   send({ type: "snowball", senderId: "me", targetId: "jun", from: [-0.9, 0, 1.6], at });
   await page.waitForFunction(() => window.cafeScene.getObjectByName("snowball")?.visible);
-  await page.clock.setFixedTime(at + 800);
+  await setWallTime(page, at + 800);
   await page.waitForFunction(() => {
     const splat = window.cafeScene.getObjectByName("snowball-splat");
     return !!splat?.visible && splat.position.x === window.cafeScene.getObjectByName("jun")?.position.x;
   });
-  await page.clock.setFixedTime(at + 3_100);
+  await setWallTime(page, at + 3_100);
   await expect(toss).toHaveCount(0);
   await expect(pile).toHaveAttribute("aria-keyshortcuts", "E");
   await page.keyboard.press("e");
@@ -282,13 +290,13 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
   await page.goto("/?room=town-square");
   await page.waitForFunction(() => window.cafeScene?.getObjectsByProperty("name", "snowball-pile").length === 2);
   now = Date.now();
-  await page.clock.setFixedTime(now);
+  await setWallTime(page, now);
 
   // Pick up in Town Square and switch to Cozy Tavern via the room menu (touch-friendly path).
   await page.getByRole("button", { name: "Pick up snowball" }).tap();
   await expect(page.getByRole("button", { name: "Aim snowball" })).toBeVisible();
   now += 3_000;
-  await page.clock.setFixedTime(now);
+  await setWallTime(page, now);
   await page.getByRole("button", { name: /^Menu/ }).tap();
   await page.getByRole("navigation", { name: "Switch room" }).getByText("Rooms").tap();
   await page.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: /Tavern/i }).tap();
@@ -318,13 +326,13 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
   }, actor);
 
   // Both self and peer ("jun") visibly shrink and drip as time advances in the warm Tavern.
-  await expect.poll(async () => (await snowballMetrics("local-player")).visible).toBe(true);
-  await expect.poll(async () => (await snowballMetrics("jun")).visible).toBe(true);
+  await expect.poll(async () => (await snowballMetrics("local-player")).visible, { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => (await snowballMetrics("jun")).visible, { timeout: 15_000 }).toBe(true);
   const initialSelf = await snowballMetrics("local-player");
   const initialPeer = await snowballMetrics("jun");
 
   // Advance 14s in the warm Tavern (1.5x melt rate): both snowballs shrink & show melt drips.
-  await page.clock.setFixedTime(tavernJoinedAt + 14_000);
+  await setWallTime(page, tavernJoinedAt + 14_000);
   await expect
     .poll(async () => (await snowballMetrics("local-player")).scaleY, { timeout: 15_000 })
     .toBeLessThan(initialSelf.scaleY * 0.72);
@@ -343,13 +351,13 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
 
   // Shared flight & splat work in the Tavern too.
   const thrownAt = tavernJoinedAt + 14_000;
-  await page.clock.setFixedTime(thrownAt + 200);
+  await setWallTime(page, thrownAt + 200);
   sockets.get("tavern")?.({
     type: "snowball", senderId: "me", targetId: "jun", from: [0, 0, 2], at: thrownAt,
   });
   await page.waitForFunction(() => window.cafeScene.getObjectByName("snowball")?.visible, null, { timeout: 10_000 });
   const splatAt = thrownAt + 1_000;
-  await page.clock.setFixedTime(splatAt + 800);
+  await setWallTime(page, splatAt + 800);
   sockets.get("tavern")?.({
     type: "snowball", senderId: "jun", targetId: "me", from: [0.8, 0, 2.2], at: splatAt,
   });
@@ -360,8 +368,8 @@ test("carrying a snowball into another room keeps it throwable and melts visibly
   );
 
   // Once time passes Jun's snowballMeltsAt (tavernJoinedAt + 20_000), Jun's snowball melts away cleanly.
-  await page.clock.setFixedTime(tavernJoinedAt + 21_000);
-  await expect.poll(async () => (await snowballMetrics("jun")).visible).toBe(false);
+  await setWallTime(page, tavernJoinedAt + 21_000);
+  await expect.poll(async () => (await snowballMetrics("jun")).visible, { timeout: 15_000 }).toBe(false);
   expect((await snowballMetrics("jun")).dripsVisible).toBe(false);
 
   // Participants in the Tavern has no Snowball play opt-out switch.
