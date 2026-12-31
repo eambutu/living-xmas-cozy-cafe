@@ -242,6 +242,7 @@ function mockFeed(page: Page, issues: typeof sampleFeed.issues, relativeAgesMs?:
 }
 
 test("guests can hover, focus, and click a public idea orb to read the full text without exposing contact or receipt details", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 720 });
   const now = Date.now();
   const longIdea = "Let guests fold paper cranes by the fireplace and hang them on a cedar bough above the hearth so everyone can admire the flock together.";
   const snippet = "Let guests fold paper cranes by the fireplace and hang them on a cedar bough…";
@@ -275,8 +276,10 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(orbLabel).toBeHidden();
   await expect(card).toBeVisible();
   await expect(card).toContainText("Change requested by Juniper, 2 minutes ago · Intake");
-  await expect(card).toContainText("Click to read full idea");
+  await expect(card).not.toContainText(/click to/i);
   await expect(card).not.toContainText(/private|deadbeef|tavern|factory/i);
+  const expand = card.locator("svg");
+  await expect(expand).toHaveCSS("opacity", "0");
   await page.screenshot({ path: "smoke-screenshots/recent-idea-orbs.png" });
   await page.mouse.move(1, 1);
   await expect(card).toBeHidden();
@@ -305,11 +308,51 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(orbLabel).toBeVisible();
   await expect(secondOrbLabel).toBeVisible();
 
-  await orb.click();
+  await orb.hover();
+  await expect(card).toBeVisible();
+  const box = (await card.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await expect(expand).toHaveCSS("opacity", "1");
+  await expect(card).toHaveCSS("cursor", "pointer");
+  await expect(orbLabel).toBeHidden();
+  await page.screenshot({ path: "smoke-screenshots/idea-preview-hover.png" });
+  await card.click();
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(longIdea);
+  await expect(card).toBeHidden();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
   await expect(orb).toBeFocused();
+});
+
+test("an overlapping preview cannot take a neighboring orb's click or mark its own idea read", async ({ page }) => {
+  const now = Date.now();
+  await mockFeed(page, [
+    visitor(1, now - 10_000, "Leave milk for the café cat."),
+    visitor(2, now - 20_000),
+    { ...visitor(3, now - 30_000), status: "Shipped", state: "closed" },
+  ]);
+  await page.setViewportSize({ width: 960, height: 720 });
+  await observeWorld(page);
+  await page.goto("/?style=2");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeScene);
+  const lower = page.getByRole("button", { name: "Inspect idea #3 by Guest" });
+  const neighbor = page.getByRole("button", { name: "Inspect idea #1 by Guest" });
+  await lower.hover();
+  const preview = page.getByRole("tooltip").filter({ hasText: "Shipped" });
+  await expect(preview).toBeVisible();
+  const box = (await neighbor.boundingBox())!;
+  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  expect(await preview.evaluate((element, point) => {
+    const rect = element.getBoundingClientRect();
+    return point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom;
+  }, center)).toBe(true);
+  await page.mouse.click(center.x, center.y);
+  const dialog = page.getByRole("dialog", { name: "Idea #1 by Guest" });
+  await expect(dialog).toContainText("Leave milk for the café cat.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(lower).toBeVisible();
 });
 
 test("only reading a final status retires that orb, including after reload", async ({ page }) => {
