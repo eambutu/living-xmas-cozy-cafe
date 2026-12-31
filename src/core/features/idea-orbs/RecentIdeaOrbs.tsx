@@ -5,13 +5,14 @@ import { AdditiveBlending, Vector3, type Camera, type Group, type Object3D } fro
 import { falloff } from "@/sdk/model";
 import { usePainting } from "@/sdk/painting";
 import { onIdeaCreated } from "@/sdk/submitIdea";
+import { useScreenedIssues } from "@/sdk/useBookmarkedIssues";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { IdeaWisp } from "../../avatars/IdeaWisp";
 import { hudParchment } from "../../hudStyles";
 import { useWorldContext } from "../../WorldContext";
 import { IdeaByline } from "./IdeaByline";
 import { orbLimit, outcomeKey, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
-import { useSeenOutcomes } from "./seenOutcomes";
+import { trackUnread, useOrbHistory } from "./seenOutcomes";
 import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
 const point = new Vector3();
@@ -139,10 +140,9 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt, selectedGuestId, directory, players } = useWorldContext();
   const basement = activeRoom.slug === "basement";
   const anchor = basement && ideaIntake ? ideaIntake.position : activeRoom.spawnPosition;
-  const feed = useWorldFeed(!!worldFeed);
+  const live = useWorldFeed(!!worldFeed);
   const selection = useSelectedIdea();
   const selectedNumber = selection?.idea.number;
-  const seen = useSeenOutcomes();
   const [page, setPage] = useState(0);
   const [local, setLocal] = useState<RecentIdea[]>([]);
   useEffect(() => onIdeaCreated(({ number, snippet, fullText, postedAs }) => {
@@ -152,9 +152,16 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
       by: postedAs ?? "Guest", created: Date.now(),
       origin: [...localPlayer.current.position],
     };
-    setLocal(previous => [idea, ...previous].slice(0, orbLimit));
+    setLocal(previous => [idea, ...previous]);
     setPage(0);
   }), [localPlayer]);
+
+  const now = Math.max(nowTick, local[0]?.created ?? 0);
+  const { seen, pending } = useOrbHistory();
+  const missing = useScreenedIssues(live, selectedNumber && !pending.includes(selectedNumber)
+    ? [...pending, selectedNumber] : pending);
+  const feed = useMemo(() => missing.length
+    ? { ...live, issues: [...live.issues, ...missing] } : live, [live, missing]);
 
   // Keep the landing origin while the feed owns the idea, not a stale receipt
   // that could reappear as Intake when the issue rolls out of the feed.
@@ -165,12 +172,14 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
     if (synced.some((idea, index) => idea !== local[index])) setLocal(synced);
   }, [feed, local]);
 
-  const now = Math.max(nowTick, local[0]?.created ?? 0);
   const phone = useThree(state => state.size.width < 640);
   const ideas = useMemo(() => recentIdeas(feed, local, now).filter(idea => {
     const key = outcomeKey(idea);
     return !key || !seen.has(key) || idea.number === selectedNumber;
   }), [feed, local, now, seen, selectedNumber]);
+  useEffect(() => {
+    if (ideas.some(idea => !seen.has(String(idea.number)))) trackUnread(ideas);
+  }, [ideas, seen]);
   // Keep four touch-safe spots, following the dialog through the entire feed.
   const start = Math.min(page, Math.max(0, Math.ceil(ideas.length / orbLimit) - 1)) * orbLimit;
   const spots = useMemo(() => placeIdeas(ideas.slice(start, start + orbLimit), floor, anchor, phone),

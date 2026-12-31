@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { outcomeKey, type RecentIdea } from "./ideas";
 
 // Orb reads are independent of bookmarks and Factory notification dismissals.
 const storageKey = "cozy-cafe:idea-orb-outcomes:v1";
@@ -26,15 +27,36 @@ function subscribe(notify: () => void) {
   };
 }
 
-export function useSeenOutcomes() {
+// Bare issue numbers are unread. A final read replaces the number with its
+// outcome key, so a reopening or a different closure is visible again.
+export function useOrbHistory() {
   const raw = useSyncExternalStore(subscribe, read, () => "");
-  return useMemo(() => new Set(raw.split("\n")), [raw]);
+  return useMemo(() => {
+    const seen = new Set(raw.split("\n"));
+    const pending = [...seen].map(Number).filter(n => Number.isSafeInteger(n) && n > 0);
+    return { seen, pending };
+  }, [raw]);
+}
+
+export function trackUnread(ideas: RecentIdea[]) {
+  const entries = new Set(read().split("\n").filter(Boolean));
+  const size = entries.size;
+  for (const idea of ideas) {
+    const key = outcomeKey(idea);
+    if (!key || !entries.has(key)) entries.add(String(idea.number));
+  }
+  if (entries.size !== size) write(entries);
 }
 
 export function markOutcomeSeen(key: string) {
-  const entries = read().split("\n").filter(Boolean);
-  if (entries.includes(key)) return;
-  const next = [key, ...entries].join("\n");
+  const entries = new Set(read().split("\n").filter(Boolean));
+  entries.delete(key.split(":")[0]);
+  entries.add(key);
+  write(entries);
+}
+
+function write(entries: Set<string>) {
+  const next = [...entries].join("\n");
   try {
     localStorage.setItem(storageKey, next);
     fallback = undefined;

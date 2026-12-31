@@ -360,6 +360,32 @@ test("only reading a final status retires that orb, including after reload", asy
   await expect(page.getByTestId("idea-orb-label-52")).toContainText("1 day ago · Declined");
 });
 
+test("unread orbs outside the recent feed use screened lookups, not stored visitor text", async ({ page }) => {
+  test.setTimeout(75_000);
+  await page.setViewportSize({ width: 800, height: 600 });
+  const idea = visitor(71, Date.now() - 7_200_000, "Make a paper snowflake");
+  const hidden = visitor(72, Date.now() - 7_000_000);
+  await mockFeed(page, [idea, hidden]);
+  await page.route("**/api/github/feed?ids=*", route => route.fulfill({ json: { issues: [
+    { ...idea, state: "closed", status: "Shipped" },
+    { ...hidden, hideIdeaPreview: true },
+  ] } }));
+  await page.goto("/");
+  const label = page.getByTestId("idea-orb-label-71");
+  await expect(label).toContainText("Intake", { timeout: 25_000 });
+  await expect.poll(() => page.evaluate(() =>
+    localStorage.getItem("cozy-cafe:idea-orb-outcomes:v1")?.split("\n").sort())).toEqual(["71", "72"]);
+  await page.evaluate(() => sessionStorage.setItem("orb-fixture-issues", "[]"));
+  await page.reload();
+  await expect(label).toContainText("Shipped", { timeout: 25_000 });
+  await expect(page.getByTestId("idea-orb-label-72")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("cozy-cafe:bookmark-snapshots:v2"))).toBeNull();
+  await page.getByRole("button", { name: "Inspect idea #71 by Guest" }).click();
+  await expect(page.getByTestId("idea-orb-dialog")).toContainText("Shipped");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /Inspect idea #/ })).toHaveCount(0);
+});
+
 test.describe("touch idea inspection", () => {
   test.use({ hasTouch: true });
   test("guests can reach older outcomes beyond four spots and dismiss only the one read", async ({ page }) => {
