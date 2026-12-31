@@ -33,6 +33,8 @@ export const ROOM_SWITCH_CODE = 4002;
 export const CONNECTION_TIMEOUT_CODE = 4000;
 export const ROOM_JOIN_TIMEOUT_MS = 15_000;
 export const SOCKET_BACKOFF = {
+  // Initial WebGL shader compilation can block the main thread past partysocket's 4s default.
+  connectionTimeout: ROOM_JOIN_TIMEOUT_MS,
   minReconnectionDelay: 3000,
   maxReconnectionDelay: 30_000,
   reconnectionDelayGrowFactor: 2,
