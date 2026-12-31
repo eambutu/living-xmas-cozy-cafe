@@ -1,6 +1,6 @@
 import { useCallback, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { MathUtils, type Group, type Mesh } from "three";
+import { MathUtils, type Group, type Mesh, type Object3D } from "three";
 import { Scenery, useDeploymentRevision, type Model } from "@sdk";
 import type { Stop } from "./mail";
 import { blueprint, robotHead, slots } from "./workshop";
@@ -31,10 +31,18 @@ const projections = {
   building: geometry("building"), review: geometry("review"), merged: geometry("merged"), declined: geometry("declined"),
 };
 
+// Three traverses invisible branches unless their group raycast returns false.
+function raycastVisible(this: Group) {
+  for (let node: Object3D | null = this.parent; node; node = node.parent) {
+    if (!node.visible) return false;
+  }
+  return this.visible;
+}
+
 export function Projection({ id }: { id: Stop }) {
   const globe = id === "intake" || id === "triage";
   return (
-    <group position-y={globe ? 0.56 : 0}>
+    <group position-y={globe ? 0.56 : 0} raycast={raycastVisible}>
       <Scenery build={projections[id]} shadows={false} />
       {!globe && id !== "merged" && id !== "ready" && (
         <mesh position-y={0.48}>
@@ -203,7 +211,7 @@ function Workstation({ id, index, active, work, receiving }: {
         </group>
       )}
       {active && (
-        <group ref={scan} name={"scanner:" + id}>
+        <group ref={scan} name={"scanner:" + id} raycast={raycastVisible}>
           <mesh rotation-x={Math.PI / 2}>
             <torusGeometry args={[0.74, 0.018, 5, 24]} />
             <meshBasicMaterial color={mint} />

@@ -643,6 +643,16 @@ test.describe("factory floor on a phone", () => {
     }
     await visitFactory(page, feed);
     const point = await modelPoint(page, "parcel:idea-64", 0.48);
+    // Reproduce an overlapping, hidden projection without depending on the transfer frame.
+    await page.evaluate(() => {
+      const parcel = window.cafeScene.getObjectByName("parcel:idea-64")!;
+      const hidden = window.cafeScene.getObjectByName("parcel:idea-71")!.getObjectByName("projection:building")!;
+      const center = parcel.localToWorld(parcel.position.clone().set(0, 0.48, 0));
+      hidden.position.copy(hidden.parent!.worldToLocal(center.lerp(window.cafeCamera.position, 0.15)));
+      hidden.position.y -= 0.48;
+      hidden.visible = false;
+      hidden.updateMatrixWorld();
+    });
     const session = await page.context().newCDPSession(page);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     const preview = page.getByRole("tooltip");
