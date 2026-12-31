@@ -78,11 +78,11 @@ export async function pauseBeforeWalking(page: Page) {
 // 16ms timer that floods SwiftShader with queued WebGL frames and stalls screenshots.
 export async function installPausedClock(page: Page) {
   const [perf, now] = await page.evaluate(() => [performance.now(), Date.now()]);
-  const origin = now - Math.ceil(perf);
-  await page.clock.install({ time: origin });
-  await page.clock.setFixedTime(origin);
-  await page.clock.pauseAt(now + 1000);
-  await page.clock.setSystemTime(now + 1000);
+  const target = now + Math.ceil(perf) + 1000;
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.clock.pauseAt(target);
+  await page.clock.setSystemTime(target);
   const needsSync = await page.evaluate(() => {
     const scene = window.cafeScene;
     if (!scene) return false;
