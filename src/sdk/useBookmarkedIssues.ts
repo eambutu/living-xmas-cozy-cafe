@@ -276,10 +276,14 @@ function useIssueLookup(
   const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const savedKey = saved.join(",");
   // Bookmark owners also consume results fetched first by another subscriber.
-  const bookmarkVersion = snapshots ? lookupVersion : 0;
+  const bookmarks = snapshots !== null;
+  const bookmarkVersion = bookmarks ? lookupVersion : 0;
 
   useEffect(() => {
     if (feed.sampleIssues) return;
+    // A storage event should update readers, not write this tab's older
+    // result back to the other tab. Reconcile only on feed or lookup changes.
+    const savedSnapshots = bookmarks ? parseBookmarkSnapshots(readRawSnapshots()) : null;
     const savedIds = savedKey ? savedKey.split(",").map(Number) : [];
     const savedSet = new Set(savedIds);
     // A receipt can participate in live lookup without becoming a persisted snapshot.
@@ -300,7 +304,7 @@ function useIssueLookup(
       } else {
         const cached = (lookupStore.checkedUntil.get(id) ?? 0) > Date.now()
           ? lookupStore.items.get(id) : undefined;
-        const snapshot = snapshots?.get(id);
+        const snapshot = savedSnapshots?.get(id);
         if (cached && (!snapshot || cached.updatedAt >= snapshot.updatedAt)) {
           if (cached.state === "closed" && cached.status === "Shipped") shipped.push(cached);
           else if (snapshot) reopened.push(id);
@@ -310,11 +314,11 @@ function useIssueLookup(
     }
 
     if (clearedStaleLookup) notifyLookup();
-    if (snapshots) syncSnapshots(shipped, reopened, savedSet);
+    if (bookmarks) syncSnapshots(shipped, reopened, savedSet);
     if (missing.length) {
-      void fetchMissingIssues(missing, snapshots ? savedSet : null, background);
+      void fetchMissingIssues(missing, bookmarks ? savedSet : null, background);
     }
-  }, [feed, savedKey, snapshots, temporaryIssue, background, bookmarkVersion]);
+  }, [feed, savedKey, bookmarks, temporaryIssue, background, bookmarkVersion]);
 
   return useMemo(() => {
     void lookupVersion;

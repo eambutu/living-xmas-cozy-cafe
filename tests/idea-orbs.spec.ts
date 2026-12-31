@@ -421,6 +421,23 @@ test("a refreshed orb clears a shipped bookmark when the idea reopens", async ({
     JSON.parse(localStorage.getItem("cozy-cafe:bookmark-snapshots:v2") ?? "{}")[73]?.status);
   await expect(label).toContainText("Shipped", { timeout: 20_000 });
   await expect.poll(snapshot, { timeout: 15_000 }).toBe("Shipped");
+  // Another tab cleared its snapshot. This tab must not echo its cached
+  // result back in response to that storage event.
+  const saved = await page.evaluate(async () => {
+    const key = "cozy-cafe:bookmark-snapshots:v2";
+    const saved = localStorage.getItem(key)!;
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue: saved }));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return saved;
+  });
+  expect(await snapshot()).toBeUndefined();
+  await page.evaluate(saved => {
+    const key = "cozy-cafe:bookmark-snapshots:v2";
+    localStorage.setItem(key, saved);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: saved }));
+  }, saved);
+  expect(await snapshot()).toBe("Shipped");
   await page.evaluate(() => {
     sessionStorage.reopened = "yes";
     const now = Date.now;
