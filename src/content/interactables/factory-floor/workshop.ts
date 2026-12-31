@@ -49,11 +49,22 @@ export function workshop(m: Model) {
     m.add("box", steel, [2.4, 0.012, z], [31, 0.018, 0.17]);
     m.add("glow", "#73e4cf", [2.4, 0.024, z], [31, 0.01, 0.036]);
   }
-  for (let i = -12; i < 18; i += 2) {
+  function arrow(x: number, color: string) {
     for (const s of [-1, 1]) {
-      m.add("box", brass, [i, 0.021, 3.9 + s * 0.15], [0.1, 0.014, 0.41], [0, -s * 0.67, 0]);
+      m.add("box", color, [x, 0.021, s * 0.15], [0.1, 0.014, 0.41], [0, -s * 0.67, 0]);
     }
   }
+  m.group([0, 0, 3.9], 0, () => {
+    for (let i = -12; i < 18; i += 2) arrow(i, brass);
+    // A violet spur peels off the brass build route toward the return bot.
+    const fork = (bays.intake.x + bays.declined.x) / 2;
+    const violet = "#dec9ff";
+    m.add("box", brass, [fork, 0.02, 0], [1.65, 0.014, 0.07]);
+    m.group([fork, 0, 0], -Math.PI / 4, () => {
+      m.add("box", violet, [0.72, 0.035, 0], [1.44, 0.014, 0.07]);
+      arrow(1.35, violet);
+    });
+  });
   for (let j = 0; j < 24; j++) {
     m.group([0, 0.018, 7.06], j * Math.PI / 12, () => {
       m.add("box", "#bd8047", [0, 0, 1.71], [0.424, 0.01, 0.036]);

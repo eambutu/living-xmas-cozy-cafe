@@ -2,7 +2,7 @@ import { prompterKey, prompterName, type Change, type FactoryNetwork, type Roadm
 
 export type Feed = ReturnType<typeof useWorldFeed>;
 const active = ["Needs Fix", "Checks pending", "Open PR", "Building", "Ready / In Review"] as const;
-export const stages = ["Intake", "Blocked", "Queued", "Building", "Open PR", "Checks pending", "Needs Fix", "Ready / In Review", "Shipped", "Declined"] as const;
+export const stages = ["Intake", "Declined", "Blocked", "Queued", "Building", "Open PR", "Checks pending", "Needs Fix", "Ready / In Review", "Shipped"] as const;
 export type Stage = typeof stages[number];
 
 export function feedSource(feed: Feed) {

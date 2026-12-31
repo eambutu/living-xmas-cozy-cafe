@@ -10,6 +10,11 @@ const arc = 0.96;
 const width = 1728;
 const height = 600;
 
+const countSlots: Record<Stage, [number, number]> = {
+  Intake: [0, 0], Queued: [1, 0], Building: [2, 0], "Open PR": [3, 0], "Checks pending": [4, 0],
+  Declined: [0, 1], Blocked: [1, 1], "Needs Fix": [2, 1], "Ready / In Review": [3, 1], Shipped: [4, 1],
+};
+
 export const wallObstacles = Array.from({ length: 9 }, (_, i) => {
   const x = (i - 4) * 0.94;
   return { x, z: WALL_RADIUS - Math.sqrt(WALL_RADIUS ** 2 - x ** 2) - 0.18, width: 0.95, depth: 0.98 };
@@ -43,19 +48,26 @@ function display(feed: Feed) {
     c.font = "bold 27px monospace";
     c.fillText("DEVIN WORLD FEED · " + feedSource(feed).toUpperCase(), 55, 119, 510);
 
+    // The intake line continues to Queued or turns back into the return bay.
+    c.lineWidth = 4;
+    c.strokeStyle = stageColors.Declined;
+    c.stroke(new Path2D("M832 47 V103 H807 M817 93 L807 103 L817 113"));
+    c.strokeStyle = stageColors.Queued;
+    c.stroke(new Path2D("M806 47 H856 M846 37 L856 47 L846 57"));
     c.textAlign = "center";
-    stages.forEach((stage, index) => {
-      const x = 610 + index % 5 * 214;
-      const y = 23 + Math.floor(index / 5) * 56;
+    stages.forEach(stage => {
+      const [column, row] = countSlots[stage];
+      const x = 610 + column * 200 + (column ? 54 : 0);
+      const y = 23 + row * 56;
       const color = stageColors[stage];
       c.fillStyle = color + "1c";
       c.beginPath();
-      c.roundRect(x, y, 204, 48, 10);
+      c.roundRect(x, y, 190, 48, 10);
       c.fill();
       c.fillStyle = color;
       c.font = "bold 30px sans-serif";
       const label = stage === "Ready / In Review" ? "In Review" : stage === "Checks pending" ? "Pending" : stage;
-      c.fillText(lanes[stage].length + " " + label, x + 102, y + 35, 182);
+      c.fillText(lanes[stage].length + " " + label, x + 95, y + 35, 174);
     });
     c.textAlign = "left";
     if (!rows.length) {

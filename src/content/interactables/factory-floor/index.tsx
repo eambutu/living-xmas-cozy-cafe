@@ -299,13 +299,26 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
     return mail.concat(outbound);
   });
   const mail = stock[stops.indexOf(selected)];
+  const options = new Map(stops.map((stop, index) => [
+    stop.id, <option key={stop.id} value={stop.id}>{stop.name} · {stock[index].length}</option>,
+  ]));
   const returnTo = "/?open=factory-floor&station=" + selected.id;
   return (
     <MenuSheet title="Tavern Factory" eyebrow={feedSource(feed)} onClose={onClose}>
       <label className="menu-caption" htmlFor="mail-stop">Construction zone</label>
       <select id="mail-stop" className="mt-1 mb-2 min-h-11 w-full rounded border border-[#a17b53] bg-[#fff8e7] px-2 font-bold"
         value={selected.id} onChange={event => setSelected(stops.find(stop => stop.id === event.target.value)!)}>
-        {stops.map((stop, index) => <option key={stop.id} value={stop.id}>{stop.name} · {stock[index].length}</option>)}
+        <optgroup label="Idea screening">
+          {options.get("intake")}
+          {options.get("triage")}
+          {options.get("declined")}
+        </optgroup>
+        <optgroup label="Build & ship">
+          {options.get("ready")}
+          {options.get("building")}
+          {options.get("review")}
+          {options.get("merged")}
+        </optgroup>
       </select>
       <p className="menu-note">{selected.note}</p>
       <MenuRule>{selected.prop} · {mail.length}</MenuRule>

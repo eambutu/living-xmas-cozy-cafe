@@ -90,6 +90,9 @@ test("factory floor leaves the former signpost clear and each machine reachable 
     .toBeGreaterThan(line.interactionRadius!);
   expect(line.stations).toHaveLength(7);
   expect(line.colliders).toHaveLength(8); // Seven pads and the rear wall clearance.
+  expect(bays.declined.z).toBe(bays.intake.z);
+  expect(bays.declined.x).toBeGreaterThan(bays.intake.x);
+  expect(bays.declined.x).toBeLessThanOrEqual(bays.ready.x);
   // The former continuous counter is now an open cross aisle.
   for (let x = 8.5; x < room.bounds.maxX; x += 0.25) expect(canStand([x, 0, -0.4], floor)).toBe(true);
   expect(room.bounds.maxX).toBeGreaterThan(38);
@@ -347,10 +350,14 @@ test("pressing E on the declined bay shows the decline reason and opens issue co
   await page.waitForFunction(() => !!window.cafeScene.getObjectByName("parcel:idea-66"));
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
   await expect(page.getByRole("button", { name: /Inspect Declined/ })).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: "smoke-screenshots/factory-return.png" });
 
   await page.keyboard.press("e");
   const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
   await expect(sheet.getByRole("combobox")).toHaveValue("declined", { timeout: 15_000 });
+  await expect(sheet.getByRole("combobox").getByRole("option")).toHaveText([
+    "Intake · 1", "Triage · 1", "Declined · 2", "Ready · 1", "Building · 1", "PR / Review · 1", "Merged · 1",
+  ]);
 
   const picnic = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Summer picnic/ }) });
   await expect(picnic.locator("[data-decline-kind='superseded']")).toContainText("Superseded");
