@@ -5,11 +5,14 @@ import { AdditiveBlending, Vector3, type Camera, type Group, type Object3D } fro
 import { falloff } from "@/sdk/model";
 import { usePainting } from "@/sdk/painting";
 import { onIdeaCreated } from "@/sdk/submitIdea";
+import { useScreenedIssues } from "@/sdk/useBookmarkedIssues";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { IdeaWisp } from "../../avatars/IdeaWisp";
 import { hudParchment } from "../../hudStyles";
 import { useWorldContext } from "../../WorldContext";
-import { formatIdeaAge, orbLimit, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
+import { IdeaByline } from "./IdeaByline";
+import { orbLimit, outcomeKey, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
+import { trackUnread, useOrbHistory } from "./seenOutcomes";
 import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
 const point = new Vector3();
@@ -24,29 +27,32 @@ function cardPosition(object: Object3D, camera: Camera, { width, height }: { wid
   return [Math.max(inset, Math.min(width - inset, x + side)), y < 210 ? y + 94 : y - 94];
 }
 
-function labelPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }) {
+function labelPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }, side: number) {
   object.getWorldPosition(point).project(camera);
   if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return [-500, -500];
   const x = (1 + point.x) * width / 2;
   const y = (1 - point.y) * height / 2;
-  const insetX = Math.min(112, width / 2);
+  // Fan paired labels out from their landing point, leaving the orbs tappable.
+  const insetX = Math.min(106, width / 4);
+  const labelX = x + side * (width < 640 ? 28 : 80);
   const above = y >= 72;
   const topY = Math.max(28, y - 34);
   const bottomY = Math.min(height - 28, y + 34);
-  return [Math.max(insetX, Math.min(width - insetX, x)), above ? topY : bottomY];
+  return [Math.max(insetX, Math.min(width - insetX, labelX)), above ? topY : bottomY];
 }
 
-function IdeaOrb({ idea, age, interactive, selected, showLabel }: {
+function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide }: {
   idea: RecentIdea;
+  ideas: RecentIdea[];
   age: number;
   interactive: boolean;
   selected: boolean;
   showLabel: boolean;
+  labelSide: number;
 }) {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
   const [previewing, setPreviewing] = useState(false);
-  const ageLabel = formatIdeaAge(age);
   const id = "recent-idea-" + idea.number;
   const labelId = "recent-idea-label-" + idea.number;
   const highlighted = previewing || selected;
@@ -96,17 +102,18 @@ function IdeaOrb({ idea, age, interactive, selected, showLabel }: {
           onClick={e => {
             e.stopPropagation();
             setPreviewing(false);
-            toggleSelectedIdea(idea);
+            toggleSelectedIdea(idea, ideas);
           }}>✦</button>
       </Html>}
       {showGroundLabel && (
-        <Html center position-y={0.11} calculatePosition={labelPosition} zIndexRange={[4, 3]} style={{ pointerEvents: "none" }}>
+        <Html center position-y={0.11} zIndexRange={[4, 3]} style={{ pointerEvents: "none" }}
+          calculatePosition={(object, camera, size) => labelPosition(object, camera, size, labelSide)}>
           <div
             id={labelId}
             data-testid={`idea-orb-label-${idea.number}`}
             className={`${hudParchment} w-max max-w-[min(204px,48vw)] rounded-xl bg-[#fff6e4]/92 px-2.5 py-1 text-center text-[11px] leading-tight shadow-sm backdrop-blur-[2px] select-none`}
           >
-            Change requested by <strong className="font-semibold text-[#36624d]"><bdi>{idea.by}</bdi></strong>, {ageLabel}
+            <IdeaByline idea={idea} age={age} />
           </div>
         </Html>
       )}
@@ -114,7 +121,7 @@ function IdeaOrb({ idea, age, interactive, selected, showLabel }: {
         <Html center position-y={0.11} calculatePosition={cardPosition} zIndexRange={[10, 9]} style={{ pointerEvents: "none" }}>
           <div role="tooltip" id={id} className={`${hudParchment} w-[min(264px,calc(100vw-24px))] rounded-2xl px-4 py-3 text-sm leading-snug shadow-lg`}>
             <p className="mb-1 text-xs text-[#36624d]">
-              Change requested by <strong className="font-semibold"><bdi>{idea.by}</bdi></strong>, {ageLabel}
+              <IdeaByline idea={idea} age={age} />
             </p>
             <p dir="auto" className="wrap-anywhere">{idea.text}</p>
             {hasMore && <p className="mt-1.5 text-[11px] font-medium text-[#70503a]">Click to read full idea</p>}
@@ -133,37 +140,67 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt, selectedGuestId, directory, players } = useWorldContext();
   const basement = activeRoom.slug === "basement";
   const anchor = basement && ideaIntake ? ideaIntake.position : activeRoom.spawnPosition;
-  const feed = useWorldFeed(!!worldFeed);
-  const selectedIdea = useSelectedIdea();
+  const live = useWorldFeed(!!worldFeed);
+  const selection = useSelectedIdea();
+  const selectedNumber = selection?.idea.number;
+  const [page, setPage] = useState(0);
   const [local, setLocal] = useState<RecentIdea[]>([]);
   useEffect(() => onIdeaCreated(({ number, snippet, fullText, postedAs }) => {
     const idea: RecentIdea = {
-      number, text: snippet,
+      number, text: snippet, status: "intake",
       ...(fullText ? { fullText } : {}),
       by: postedAs ?? "Guest", created: Date.now(),
       origin: [...localPlayer.current.position],
     };
-    setLocal(previous => [idea, ...previous].slice(0, orbLimit));
+    setLocal(previous => [idea, ...previous]);
+    setPage(0);
   }), [localPlayer]);
 
   const now = Math.max(nowTick, local[0]?.created ?? 0);
+  const { seen, pending } = useOrbHistory();
+  const missing = useScreenedIssues(live, selectedNumber && !pending.includes(selectedNumber)
+    ? [...pending, selectedNumber] : pending);
+  const feed = useMemo(() => missing.length
+    ? { ...live, issues: [...live.issues, ...missing] } : live, [live, missing]);
+
+  // Keep the landing origin while the feed owns the idea, not a stale receipt
+  // that could reappear as Intake when the issue rolls out of the feed.
+  useEffect(() => {
+    if (feed.sampleIssues || !local.length) return;
+    const synced = local.map(idea => !idea.confirmed && feed.issues.some(issue => issue.number === idea.number)
+      ? { ...idea, confirmed: true } : idea);
+    if (synced.some((idea, index) => idea !== local[index])) setLocal(synced);
+  }, [feed, local]);
+
   const phone = useThree(state => state.size.width < 640);
-  const spots = useMemo(() => placeIdeas(recentIdeas(feed, local, now), floor, anchor, phone),
-    [feed, local, now, floor, anchor, phone]);
+  const ideas = useMemo(() => recentIdeas(feed, local).filter(idea => {
+    const key = outcomeKey(idea);
+    return !key || !seen.has(key) || idea.number === selectedNumber;
+  }), [feed, local, seen, selectedNumber]);
+  useEffect(() => {
+    // Only explicit screened results can withdraw an orb, not missing rows
+    // from the bounded feed, a failed lookup or the offline archive.
+    const visible = new Set(ideas.map(idea => idea.number));
+    const removed = feed.sampleIssues ? [] : feed.issues
+      .filter(issue => seen.has(String(issue.number)) && !visible.has(issue.number))
+      .map(issue => issue.number);
+    if (removed.length || ideas.some(idea => !seen.has(String(idea.number)))) trackUnread(ideas, removed);
+  }, [feed, ideas, seen]);
+  // Keep four touch-safe spots, following the dialog through the entire feed.
+  const start = Math.min(page, Math.max(0, Math.ceil(ideas.length / orbLimit) - 1)) * orbLimit;
+  const spots = useMemo(() => placeIdeas(ideas.slice(start, start + orbLimit), floor, anchor, phone),
+    [ideas, start, floor, anchor, phone]);
 
   useEffect(() => {
-    if (!selectedIdea) return;
-    if (activeInteractableSlug || activePortalPrompt) {
+    if (!selection) return;
+    const index = ideas.findIndex(idea => idea.number === selectedNumber);
+    if (activeInteractableSlug || activePortalPrompt || index < 0) {
       setSelectedIdea(null);
       return;
     }
-    const current = spots.find(({ idea }) => idea.number === selectedIdea.number)?.idea;
-    if (!current) {
-      setSelectedIdea(null);
-    } else if (current !== selectedIdea) {
-      setSelectedIdea(current);
-    }
-  }, [spots, selectedIdea, activeInteractableSlug, activePortalPrompt]);
+    setPage(Math.floor(index / orbLimit));
+    if (selection.ideas !== ideas) setSelectedIdea({ idea: ideas[index], ideas });
+  }, [ideas, selection, selectedNumber, activeInteractableSlug, activePortalPrompt]);
 
   useEffect(() => () => setSelectedIdea(null), []);
 
@@ -172,7 +209,7 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const guestCardOpen = !!selectedGuestId && (directory.selfId
     ? directory.guests.some(guest => guest.id === selectedGuestId)
     : !!players[selectedGuestId]);
-  const labelsVisible = interactive && !selectedIdea && !guestCardOpen;
+  const labelsVisible = interactive && !selection && !guestCardOpen;
   return (
     <>
       {wisp > 0 && <IdeaWisp key={wisp} actor={actor} floor={floor} basement={basement}
@@ -181,10 +218,12 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
         <group key={idea.number} name={"idea-orb:" + idea.number} position={position}>
           <IdeaOrb
             idea={idea}
+            ideas={ideas}
             age={now - idea.created}
             interactive={interactive}
-            selected={selectedIdea?.number === idea.number}
+            selected={selectedNumber === idea.number}
             showLabel={labelsVisible}
+            labelSide={spots.length > 1 ? Math.sign(position[0] - (idea.origin ?? anchor)[0]) : 0}
           />
         </group>
       ))}

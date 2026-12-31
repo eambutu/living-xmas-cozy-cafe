@@ -186,7 +186,7 @@ function subscribeLookup(notify: () => void) {
   return () => { lookupStore.listeners.delete(notify); };
 }
 
-async function fetchMissingIssues(ids: number[], savedSet: Set<number>, background: boolean) {
+async function fetchMissingIssues(ids: number[], savedSet: Set<number> | null, background: boolean) {
   const now = Date.now();
   const available = (id: number) =>
     !lookupStore.inFlight.has(id) && (lookupStore.checkedUntil.get(id) ?? 0) <= Date.now();
@@ -232,7 +232,7 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>, backgrou
         for (const id of batch) {
           if (!seen.has(id) && !retryIds.has(id)) lookupStore.items.delete(id);
         }
-        if (shipped.length || reopened.length) {
+        if (savedSet && (shipped.length || reopened.length)) {
           syncSnapshots(shipped, reopened, savedSet);
         }
       } else {
@@ -260,14 +260,30 @@ async function fetchMissingIssues(ids: number[], savedSet: Set<number>, backgrou
 
 export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryIssue?: number, background = false) {
   const rawSnapshots = useSyncExternalStore(subscribeSnapshots, readRawSnapshots, () => null);
-  const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const snapshots = useMemo(() => parseBookmarkSnapshots(rawSnapshots), [rawSnapshots]);
+  return useIssueLookup(feed, saved, snapshots, background, temporaryIssue);
+}
+
+// Share screened, quota-limited lookups without reading or writing bookmark snapshots.
+export function useScreenedIssues(feed: WorldFeed, ids: number[]) {
+  return useIssueLookup(feed, ids, null, true).resolved;
+}
+
+function useIssueLookup(
+  feed: WorldFeed, saved: number[], snapshots: Map<number, RoadmapItem> | null,
+  background: boolean, temporaryIssue?: number,
+) {
+  const lookupVersion = useSyncExternalStore(subscribeLookup, () => lookupStore.version, () => 0);
   const savedKey = saved.join(",");
-  // An open board can pick up IDs released by a quota-limited background scan.
-  const interactiveVersion = background ? 0 : lookupVersion;
+  // Bookmark owners also consume results fetched first by another subscriber.
+  const bookmarks = snapshots !== null;
+  const bookmarkVersion = bookmarks ? lookupVersion : 0;
 
   useEffect(() => {
     if (feed.sampleIssues) return;
+    // A storage event should update readers, not write this tab's older
+    // result back to the other tab. Reconcile only on feed or lookup changes.
+    const savedSnapshots = bookmarks ? parseBookmarkSnapshots(readRawSnapshots()) : null;
     const savedIds = savedKey ? savedKey.split(",").map(Number) : [];
     const savedSet = new Set(savedIds);
     // A receipt can participate in live lookup without becoming a persisted snapshot.
@@ -285,17 +301,24 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryI
         if (lookupStore.items.delete(id)) clearedStaleLookup = true;
         if (live.state === "closed" && live.status === "Shipped") shipped.push(live);
         else reopened.push(id);
-      } else if (!snapshots.has(id)) {
-        missing.push(id);
+      } else {
+        const cached = (lookupStore.checkedUntil.get(id) ?? 0) > Date.now()
+          ? lookupStore.items.get(id) : undefined;
+        const snapshot = savedSnapshots?.get(id);
+        if (cached && (!snapshot || cached.updatedAt >= snapshot.updatedAt)) {
+          if (cached.state === "closed" && cached.status === "Shipped") shipped.push(cached);
+          else if (snapshot) reopened.push(id);
+        }
+        if (!snapshot) missing.push(id);
       }
     }
 
     if (clearedStaleLookup) notifyLookup();
-    syncSnapshots(shipped, reopened, savedSet);
+    if (bookmarks) syncSnapshots(shipped, reopened, savedSet);
     if (missing.length) {
-      void fetchMissingIssues(missing, savedSet, background);
+      void fetchMissingIssues(missing, bookmarks ? savedSet : null, background);
     }
-  }, [feed, savedKey, snapshots, temporaryIssue, background, interactiveVersion]);
+  }, [feed, savedKey, bookmarks, temporaryIssue, background, bookmarkVersion]);
 
   return useMemo(() => {
     void lookupVersion;
@@ -310,7 +333,7 @@ export function useBookmarkedIssues(feed: WorldFeed, saved: number[], temporaryI
     for (const id of savedIds) {
       if (inFeed.has(id)) continue;
       const lookedUp = lookupStore.items.get(id);
-      const snapshot = snapshots.get(id);
+      const snapshot = snapshots?.get(id);
       const item = snapshot && lookedUp?.status !== "Shipped" ? snapshot : (lookedUp ?? snapshot);
       if (item) resolved.push(item);
       else if (lookupStore.inFlight.has(id)) resolving = true;
