@@ -398,6 +398,39 @@ test("unread orbs outside the recent feed use screened lookups, not stored visit
   await expect(page.getByRole("button", { name: /Inspect idea #/ })).toHaveCount(0);
 });
 
+test("a refreshed orb clears a shipped bookmark when the idea reopens", async ({ page }) => {
+  test.setTimeout(75_000);
+  await page.setViewportSize({ width: 800, height: 600 });
+  await observeWorld(page);
+  const idea = visitor(73, Date.now() - 7_200_000);
+  await mockFeed(page, []);
+  await page.addInitScript(key => {
+    localStorage.setItem("cozy-cafe:idea-orb-outcomes:v1", "73");
+    localStorage.setItem(key, "[73]");
+  }, bookmarks);
+  await page.addInitScript(idea => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => input === "/api/github/feed?ids=73"
+      ? Response.json({ issues: [sessionStorage.reopened ? idea : { ...idea, state: "closed", status: "Shipped" }] })
+      : fetch(input, init);
+  }, idea);
+  await page.goto("/");
+  await page.waitForFunction(() => !!window.cafeScene);
+  const label = page.getByTestId("idea-orb-label-73");
+  const snapshot = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("cozy-cafe:bookmark-snapshots:v2") ?? "{}")[73]?.status);
+  await expect(label).toContainText("Shipped", { timeout: 20_000 });
+  await expect.poll(snapshot, { timeout: 15_000 }).toBe("Shipped");
+  await page.evaluate(() => {
+    sessionStorage.reopened = "yes";
+    const now = Date.now;
+    Date.now = () => now() + 65_000;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(label).toContainText("Intake", { timeout: 15_000 });
+  await expect.poll(snapshot).toBeUndefined();
+});
+
 test.describe("touch idea inspection", () => {
   test.use({ hasTouch: true });
   test("guests can reach older outcomes beyond four spots and dismiss only the one read", async ({ page }) => {

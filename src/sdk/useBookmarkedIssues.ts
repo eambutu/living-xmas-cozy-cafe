@@ -297,10 +297,15 @@ function useIssueLookup(
         if (lookupStore.items.delete(id)) clearedStaleLookup = true;
         if (live.state === "closed" && live.status === "Shipped") shipped.push(live);
         else reopened.push(id);
-      } else if (!snapshots?.has(id)) {
-        const cached = lookupStore.items.get(id);
-        if (cached?.state === "closed" && cached.status === "Shipped") shipped.push(cached);
-        missing.push(id);
+      } else {
+        const cached = (lookupStore.checkedUntil.get(id) ?? 0) > Date.now()
+          ? lookupStore.items.get(id) : undefined;
+        const snapshot = snapshots?.get(id);
+        if (cached && (!snapshot || cached.updatedAt >= snapshot.updatedAt)) {
+          if (cached.state === "closed" && cached.status === "Shipped") shipped.push(cached);
+          else if (snapshot) reopened.push(id);
+        }
+        if (!snapshot) missing.push(id);
       }
     }
 
