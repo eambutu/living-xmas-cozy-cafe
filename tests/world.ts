@@ -73,6 +73,36 @@ export async function pauseBeforeWalking(page: Page) {
   await page.clock.setSystemTime(now + 1000);
 }
 
+// Install and pause Playwright's fake clock after the scene is already ready.
+// Installing before navigation replaces compositor-paced rAF with an unthrottled
+// 16ms timer that floods SwiftShader with queued WebGL frames and stalls screenshots.
+export async function installPausedClock(page: Page) {
+  const [perf, now] = await page.evaluate(() => [performance.now(), Date.now()]);
+  const target = now + Math.ceil(perf) + 1000;
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
+  await page.clock.pauseAt(target);
+  await page.clock.setSystemTime(target);
+  const needsSync = await page.evaluate(() => {
+    const scene = window.cafeScene;
+    if (!scene) return false;
+    const prev = scene.onAfterRender;
+    (window as Window & { __cafeClockSynced?: boolean }).__cafeClockSynced = false;
+    scene.onAfterRender = function (...args) {
+      (window as Window & { __cafeClockSynced?: boolean }).__cafeClockSynced = true;
+      scene.onAfterRender = prev;
+      return prev.apply(this, args);
+    };
+    return true;
+  });
+  if (needsSync) {
+    await page.clock.fastForward(16);
+    await page.waitForFunction(
+      () => (window as Window & { __cafeClockSynced?: boolean }).__cafeClockSynced === true,
+    );
+  }
+}
+
 // Read the actual renderer so clicks follow the room across camera changes.
 export function observeWorld(page: Page, readyObject = "local-player") {
   return page.addInitScript((readyObject) => {
