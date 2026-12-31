@@ -82,7 +82,9 @@ function previewEvents(inspect: (event: ThreeEvent<PointerEvent>) => void, dismi
     },
     // Hold a ticket to preview it; let the station handle the tap as usual.
     onPointerDown(event: ThreeEvent<PointerEvent>) {
-      if (event.pointerType !== "mouse" && event.intersections[0]?.eventObject === event.eventObject) inspect(event);
+      const first = event.intersections[0];
+      if (event.pointerType !== "mouse" && first?.eventObject === event.eventObject &&
+          first.object === event.object && first.instanceId === event.instanceId) inspect(event);
     },
     onPointerOut(event: ThreeEvent<PointerEvent>) {
       // Fiber fires out for individual meshes, even within a single ticket.
