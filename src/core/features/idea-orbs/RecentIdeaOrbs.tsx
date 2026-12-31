@@ -105,9 +105,9 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
         <sphereGeometry args={[0.145, 16, 10]} />
         <meshLambertMaterial color="#ffcf72" emissive={highlighted ? "#ffda84" : "#c07025"} />
       </mesh>
-      {/* Keep neighboring orb targets above the open preview, even during the leave delay. */}
-      {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}
-        wrapperClass={previewNumber === null ? "idea-orb" : previewing ? "z-10!" : "z-11!"}
+      {/* Layer labels < preview < neighboring orbs, all below guest controls. */}
+      {interactive && <Html center position-y={0.11} zIndexRange={[4, 4]}
+        wrapperClass="has-[[role=tooltip]]:z-[3]!"
         calculatePosition={(object, camera, size) => orbPosition(object, camera, size, preview.current)}>
         <button ref={button} type="button" data-idea-orb={idea.number}
           aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
@@ -149,7 +149,7 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
         </button>
       </Html>}
       {showGroundLabel && (
-        <Html center position-y={0.11} zIndexRange={[4, 3]} style={{ pointerEvents: "none" }}
+        <Html center position-y={0.11} zIndexRange={[2, 2]} style={{ pointerEvents: "none" }}
           calculatePosition={(object, camera, size) => labelPosition(object, camera, size, labelSide)}>
           <div
             id={labelId}
