@@ -121,9 +121,10 @@ test("a seated drop finds open floor even between the reading sofa and coffee ta
   expect(canStand(position, floor)).toBe(true);
   expect(Math.hypot(position[0] - seat.x, position[2] - seat.z)).toBeLessThan(3);
   const now = Date.now();
-  const receipt = { ...spots[0].idea, confirmed: true };
+  const receipt = { ...spots[0].idea, confirmed: true, fullText: "Removed body" };
   const feed = { ...sampleFeed, sampleIssues: false, issues: [visitor(123, now)] };
   const synced = recentIdeas(feed, [receipt], now);
+  expect(synced[0].fullText).toBeUndefined();
   expect(placeIdeas(synced, floor, room.spawnPosition)[0].position).toEqual(position);
   expect(recentIdeas({ ...feed, issues: [] }, [receipt], now)).toEqual([]);
 });

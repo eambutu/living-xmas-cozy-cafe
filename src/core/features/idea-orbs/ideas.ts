@@ -48,12 +48,12 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[], now: number) {
           !issue.createdAt) continue;
       const text = cleanIdeaTitle(issue.title).trim();
       if (!text || text === issue.title) continue;
-      const fullText = issue.status === "Declined" ? undefined : issue.ideaText ?? preview?.fullText;
+      const fullText = issue.status === "Declined" ? undefined : issue.ideaText;
       ideas.set(issue.number, {
         number: issue.number, text, status: issue.status, closedAt: issue.closedAt,
         ...(fullText ? { fullText } : {}),
         created: Date.parse(issue.createdAt),
-        by: preview?.by ?? prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author) ?? "Guest",
+        by: prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author) ?? "Guest",
         origin: preview?.origin,
       });
     }
