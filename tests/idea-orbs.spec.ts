@@ -242,6 +242,7 @@ function mockFeed(page: Page, issues: typeof sampleFeed.issues, relativeAgesMs?:
 }
 
 test("guests can hover, focus, and click a public idea orb to read the full text without exposing contact or receipt details", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 720 });
   const now = Date.now();
   const longIdea = "Let guests fold paper cranes by the fireplace and hang them on a cedar bough above the hearth so everyone can admire the flock together.";
   const snippet = "Let guests fold paper cranes by the fireplace and hang them on a cedar bough…";
@@ -275,8 +276,10 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(orbLabel).toBeHidden();
   await expect(card).toBeVisible();
   await expect(card).toContainText("Change requested by Juniper, 2 minutes ago · Intake");
-  await expect(card).toContainText("Click to read full idea");
+  await expect(card).not.toContainText(/click to/i);
   await expect(card).not.toContainText(/private|deadbeef|tavern|factory/i);
+  const expand = card.locator("svg");
+  await expect(expand).toHaveCSS("opacity", "0");
   await page.screenshot({ path: "smoke-screenshots/recent-idea-orbs.png" });
   await page.mouse.move(1, 1);
   await expect(card).toBeHidden();
@@ -305,8 +308,18 @@ test("guests can hover, focus, and click a public idea orb to read the full text
   await expect(orbLabel).toBeVisible();
   await expect(secondOrbLabel).toBeVisible();
 
-  await orb.click();
+  await orb.hover();
+  await expect(card).toBeVisible();
+  const box = (await card.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await expect(expand).toHaveCSS("opacity", "1");
+  await expect(card).toHaveCSS("cursor", "pointer");
+  await expect(orbLabel).toBeHidden();
+  await page.screenshot({ path: "smoke-screenshots/idea-preview-hover.png" });
+  await card.click();
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(longIdea);
+  await expect(card).toBeHidden();
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
   await expect(orb).toBeFocused();

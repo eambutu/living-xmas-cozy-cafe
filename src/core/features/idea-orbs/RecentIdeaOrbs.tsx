@@ -17,14 +17,22 @@ import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selected
 
 const point = new Vector3();
 
-function cardPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }) {
+function orbPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }, preview: HTMLSpanElement | null) {
   object.getWorldPosition(point).project(camera);
   if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return [-500, -500];
   const x = (1 + point.x) * width / 2;
   const y = (1 - point.y) * height / 2;
-  const inset = Math.min(144, width / 2);
-  const side = width < 720 ? 0 : x < width / 2 ? -100 : 100;
-  return [Math.max(inset, Math.min(width - inset, x + side)), y < 210 ? y + 94 : y - 94];
+  if (preview) {
+    // Keep the preview touching the button as the camera moves, even at the screen edges.
+    const inset = Math.min(144, width / 2);
+    const side = width < 720 ? 0 : x < width / 2 ? -40 : 40;
+    const offset = Math.max(inset, Math.min(width - inset, x + side)) - x;
+    const below = y < Math.min(210, height / 2);
+    preview.style.marginLeft = offset + "px";
+    preview.style.top = below ? "100%" : "auto";
+    preview.style.bottom = below ? "auto" : "100%";
+  }
+  return [x, y];
 }
 
 function labelPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }, side: number) {
@@ -52,18 +60,19 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
 }) {
   const glow = usePainting(falloff);
   const button = useRef<HTMLButtonElement>(null);
+  const preview = useRef<HTMLSpanElement>(null);
+  const leaveTimer = useRef<number | undefined>(undefined);
   const [previewing, setPreviewing] = useState(false);
   const id = "recent-idea-" + idea.number;
   const labelId = "recent-idea-label-" + idea.number;
   const highlighted = previewing || selected;
   const showTooltip = interactive && previewing && !selected;
   const showGroundLabel = showLabel && !showTooltip;
-  const hasMore = !!idea.fullText && idea.fullText !== idea.text;
 
   useEffect(() => {
     if (!previewing) return;
     function outside(event: PointerEvent) {
-      if (event.target !== button.current) setPreviewing(false);
+      if (!button.current?.contains(event.target as Node)) setPreviewing(false);
     }
     function escape(event: KeyboardEvent) {
       if (event.key === "Escape") setPreviewing(false);
@@ -71,6 +80,7 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape);
     return () => {
+      window.clearTimeout(leaveTimer.current);
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape);
     };
@@ -89,21 +99,47 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
         <sphereGeometry args={[0.145, 16, 10]} />
         <meshLambertMaterial color="#ffcf72" emissive={highlighted ? "#ffda84" : "#c07025"} />
       </mesh>
-      {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}>
+      {interactive && <Html center position-y={0.11} zIndexRange={[4, 3]}
+        wrapperClass="has-[[role=tooltip]]:z-10!"
+        calculatePosition={(object, camera, size) => orbPosition(object, camera, size, preview.current)}>
         <button ref={button} type="button" data-idea-orb={idea.number}
           aria-label={`Inspect idea #${idea.number} by ${idea.by}`}
           aria-describedby={showTooltip ? id : showGroundLabel ? labelId : undefined}
           aria-pressed={selected}
-          className="grid size-11 cursor-pointer place-items-center rounded-full text-lg text-[#fffbe1] drop-shadow-[0_1px_2px_#a24e12] focus-visible:outline-2"
-          onPointerEnter={e => { if (e.pointerType === "mouse") setPreviewing(true); }}
-          onPointerLeave={e => { if (e.pointerType === "mouse") setPreviewing(false); }}
+          className="relative grid size-11 cursor-pointer place-items-center text-lg text-[#fffbe1] focus-visible:outline-2"
+          onPointerEnter={e => {
+            if (e.pointerType !== "mouse" || selected) return;
+            window.clearTimeout(leaveTimer.current);
+            setPreviewing(true);
+          }}
+          onPointerLeave={e => {
+            if (e.pointerType !== "mouse") return;
+            // Allow diagonal travel toward the far corners of the preview.
+            if (showTooltip) leaveTimer.current = window.setTimeout(() => setPreviewing(false), 180);
+            else setPreviewing(false);
+          }}
           onFocus={e => { if (e.currentTarget.matches(":focus-visible")) setPreviewing(true); }}
           onBlur={() => setPreviewing(false)}
           onClick={e => {
             e.stopPropagation();
             setPreviewing(false);
             toggleSelectedIdea(idea, ideas);
-          }}>✦</button>
+          }}>
+          <span aria-hidden="true" className={`grid size-8 place-items-center rounded-full drop-shadow-[0_1px_2px_#a24e12] ${showTooltip ? "ring-1 ring-[#fff4ca] ring-offset-2 ring-offset-[#904c18]/40" : ""}`}>✦</span>
+          {showTooltip && (
+            <span ref={preview} role="tooltip" id={id}
+              className={`group absolute bottom-full left-1/2 w-[min(264px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl px-4 py-3 text-left text-sm leading-snug shadow-lg hover:border-[#b88033] ${hudParchment}`}>
+              <span className="mb-1 block pr-5 text-xs text-[#36624d]">
+                <IdeaByline idea={idea} age={age} />
+              </span>
+              <span dir="auto" className="block wrap-anywhere">{idea.text}</span>
+              <svg aria-hidden="true" className="absolute top-3 right-3 text-[#905b24] opacity-0 group-hover:opacity-100"
+                width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4" />
+              </svg>
+            </span>
+          )}
+        </button>
       </Html>}
       {showGroundLabel && (
         <Html center position-y={0.11} zIndexRange={[4, 3]} style={{ pointerEvents: "none" }}
@@ -114,17 +150,6 @@ function IdeaOrb({ idea, ideas, age, interactive, selected, showLabel, labelSide
             className={`${hudParchment} w-max max-w-[min(204px,48vw)] rounded-xl bg-[#fff6e4]/92 px-2.5 py-1 text-center text-[11px] leading-tight shadow-sm backdrop-blur-[2px] select-none`}
           >
             <IdeaByline idea={idea} age={age} />
-          </div>
-        </Html>
-      )}
-      {showTooltip && (
-        <Html center position-y={0.11} calculatePosition={cardPosition} zIndexRange={[10, 9]} style={{ pointerEvents: "none" }}>
-          <div role="tooltip" id={id} className={`${hudParchment} w-[min(264px,calc(100vw-24px))] rounded-2xl px-4 py-3 text-sm leading-snug shadow-lg`}>
-            <p className="mb-1 text-xs text-[#36624d]">
-              <IdeaByline idea={idea} age={age} />
-            </p>
-            <p dir="auto" className="wrap-anywhere">{idea.text}</p>
-            {hasMore && <p className="mt-1.5 text-[11px] font-medium text-[#70503a]">Click to read full idea</p>}
           </div>
         </Html>
       )}
