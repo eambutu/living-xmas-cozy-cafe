@@ -51,10 +51,14 @@ export function FeedPreview({ item, stage, position, onDismiss }: {
     }
     window.addEventListener("blur", onDismiss);
     document.addEventListener("pointerdown", onDismiss, true);
+    document.addEventListener("pointerup", onDismiss, true);
+    document.addEventListener("pointercancel", onDismiss, true);
     document.addEventListener("keydown", escape);
     return () => {
       window.removeEventListener("blur", onDismiss);
       document.removeEventListener("pointerdown", onDismiss, true);
+      document.removeEventListener("pointerup", onDismiss, true);
+      document.removeEventListener("pointercancel", onDismiss, true);
       document.removeEventListener("keydown", escape);
     };
   }, [onDismiss]);

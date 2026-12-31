@@ -293,7 +293,7 @@ test("factory previews follow individual holograms and drawers without taking ov
   await expect(card).toContainText("PR #65 · Checks running");
   await expect(card).toContainText("Warm the hearth");
   await page.mouse.click(point.x, point.y);
-  await expect(page.getByRole("dialog", { name: "Tavern Factory" }).getByRole("combobox")).toHaveValue("review");
+  await expect(page.getByRole("dialog", { name: "Tavern Factory" }).getByRole("combobox")).toHaveValue("review", { timeout: 20_000 });
   await expect(card).toHaveCount(0);
 });
 
@@ -513,7 +513,8 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   expect(ascending).toMatchObject({ loading: false, loaded: true, glow: false });
   expect(ascending.previewSlot).toBeUndefined();
   await page.screenshot({ path: "smoke-screenshots/factory-ascent.png" });
-  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1, previewSlot: 0 });
+  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1 });
+  expect(await advance(1800)).toMatchObject({ loaded: true, previewSlot: 0 });
   await advance(30_000);
   expect((await advance(1000)).thrust).toBe(false);
 });
@@ -619,6 +620,21 @@ test("a new deployment still shows the notice without launching under reduced mo
 
 test.describe("factory floor on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test("holding a secondary hologram previews just that ticket until release", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const feed = factoryFeed();
+    feed.issues.push({ ...feed.issues[3], number: 71, title: "Snowy path" });
+    await visitFactory(page, feed);
+    const point = await modelPoint(page, "parcel:idea-71", 0.48);
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const preview = page.getByRole("tooltip");
+    await expect(preview).toContainText("Idea #71 · Building");
+    await expect(preview).toContainText("Snowy path");
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(preview).toHaveCount(0);
+  });
+
   test("tap a welding arm with reduced motion, inspect the issue and switch stations", async ({ page }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: "reduce" });

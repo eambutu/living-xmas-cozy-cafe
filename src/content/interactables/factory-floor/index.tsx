@@ -75,9 +75,20 @@ function TicketPlate({ ticket, compact = false }: { ticket: Ticket; compact?: bo
   );
 }
 
-// Fiber fires out for individual meshes, including when crossing a single ticket.
-function leftGroup(event: ThreeEvent<PointerEvent>) {
-  return event.intersections[0]?.eventObject !== event.eventObject;
+function previewEvents(inspect: (event: ThreeEvent<PointerEvent>) => void, dismiss: () => void) {
+  return {
+    onPointerMove(event: ThreeEvent<PointerEvent>) {
+      if (event.pointerType === "mouse" && !event.buttons) inspect(event);
+    },
+    // Hold a ticket to preview it; let the station handle the tap as usual.
+    onPointerDown(event: ThreeEvent<PointerEvent>) {
+      if (event.pointerType !== "mouse" && event.intersections[0]?.eventObject === event.eventObject) inspect(event);
+    },
+    onPointerOut(event: ThreeEvent<PointerEvent>) {
+      // Fiber fires out for individual meshes, even within a single ticket.
+      if (event.intersections[0]?.eventObject !== event.eventObject) dismiss();
+    },
+  };
 }
 
 function TicketPreview({ ticket, position, dismiss }: { ticket: Ticket; position: Vec3; dismiss: () => void }) {
@@ -105,15 +116,13 @@ function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
       c.fillText(kind + " #" + item.number, x, y + h * 0.17, w * 0.75);
     });
   }), [columns, rows, waiting, w]));
+  function inspect(event: ThreeEvent<PointerEvent>) {
+    // The numbered face, drawer bodies and pulls share one local grid.
+    const { x, y } = event.eventObject.worldToLocal(event.point.clone());
+    setIndex(indexAt(x, y));
+  }
   return (
-    <group name={"drawers:" + id}
-      onPointerMove={event => {
-        if (event.pointerType !== "mouse" || event.buttons) return;
-        // The numbered face, drawer bodies and pulls share one local grid.
-        const { x, y } = event.eventObject.worldToLocal(event.point.clone());
-        setIndex(indexAt(x, y));
-      }}
-      onPointerOut={event => { if (leftGroup(event)) dismiss(); }}>
+    <group name={"drawers:" + id} {...previewEvents(inspect, dismiss)}>
       <Scenery build={build} shadows={false} />
       <mesh position={[0, 0.51, 1.505]}>
         <planeGeometry args={[width * columns, height * rows]} />
@@ -142,7 +151,6 @@ function Dock({ index, occupied, from, reduced }: {
   const dismiss = useCallback(() => setHover(null), []);
   const preview = hover && occupied[hover.slot];
   function inspect(event: ThreeEvent<PointerEvent>) {
-    if (event.pointerType !== "mouse" || event.buttons) return;
     // The glass canisters and rocket hatch can sit in front of their parcels.
     let target: Object3D | undefined;
     for (let node: Object3D | null = event.object; node && node !== event.eventObject; node = node.parent) {
@@ -205,7 +213,7 @@ function Dock({ index, occupied, from, reduced }: {
   }, -1);
 
   return (
-    <group name={"dock:" + id} onPointerMove={inspect} onPointerOut={event => { if (leftGroup(event)) dismiss(); }}>
+    <group name={"dock:" + id} {...previewEvents(inspect, dismiss)}>
       {hover && preview && <TicketPreview ticket={preview} position={hover.position} dismiss={dismiss} />}
       <group rotation-y={bay.yaw} scale={bay.scale}>
         <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} reduced={reduced} loader={projected} />
