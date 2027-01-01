@@ -9,6 +9,7 @@ const RUNTIME_IMPACTING_SCRIPTS = new Set([
   "scripts/generate-spec-map.mjs",
   "scripts/validate-content.mjs",
   "scripts/summarize-playwright-results.mjs",
+  "scripts/check-playwright-browser.mjs",
   "scripts/run-smoke-shard.mjs",
   "scripts/select-smoke-specs.mjs",
   "scripts/capture-content-screenshots.mjs",

@@ -84,6 +84,10 @@ async function main() {
       "--test",
       "scripts/release-train-recovery.test.mjs",
     ]),
+    runStep("test:playwright-browser-check", process.execPath, [
+      "--test",
+      "scripts/check-playwright-browser.test.mjs",
+    ]),
     runStep("test:vercel-ignore", process.execPath, [
       "--test",
       "scripts/vercel-ignore-build.test.mjs",

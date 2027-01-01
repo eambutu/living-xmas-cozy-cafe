@@ -228,8 +228,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      - name: Check pre-baked Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image != ''
+        id: pw-baked
+        run: node scripts/check-playwright-browser.mjs
+
       - name: Install Playwright Chromium Headless Shell
-        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        if: (needs.path-guardrail.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.path-guardrail.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: WebGL Fast Smoke Test
@@ -311,8 +316,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      - name: Check pre-baked Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image != ''
+        id: pw-baked
+        run: node scripts/check-playwright-browser.mjs
+
       - name: Install Playwright Chromium Headless Shell
-        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        if: (needs.path-guardrail.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.path-guardrail.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: WebGL Smoke Test (content subset and changed modules)
@@ -399,8 +409,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      - name: Check pre-baked Playwright Chromium Headless Shell
+        if: needs.path-guardrail.outputs.ci_image != ''
+        id: pw-baked
+        run: node scripts/check-playwright-browser.mjs
+
       - name: Install Playwright Chromium Headless Shell
-        if: needs.path-guardrail.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        if: (needs.path-guardrail.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.path-guardrail.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: Capture multi-angle day/night screenshots
