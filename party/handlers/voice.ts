@@ -1,5 +1,5 @@
 import type { RoomFeatureHandler } from "../dispatch";
-import { sanitizeVoiceSignal } from "../protocol";
+import { isWithinVoiceRange, sanitizeVoiceSignal, voiceDistance } from "../protocol";
 
 const MAX_VOICE_SIGNALS_PER_SECOND = 120;
 const MAX_VOICE_SIGNALS_PER_PEER_PER_SECOND = 40;
@@ -77,6 +77,9 @@ export function createVoiceHandler(): RoomFeatureHandler {
         if (typeof msg.to !== "string" || !msg.to || msg.to === sender.id) return;
         const targetPlayer = ctx.players.get(msg.to);
         if (!targetPlayer || !targetPlayer.voiceEnabled) return;
+        // Proximity is enforced here too, so an out-of-range guest cannot negotiate a mic stream.
+        // The hysteresis margin tolerates server-side walk catch-up lag behind client positions.
+        if (!isWithinVoiceRange(voiceDistance(existing.position, targetPlayer.position), true)) return;
         const signal = sanitizeVoiceSignal(msg.signal);
         if (!signal) return;
         // ICE candidates arrive in bursts during WebRTC negotiation; rely on the per-second

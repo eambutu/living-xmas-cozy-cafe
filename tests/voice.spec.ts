@@ -2,7 +2,11 @@ import { expect, test } from "@playwright/test";
 import { createVoiceHandler } from "../party/handlers/voice";
 import type { RoomHandlerContext } from "../party/dispatch";
 import type { PlayerState, ServerMessage } from "../party/protocol";
-import { sanitizeVoiceSignal } from "../party/protocol/voice";
+import {
+  VOICE_PEER_DISCONNECT_RADIUS,
+  isWithinVoiceRange,
+  sanitizeVoiceSignal,
+} from "../party/protocol/voice";
 import {
   DEFAULT_VOICE_SETTINGS,
   VOICE_FULL_CLARITY_RADIUS,
@@ -992,4 +996,191 @@ test("per-person voice mute persists when the muted guest reconnects with a new 
   await expect(page.getByRole("button", { name: "Mute voice" })).toBeVisible();
   const storedAfterLegacyUnmute = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[], VOICE_MUTES_STORAGE_KEY);
   expect(storedAfterLegacyUnmute).toEqual([]);
+});
+
+test("server drops voice signaling between guests outside the hearing radius, with hysteresis", () => {
+  expect(VOICE_PEER_DISCONNECT_RADIUS).toBeGreaterThan(VOICE_HEARING_RADIUS);
+  expect(isWithinVoiceRange(VOICE_HEARING_RADIUS)).toBe(true);
+  expect(isWithinVoiceRange(VOICE_HEARING_RADIUS + 0.5)).toBe(false);
+  expect(isWithinVoiceRange(VOICE_HEARING_RADIUS + 0.5, true)).toBe(true);
+  expect(isWithinVoiceRange(VOICE_PEER_DISCONNECT_RADIUS + 0.01, true)).toBe(false);
+  expect(isWithinVoiceRange(Number.NaN, true)).toBe(false);
+  expect(isWithinVoiceRange(Number.POSITIVE_INFINITY, true)).toBe(false);
+
+  const handler = createVoiceHandler();
+  const makePlayer = (id: string, x: number): PlayerState => ({
+    id,
+    name: id,
+    color: "#387779",
+    hatColor: "#97435a",
+    position: [x, 0, 0],
+    rotationY: 0,
+    heldItem: null,
+    role: null,
+    joinedAt: 1,
+    voiceEnabled: true,
+    voiceSpeaking: false,
+  });
+  const players = new Map<string, PlayerState>([
+    ["speaker", makePlayer("speaker", 0)],
+    ["eavesdropper", makePlayer("eavesdropper", VOICE_PEER_DISCONNECT_RADIUS + 5)],
+  ]);
+  const sentTo: Array<{ to: string; msg: ServerMessage }> = [];
+  const ctx = {
+    players,
+    checkpoint: () => {},
+    broadcast: () => {},
+    sendTo: (to: string, msg: ServerMessage) => { sentTo.push({ to, msg }); },
+    takeCooldown: () => true,
+  } as unknown as RoomHandlerContext;
+  const from = (id: string) => ({ id }) as Parameters<typeof handler.handle>[1];
+  const offer = { type: "offer" as const, sdp: "v=0\r\no=offer\r\n" };
+  const ice = { type: "ice" as const, candidate: { candidate: "candidate:1 1 udp 1 192.0.2.1 5000 typ host", sdpMid: "0", sdpMLineIndex: 0 } };
+
+  // Far apart: neither direction relays offers, answers, or ICE.
+  handler.handle(ctx, from("eavesdropper"), { type: "voice_signal", to: "speaker", signal: offer });
+  handler.handle(ctx, from("speaker"), { type: "voice_signal", to: "eavesdropper", signal: offer });
+  handler.handle(ctx, from("eavesdropper"), { type: "voice_signal", to: "speaker", signal: ice });
+  expect(sentTo).toHaveLength(0);
+
+  // Inside the hysteresis band (just past the hearing radius) signaling still relays for lagging positions.
+  players.get("eavesdropper")!.position = [VOICE_HEARING_RADIUS + 1, 0, 0];
+  handler.handle(ctx, from("eavesdropper"), { type: "voice_signal", to: "speaker", signal: ice });
+  expect(sentTo).toHaveLength(1);
+
+  // Nearby guests negotiate normally.
+  players.get("eavesdropper")!.position = [2, 0, 0];
+  handler.handle(ctx, from("eavesdropper"), { type: "voice_signal", to: "speaker", signal: offer });
+  expect(sentTo).toHaveLength(2);
+  expect(sentTo[1]).toEqual({ to: "speaker", msg: { type: "voice_signal", from: "eavesdropper", signal: offer } });
+
+  // Invalid positions never relay.
+  players.get("eavesdropper")!.position = [Number.NaN, 0, 0];
+  handler.handle(ctx, from("eavesdropper"), { type: "voice_signal", to: "speaker", signal: ice });
+  expect(sentTo).toHaveLength(2);
+});
+
+test("clients only open mic peers to voice guests within range and tear them down out of range", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    const peers: Array<{ closed: boolean; tracks: number }> = [];
+    const makeFakeTrack = () => ({ kind: "audio", enabled: false, stop() {}, clone() { return makeFakeTrack(); } });
+    const fakeLocalStream = { getAudioTracks: () => [makeFakeTrack()], getTracks: () => [makeFakeTrack()] };
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => fakeLocalStream, enumerateDevices: async () => [] },
+    });
+    class FakeRTCPeerConnection {
+      remoteDescription: RTCSessionDescriptionInit | null = null;
+      localDescription: RTCSessionDescriptionInit | null = null;
+      connectionState = "new";
+      signalingState = "stable";
+      onicecandidate: unknown = null;
+      ontrack: unknown = null;
+      onconnectionstatechange: unknown = null;
+      private record = { closed: false, tracks: 0 };
+      constructor() {
+        peers.push(this.record);
+      }
+      addTrack() {
+        this.record.tracks += 1;
+      }
+      async createOffer() {
+        return { type: "offer" as const, sdp: "v=0\r\no=offer\r\n" };
+      }
+      async createAnswer() {
+        return { type: "answer" as const, sdp: "v=0\r\no=answer\r\n" };
+      }
+      async setLocalDescription(desc: RTCSessionDescriptionInit) {
+        this.localDescription = desc;
+        if (desc.type === "offer") this.signalingState = "have-local-offer";
+      }
+      async setRemoteDescription(desc: RTCSessionDescriptionInit) {
+        this.remoteDescription = desc;
+      }
+      async addIceCandidate() {}
+      close() {
+        this.connectionState = "closed";
+        this.record.closed = true;
+      }
+    }
+    (window as unknown as Record<string, unknown>).RTCPeerConnection = FakeRTCPeerConnection;
+    (window as unknown as Record<string, unknown>).__voicePeers = () => ({
+      total: peers.length,
+      open: peers.filter((p) => !p.closed).length,
+      openWithMic: peers.filter((p) => !p.closed && p.tracks > 0).length,
+    });
+  });
+
+  const guest = (id: string, x: number) => ({
+    id, name: id, color: "#b13d35", hatColor: "#ddaa58", position: [x, 0, 0.65],
+    rotationY: 0, heldItem: null, role: null, joinedAt: 2, voiceEnabled: true, voiceSpeaking: false,
+  });
+  const farX = VOICE_PEER_DISCONNECT_RADIUS + 10;
+  const sent: Array<Record<string, unknown>> = [];
+  let room!: { send: (data: string) => void };
+  await page.routeWebSocket("**/parties/cozy-room-server/**", (socket) => {
+    room = socket;
+    socket.onMessage((raw) => {
+      const msg = JSON.parse(String(raw)) as Record<string, unknown>;
+      sent.push(msg);
+      if (msg.type === "join") {
+        socket.send(JSON.stringify({
+          type: "welcome",
+          selfId: "a-self",
+          players: {
+            "a-self": {
+              id: "a-self", name: "Maple", color: "#387779", hatColor: "#97435a",
+              position: [0, 0, 0.65], rotationY: 0, heldItem: null, role: null, joinedAt: 1,
+            },
+            "b-near": guest("b-near", 1.5),
+            "c-far": guest("c-far", farX),
+          },
+          recentChat: [],
+          roomState: {},
+        }));
+      }
+      if (msg.type === "voice_state" && msg.enabled === true) {
+        socket.send(JSON.stringify({ type: "voice_state", id: "a-self", enabled: true, speaking: false }));
+      }
+    });
+  });
+  const offersTo = (id: string) =>
+    sent.filter((m) => m.type === "voice_signal" && m.to === id && (m.signal as { type?: string })?.type === "offer").length;
+  const answersTo = (id: string) =>
+    sent.filter((m) => m.type === "voice_signal" && m.to === id && (m.signal as { type?: string })?.type === "answer").length;
+  const voicePeers = () =>
+    page.evaluate(() => (window as unknown as { __voicePeers: () => { total: number; open: number; openWithMic: number } }).__voicePeers());
+
+  await page.goto("/?room=tavern&name=Maple", { waitUntil: "domcontentloaded" });
+  const trigger = page.getByTestId("voice-trigger");
+  await expect(trigger).toBeVisible({ timeout: 35_000 });
+  await trigger.click();
+  await page.getByRole("button", { name: "Join Voice" }).click();
+  await expect(page.getByRole("button", { name: "Leave voice" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Only the nearby guest gets an offer and a mic-carrying peer.
+  await expect.poll(() => offersTo("b-near")).toBe(1);
+  await expect.poll(voicePeers).toEqual({ total: 1, open: 1, openWithMic: 1 });
+  expect(offersTo("c-far")).toBe(0);
+
+  // An offer from the far guest is ignored: no answer, no peer, no mic track.
+  room.send(JSON.stringify({ type: "voice_signal", from: "c-far", signal: { type: "offer", sdp: "v=0\r\no=far\r\n" } }));
+  await page.waitForTimeout(500);
+  expect(answersTo("c-far")).toBe(0);
+  expect(await voicePeers()).toEqual({ total: 1, open: 1, openWithMic: 1 });
+
+  // Walking into range connects; walking the nearby guest out of range tears its peer down.
+  room.send(JSON.stringify({ type: "player_updated", player: guest("c-far", -2) }));
+  await expect.poll(() => offersTo("c-far")).toBe(1);
+  room.send(JSON.stringify({ type: "player_updated", player: guest("b-near", farX) }));
+  await expect.poll(voicePeers).toEqual({ total: 2, open: 1, openWithMic: 1 });
+
+  // Just past the hearing radius (inside hysteresis) an existing peer stays; a new one is not created.
+  room.send(JSON.stringify({ type: "player_updated", player: guest("c-far", -(VOICE_HEARING_RADIUS + 1)) }));
+  room.send(JSON.stringify({ type: "player_updated", player: guest("b-near", VOICE_HEARING_RADIUS + 1) }));
+  await page.waitForTimeout(500);
+  expect(await voicePeers()).toEqual({ total: 2, open: 1, openWithMic: 1 });
+  expect(offersTo("b-near")).toBe(1);
 });

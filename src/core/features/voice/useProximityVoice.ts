@@ -7,6 +7,7 @@ import type {
   VoiceIceCandidate,
   VoiceSignalPayload,
 } from "../../../../party/protocol";
+import { isWithinVoiceRange } from "../../../../party/protocol/voice";
 import {
   VOICE_HEARING_RADIUS,
   VOICE_SILENCE_THRESHOLD,
@@ -90,6 +91,7 @@ const ICE_SERVERS: RTCIceServer[] = [
 
 const SPEAKING_THRESHOLD = 0.025;
 const MAX_PEER_RETRIES = 3;
+const MAX_PENDING_OFFERS = 16;
 
 interface UseProximityVoiceOptions {
   roomSlug: string;
@@ -197,6 +199,10 @@ export function useProximityVoice({
   const peerRetryTimersRef = useRef<Map<string, number>>(new Map());
   const retryOfferPeersRef = useRef<Set<string>>(new Set());
   const wasBlockedPeersRef = useRef<Set<string>>(new Set());
+  const inRangePeersRef = useRef<Set<string>>(new Set());
+  // Offers that arrive before the sender's presence renders wait here until their range is known.
+  const pendingOffersRef = useRef<Map<string, VoiceSignalPayload>>(new Map());
+  const replaySignalRef = useRef<((from: string, signal: VoiceSignalPayload) => void) | null>(null);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -504,6 +510,8 @@ export function useProximityVoice({
     peerRetryCountRef.current.clear();
     retryOfferPeersRef.current.clear();
     wasBlockedPeersRef.current.clear();
+    inRangePeersRef.current.clear();
+    pendingOffersRef.current.clear();
     earlyIceRef.current.clear();
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
@@ -706,6 +714,24 @@ export function useProximityVoice({
       }
     }
   }, [ensureAudioContext, isPeerSilencedRef]);
+
+  // Proximity is enforced on the sending side: peers (and the mic track they carry) only exist
+  // for voice guests within range, with hysteresis so guests at the edge do not flap.
+  const refreshVoiceRange = useCallback((): boolean => {
+    const selfPos = selfPlayerRef.current.position;
+    const prev = inRangePeersRef.current;
+    const next = new Set<string>();
+    for (const [id, peer] of Object.entries(playersRef.current)) {
+      if (id === selfId || !peer.voiceEnabled) continue;
+      if (isWithinVoiceRange(avatarDistance(selfPos, peer.position), prev.has(id))) next.add(id);
+    }
+    inRangePeersRef.current = next;
+    if (next.size !== prev.size) return true;
+    for (const id of next) {
+      if (!prev.has(id)) return true;
+    }
+    return false;
+  }, [selfId]);
 
   const getOrCreatePeer = useCallback((peerId: string): PeerAudio | null => {
     const existing = peersRef.current.get(peerId);
@@ -1025,9 +1051,21 @@ export function useProximityVoice({
     };
   }, [enabled, mode, setPttActive]);
 
+  // Replay offers that arrived before their sender's presence, now that its range is known.
+  useEffect(() => {
+    if (!enabled) return;
+    for (const [from, signal] of Array.from(pendingOffersRef.current)) {
+      if (!players[from]) continue;
+      pendingOffersRef.current.delete(from);
+      replaySignalRef.current?.(from, signal);
+    }
+  }, [enabled, players]);
+
   // Reconcile WebRTC peers whenever opted-in room players change.
   useEffect(() => {
     if (!enabled || !connected || selfId === "local-guest" || !selfPlayer.voiceEnabled) return;
+    refreshVoiceRange();
+    const inRangeIds = inRangePeersRef.current;
     const optedInIds = new Set<string>();
     for (const [id, peer] of Object.entries(players)) {
       if (id === selfId || !peer.voiceEnabled) {
@@ -1038,6 +1076,7 @@ export function useProximityVoice({
         wasBlockedPeersRef.current.add(id);
         continue;
       }
+      if (!inRangeIds.has(id)) continue;
       optedInIds.add(id);
       const wasUnblocked = wasBlockedPeersRef.current.delete(id);
       const hasFailedBefore = (peerRetryCountRef.current.get(id) ?? 0) > 0;
@@ -1088,13 +1127,26 @@ export function useProximityVoice({
         wasBlockedPeersRef.current.delete(peerId);
       }
     }
-  }, [blockedIds, closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, selfId, selfPlayer.voiceEnabled, sendMessage]);
+  }, [blockedIds, closePeer, connected, enabled, getOrCreatePeer, players, reconnectTick, refreshVoiceRange, selfId, selfPlayer.voiceEnabled, sendMessage]);
 
   // Handle incoming unicast WebRTC signals from PartyServer.
   useEffect(() => {
-    return subscribeSignal((from, signal) => {
+    const onSignal = (from: string, signal: VoiceSignalPayload) => {
       if (!enabledRef.current || from === selfId || isPeerBlockedRef.current?.(from)) return;
       if (signal.type === "offer" && signal.sdp) {
+        const sender = playersRef.current[from];
+        if (!sender) {
+          const pending = pendingOffersRef.current;
+          pending.delete(from);
+          if (pending.size >= MAX_PENDING_OFFERS) {
+            const oldest = pending.keys().next().value;
+            if (oldest !== undefined) pending.delete(oldest);
+          }
+          pending.set(from, signal);
+          return;
+        }
+        // Never answer (and attach our mic to) an offer from a guest outside voice range.
+        if (!isWithinVoiceRange(avatarDistance(selfPlayerRef.current.position, sender.position), true)) return;
         const existing = peersRef.current.get(from);
         let preservedIce: VoiceIceCandidate[] = [];
         if (existing) {
@@ -1181,7 +1233,13 @@ export function useProximityVoice({
             .catch(() => {});
         }
       }
-    });
+    };
+    replaySignalRef.current = onSignal;
+    const unsubscribe = subscribeSignal(onSignal);
+    return () => {
+      unsubscribe();
+      if (replaySignalRef.current === onSignal) replaySignalRef.current = null;
+    };
   }, [closePeer, flushPendingIce, getOrCreatePeer, selfId, sendMessage, subscribeSignal]);
 
   // Update spatial gain (10 Hz) and local speaking detector (~4 Hz).
@@ -1191,6 +1249,7 @@ export function useProximityVoice({
     const samples = new Uint8Array(128);
     const timer = window.setInterval(() => {
       tick++;
+      if (refreshVoiceRange()) setReconnectTick((n) => n + 1);
       const selfPos = selfPlayerRef.current.position;
       for (const [peerId, entry] of peersRef.current.entries()) {
         const peer = playersRef.current[peerId];
@@ -1234,7 +1293,7 @@ export function useProximityVoice({
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [canTransmit, connected, enabled, isPeerSilencedRef, mode, pttActive, publishMicLevel, sendMessage]);
+  }, [canTransmit, connected, enabled, isPeerSilencedRef, mode, pttActive, publishMicLevel, refreshVoiceRange, sendMessage]);
 
   // Apply volume and mute changes to active peers immediately.
   useEffect(() => {
