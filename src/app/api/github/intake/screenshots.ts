@@ -53,6 +53,7 @@ export async function promoteScreenshot(url: string | undefined) {
   if (!url || !target || !url.startsWith(target.config.prefix)) return false;
   const filename = url.slice(target.config.prefix.length);
   try {
+    if (!await hasScreenshotSlot(target.bucket)) return false;
     return !(await target.bucket.move(pending + filename, filename)).error;
   } catch {
     return false;

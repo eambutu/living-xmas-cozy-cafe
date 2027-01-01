@@ -60,9 +60,12 @@ export async function POST(request: Request) {
   }
   if (image.length > maxScreenshotBytes) return Response.json({ error: "Image too large." }, { status: 413 });
 
-  const bucket = await openBucket();
-  if (!bucket) return Response.json({ error: "Attachments unavailable." }, { status: 503 });
+  const target = await publicScreenshotBucket();
+  if (!target) return Response.json({ error: "Attachments unavailable." }, { status: 503 });
+  const { bucket } = target;
+  // Sweep first so expired drafts are removed even while permanent slots are full.
   const pending = await sweepPendingScreenshots(bucket);
+  if (!await hasScreenshotSlot(bucket)) return Response.json({ error: "Attachments unavailable." }, { status: 503 });
   if (pending === null || pending >= maxPendingScreenshots) {
     return Response.json({ error: "Attachments are busy. Try again later." }, {
       status: 503, headers: { "Retry-After": "600" },

@@ -564,13 +564,24 @@ test("unsent screenshots expire from pending/ and only promoted ones use permane
     expect(bucket.pending()).toBe(maxPendingScreenshots);
     expect(await (await attachments()).json()).toEqual({ enabled: true });
     now += pendingScreenshotTtlMs;
-    expect((await send()).status).toBe(200);
+    const unsent = await send();
+    expect(unsent.status).toBe(200);
     expect(bucket.pending()).toBe(1);
 
-    // Only promoted screenshots fill the permanent cap.
+    // Only promoted screenshots fill the permanent cap, and promotion never exceeds it.
     for (let i = 1; i < maxScreenshots; i++) bucket.objects.set("kept-" + i + ".webp", now);
     expect(await (await attachments()).json()).toEqual({ enabled: false });
+    issueAuth = true;
+    const late = (await unsent.json()).url;
+    expect((await (await submit({ prompt, screenshotUrl: late }, "198.51.100.253")).json()).mode).toBe("created");
+    expect(bucket.permanent()).toBe(maxScreenshots);
+    expect(bucket.objects.has("pending/" + late.split("/reports/")[1])).toBe(true);
+
+    // A full bucket still deletes expired drafts when a guest tries to upload.
+    now += pendingScreenshotTtlMs;
     expect((await send()).status).toBe(503);
+    expect(bucket.pending()).toBe(0);
+    expect(bucket.permanent()).toBe(maxScreenshots);
   } finally {
     Date.now = originalNow;
     process.env = env;
