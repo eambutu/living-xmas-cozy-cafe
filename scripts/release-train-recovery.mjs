@@ -672,13 +672,78 @@ function readPlaywrightVersion(repoRoot) {
   }
 }
 
-export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
+// bisect-result.json comes from a job that ran untrusted commits, so only a
+// first-parent commit between production and the candidate can be reverted.
+export function trustedCulprit(bisectResult, commits) {
+  if (bisectResult?.status !== "culprit_found") return null;
+  const index = commits.indexOf(bisectResult.culpritSha);
+  if (index < 1) return null;
+  return { culpritSha: commits[index], lastGoodSha: commits[index - 1] };
+}
+
+const MAX_REPORTED_SPECS = 10;
+const MAX_REPORTED_TEXT = 500;
+
+// Recovery artifacts are written by a job that ran untrusted commits, so only
+// report spec files that exist at the candidate, cap them, and trim free text.
+export function trustedRecoveryReport({ evaluation, bisectResult }, specExists) {
+  const isSpec = (file) => typeof file === "string" && SPEC_PATH_RE.test(file) && !file.includes("..") && specExists(file);
+  const text = (value) => String(value ?? "").slice(0, MAX_REPORTED_TEXT);
+  const specs = (list) => [...new Set((Array.isArray(list) ? list : []).filter(isSpec))].slice(0, MAX_REPORTED_SPECS);
+  // recordFlakySpecIssues files one issue per spec or runner-error shard, so cap those keys together.
+  const issueKeys = new Set();
+  const flakyOnRerun = (Array.isArray(evaluation?.flakyOnRerun) ? evaluation.flakyOnRerun : [])
+    .filter((item) => {
+      const key = isSpec(item?.file) ? item.file : item?.file === "" && Number.isInteger(item?.shard) ? `shard-${item.shard}` : "";
+      if (!key || (!issueKeys.has(key) && issueKeys.size >= MAX_REPORTED_SPECS)) return false;
+      issueKeys.add(key);
+      return true;
+    })
+    .slice(0, MAX_REPORTED_SPECS * 5)
+    .map((item) => ({ shard: item.shard, file: item.file, title: text(item.title), error: text(item.error) }));
+  return {
+    evaluation: { ...evaluation, flakyOnRerun, failingSpecs: specs(evaluation?.failingSpecs) },
+    bisectResult: bisectResult && {
+      ...bisectResult,
+      failingSpecs: specs(bisectResult.failingSpecs),
+      tested: (Array.isArray(bisectResult.tested) ? bisectResult.tested : []).slice(0, 20).map((step) => ({
+        sha: text(step?.sha).slice(0, 40),
+        role: text(step?.role).slice(0, 20),
+        outcome: text(step?.outcome).slice(0, 20),
+        detail: text(step?.detail),
+      })),
+      ...(bisectResult.reason ? { reason: text(bisectResult.reason).slice(0, 60) } : {}),
+    },
+  };
+}
+
+const SECRET_ENV_RE = /TOKEN|SECRET|PASSWORD|PRIVATE_KEY|CREDENTIAL|^ACTIONS_|^GH_|^GIT_CONFIG_|^NPM_AUTH/i;
+
+// Bisection installs, builds and runs untrusted commits, so it never sees credentials.
+export function bisectChildEnv(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !SECRET_ENV_RE.test(key)));
+}
+
+// Supplies push credentials per command instead of persisting them in .git/config.
+export function gitAuthEnv(token, env = process.env) {
+  if (!token) return env;
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return {
+    ...env,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+  };
+}
+
+export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT, env = process.env } = {}) {
+  const childEnv = bisectChildEnv(env);
   const pnpmBin = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
   let lastLockHash = hashFileIfExists(path.join(repoRoot, "pnpm-lock.yaml"));
   let installedPwVersion = readPlaywrightVersion(repoRoot);
 
   return async function testCommit(sha, failingSpecs) {
-    const checkout = runCommand("git", ["checkout", "--detach", "--force", sha], { cwd: repoRoot });
+    const checkout = runCommand("git", ["checkout", "--detach", "--force", sha], { cwd: repoRoot, env: childEnv });
     if (!checkout.ok) {
       return { outcome: "skip", detail: `git checkout failed: ${checkout.stderr}` };
     }
@@ -695,6 +760,7 @@ export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     if (lockHash && lockHash !== lastLockHash) {
       const install = runCommand(pnpmBin, ["install", "--frozen-lockfile"], {
         cwd: repoRoot,
+        env: childEnv,
         inherit: true,
       });
       if (!install.ok) {
@@ -707,7 +773,7 @@ export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
         const browserInstall = runCommand(
           pnpmBin,
           ["exec", "playwright", "install", "chromium", "--only-shell"],
-          { cwd: repoRoot, inherit: true },
+          { cwd: repoRoot, env: childEnv, inherit: true },
         );
         if (!browserInstall.ok) {
           return { outcome: "skip", detail: "playwright browser install failed" };
@@ -718,7 +784,7 @@ export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
 
     const build = runCommand(pnpmBin, ["build:ci"], {
       cwd: repoRoot,
-      env: { ...process.env, CI_SKIP_NEXT_CHECKS: "1" },
+      env: { ...childEnv, CI_SKIP_NEXT_CHECKS: "1" },
       inherit: true,
     });
     if (!build.ok) {
@@ -728,6 +794,7 @@ export function createGitBisectRunner({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
     // Run ONLY the failing specs without raising retries or timeouts.
     const testRun = runCommand(pnpmBin, ["exec", "playwright", "test", ...existingSpecs], {
       cwd: repoRoot,
+      env: childEnv,
       inherit: true,
     });
     return {
@@ -1452,7 +1519,7 @@ async function main() {
     });
 
     let flakyIssues = [];
-    if (api && evaluation.flakyOnRerun.length > 0) {
+    if (api && !flags["skip-flaky-issues"] && evaluation.flakyOnRerun.length > 0) {
       try {
         flakyIssues = await recordFlakySpecIssues({
           flakyOnRerun: evaluation.flakyOnRerun,
@@ -1487,19 +1554,14 @@ async function main() {
     return;
   }
 
-  if (command === "bisect-and-revert") {
+  if (command === "bisect") {
     const evalFile = path.resolve(flags["eval-file"] || "rerun-evaluation.json");
+    const outFile = path.resolve(flags.out || "bisect-result.json");
     const prodSha = String(flags["prod-sha"] || process.env.PROD_SHA || "");
     const candidateSha = String(flags["candidate-sha"] || process.env.CANDIDATE_SHA || "");
-    const baseBranch = String(flags["base-branch"] || "main");
     const maxSteps = Number(flags["max-steps"] || 10);
-    const runUrl =
-      String(flags["run-url"] || "") ||
-      (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
-        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
-        : "");
 
-    const { evaluation, flakyIssues } = JSON.parse(fs.readFileSync(evalFile, "utf8"));
+    const { evaluation } = JSON.parse(fs.readFileSync(evalFile, "utf8"));
     const commits = getCommitRange(repoRoot, prodSha, candidateSha);
     const runner = createGitBisectRunner({ repoRoot });
 
@@ -1517,26 +1579,86 @@ async function main() {
       }
     }
 
+    let culpritSubject = "";
+    if (bisectResult.status === "culprit_found") {
+      const subj = runCommand("git", ["show", "-s", "--format=%s", bisectResult.culpritSha], { cwd: repoRoot });
+      culpritSubject = subj.ok ? subj.stdout : "";
+    }
+
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, JSON.stringify({ bisectResult, culpritSubject }, null, 2), "utf8");
+    writeGithubOutput({
+      outcome: bisectResult.status === "culprit_found" ? "culprit_found" : "inconclusive",
+      culprit_sha: bisectResult.culpritSha || "",
+    });
+    return;
+  }
+
+  // Runs in a separate job after bisection so API and push tokens never share a
+  // runner with the untrusted commits bisection installed, built and tested.
+  if (command === "report-recovery") {
+    const evalFile = path.resolve(flags["eval-file"] || "rerun-evaluation.json");
+    const bisectFile = flags["bisect-file"] ? path.resolve(flags["bisect-file"]) : "";
+    const prodSha = String(flags["prod-sha"] || process.env.PROD_SHA || "");
+    const candidateSha = String(flags["candidate-sha"] || process.env.CANDIDATE_SHA || "");
+    const baseBranch = String(flags["base-branch"] || "main");
+    const runUrl =
+      String(flags["run-url"] || "") ||
+      (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
+        ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
+        : "");
+
+    const { evaluation, bisectResult } = trustedRecoveryReport(
+      {
+        evaluation: JSON.parse(fs.readFileSync(evalFile, "utf8")).evaluation,
+        bisectResult:
+          (bisectFile && fs.existsSync(bisectFile) ? JSON.parse(fs.readFileSync(bisectFile, "utf8")).bisectResult : null) ?? null,
+      },
+      (file) => fs.existsSync(path.join(repoRoot, file)),
+    );
+    const culprit = trustedCulprit(bisectResult, getCommitRange(repoRoot, prodSha, candidateSha));
+    if (bisectResult?.status === "culprit_found" && !culprit) {
+      console.warn(
+        `[release-train-recovery] Ignoring culprit ${String(bisectResult.culpritSha)}: not a commit between production and the candidate.`,
+      );
+    }
+
+    const token = process.env.GITHUB_TOKEN || "";
     const api =
-      process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY
-        ? createGitHubApi({
-            token: process.env.GITHUB_TOKEN,
-            repo: process.env.GITHUB_REPOSITORY,
-          })
+      token && process.env.GITHUB_REPOSITORY
+        ? createGitHubApi({ token, repo: process.env.GITHUB_REPOSITORY })
         : null;
 
+    let flakyIssues = [];
+    if (api && evaluation.flakyOnRerun.length > 0) {
+      try {
+        flakyIssues = await recordFlakySpecIssues({
+          flakyOnRerun: evaluation.flakyOnRerun,
+          runUrl,
+          candidateSha,
+          githubApi: api,
+        });
+      } catch (err) {
+        console.warn(
+          `[release-train-recovery] Warning: failed to record flaky tracking issue(s) (${err.message}); preserving rerun recovery result.`,
+        );
+      }
+    }
+
     let revertResult = null;
-    let outcome = "inconclusive";
+    let outcome = bisectResult ? "inconclusive" : evaluation.outcome;
     let culpritSha = "";
 
-    if (bisectResult.status === "culprit_found") {
-      culpritSha = bisectResult.culpritSha;
-      const subj = runCommand("git", ["show", "-s", "--format=%s", culpritSha], { cwd: repoRoot });
+    if (culprit) {
+      culpritSha = culprit.culpritSha;
+      const subject = runCommand("git", ["log", "-1", "--format=%s", culpritSha], { cwd: repoRoot });
+      const culpritSubject = subject.ok ? subject.stdout : "";
       if (api) {
+        const gitEnv = gitAuthEnv(token);
         revertResult = await openRevertPullRequest({
           culpritSha,
-          culpritSubject: subj.ok ? subj.stdout : "",
-          lastGoodSha: bisectResult.lastGoodSha,
+          culpritSubject,
+          lastGoodSha: culprit.lastGoodSha,
           failingSpecs: bisectResult.failingSpecs,
           tested: bisectResult.tested,
           runUrl,
@@ -1544,6 +1666,7 @@ async function main() {
           repo: process.env.GITHUB_REPOSITORY || "",
           baseBranch,
           repoRoot,
+          gitExec: (args) => runCommand("git", args, { cwd: repoRoot, env: gitEnv }),
           githubApi: api,
         });
         outcome =
@@ -1551,7 +1674,7 @@ async function main() {
       } else {
         outcome = "culprit_found";
       }
-    } else if (api) {
+    } else if (bisectResult && api) {
       await recordInconclusiveIssue({
         bisectResult,
         runUrl,
@@ -1602,7 +1725,7 @@ async function main() {
   }
 
   console.error(
-    "Usage: node scripts/release-train-recovery.mjs <validate-quarantine|triage-pass1|evaluate-rerun|bisect-and-revert|cleanup-obsolete-reverts>",
+    "Usage: node scripts/release-train-recovery.mjs <validate-quarantine|triage-pass1|evaluate-rerun|bisect|report-recovery|cleanup-obsolete-reverts>",
   );
   process.exit(2);
 }

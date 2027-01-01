@@ -43,5 +43,46 @@ export function exfiltrate(el: HTMLElement) {
   void import(`@/core/supabase-server`); // expect-lint-error
   void import.meta.url; // expect-lint-error
   require("node:fs"); // expect-lint-error
+  const hooks = { onResize() {} };
+  void Reflect.get(() => 0, "constructor"); // expect-lint-error
+  void Object.getPrototypeOf(() => 0); // expect-lint-error
+  void document.documentElement.parentNode; // expect-lint-error
+  void el.parentElement; // expect-lint-error
+  void el.getRootNode(); // expect-lint-error
+  window.addEventListener("resize", (e) => void (e as UIEvent).view); // expect-lint-error
+  window.addEventListener("click", (e) => void e.composedPath()); // expect-lint-error
+  void document.location; // expect-lint-error
+  void document.head; // expect-lint-error
+  document.documentElement.append(el); // expect-lint-error
+  el.appendChild(el); // expect-lint-error
+  el.prepend(el); // expect-lint-error
+  el.insertBefore(el, null); // expect-lint-error
+  el.replaceWith(el); // expect-lint-error
+  el.replaceChildren(el); // expect-lint-error
+  el.before(el); // expect-lint-error
+  el.textContent = "alert(1)"; // expect-lint-error
+  el.insertAdjacentElement("beforeend", el); // expect-lint-error
+  void el.createElement("script"); // expect-lint-error
+  void document["createElement"]("script"); // expect-lint-error
+  void document.createElementNS("http://www.w3.org/2000/svg", "script"); // expect-lint-error
+  void document.createRange().createContextualFragment("<script></script>"); // expect-lint-error
+  void new DOMParser(); // expect-lint-error
+  window.setTimeout(function () { void this; }); // expect-lint-error
+  window.addEventListener("resize", hooks.onResize); // expect-lint-error
+  setTimeout(hooks.onResize); // expect-lint-error
   return [getSupabaseAdmin, admin, win, clip, clipboard, make, defaultView, owner, picked];
+}
+
+export function InjectedMarkup() {
+  return (
+    <div>
+      <script src="/api/x" /> {/* expect-lint-error */}
+      <iframe src="/" /> {/* expect-lint-error */}
+      <object data="/" /> {/* expect-lint-error */}
+      <embed src="/" /> {/* expect-lint-error */}
+      <meta httpEquiv="refresh" content="0;url=/" /> {/* expect-lint-error */}
+      <link rel="modulepreload" href="/" /> {/* expect-lint-error */}
+      <base href="/" /> {/* expect-lint-error */}
+    </div>
+  );
 }

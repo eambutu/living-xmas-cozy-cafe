@@ -51,6 +51,7 @@ const SANDBOX_RULES = new Set([
   "no-restricted-imports",
   "no-restricted-properties",
   "no-restricted-syntax",
+  "content-sandbox/no-unbound-this",
 ]);
 
 const failures = [];

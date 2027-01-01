@@ -23,6 +23,9 @@ const plexMono = IBM_Plex_Mono({
   display: "optional",
 });
 
+// Each response needs a fresh CSP nonce (src/middleware.ts), so pages render per request.
+export const dynamic = "force-dynamic";
+
 const siteUrl = "https://cozytavern.club";
 const title = "Cozy Tavern";
 const description =
