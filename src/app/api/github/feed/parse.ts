@@ -122,40 +122,58 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
 }
 
 const escapedRepo = repository.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const trustedLinkDest = new RegExp(`^https://(?:github\\.com/${escapedRepo}/|app\\.devin\\.ai/|cozytavern\\.club(?:/|$))`, "i");
-const trustedRepoThreadUrl = new RegExp(`https://github\\.com/${escapedRepo}/(?:issues|pull)/(\\d+)(?:[^\\s)\\]]*)?`, "gi");
-const trustedRepoUrl = new RegExp(`https://github\\.com/${escapedRepo}/`, "gi");
+const trustedLinkDest = new RegExp(`^https://(?:github\\.com/${escapedRepo}(?:/|$)|app\\.devin\\.ai(?:/|$)|cozytavern\\.club(?:/|$))`, "i");
+const trustedRepoThreadUrl = new RegExp(`https://github\\.com/${escapedRepo}/(?:issues|pull)/(\\d+)(?:[/?#][\\w./#?&=%-]*)?`, "gi");
+const trustedRepoSubpathUrl = new RegExp(`https://github\\.com/${escapedRepo}/`, "gi");
+const trustedRepoRootUrl = new RegExp(`https://github\\.com/${escapedRepo}(?=$|[\\s)\\]])`, "gi");
+const externalCodeDomain = /\b[a-z0-9-]{2,}\.(?:com|net|org|io|co|app|dev|ai|gg|xyz|shop|club|site|online|info|biz|me|tv|cc|ru|cn|uk|de|fr|jp|edu|gov|ly|to|sh|link|click|top|vip|pro|store|tech|cloud|xn--[a-z0-9-]{2,})\b/i;
 
 function sanitizeTrustedCommentSource(text: string): string {
   return text
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (match, label: string, url: string) =>
       trustedLinkDest.test(url) ? label : match)
     .replace(trustedRepoThreadUrl, "#$1")
-    .replace(trustedRepoUrl, "")
-    .replace(/https:\/\/app\.devin\.ai\/[^\s)\]]+/gi, "Devin session")
+    .replace(trustedRepoSubpathUrl, "")
+    .replace(trustedRepoRootUrl, repository)
+    .replace(/https:\/\/app\.devin\.ai(?:\/[^\s)\]]*)?(?=$|[\s)\]])/gi, "Devin session")
     .replace(/https:\/\/cozytavern\.club(?:\/[^\s)\]]*)?(?=$|[\s)\]])/gi, "cozytavern");
 }
 
 function stripInlineCode(text: string): string {
-  return text.replace(/`[^`\n]+`/g, " ");
+  return text.replace(/`[^`]+`/g, " ");
+}
+
+function hasExternalCodeDomain(text: string): boolean {
+  for (const match of text.matchAll(/`([^`]+)`/g)) {
+    if (externalCodeDomain.test(fold(match[1]))) return true;
+  }
+  return false;
 }
 
 // Public replies are not trusted triage decisions. Return only screened text,
 // never GitHub markup, embedded media or arbitrary links.
 export function parseComment(row: unknown) {
   if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
-      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || automatedBoilerplate.test(row.body)) return [];
+      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000) return [];
   const trusted = isTrustedActor(row);
+  if (automatedBoilerplate.test(row.body) || (!trusted && isAutomatedComment(row.body))) return [];
   // Images disappear entirely. Screen remaining links before dropping destinations.
   const rawSource = stripEmbeds(row.body);
   const source = trusted ? sanitizeTrustedCommentSource(rawSource) : rawSource;
-  if (trusted ? (unsafePublicText(stripInlineCode(source)) || unsafePublicText(source, true)) : unsafePublicText(source)) return [];
+  if (trusted) {
+    if (unsafePublicText(stripInlineCode(source)) || unsafePublicText(source, true) || hasExternalCodeDomain(source)) return [];
+  } else if (unsafePublicText(source)) {
+    return [];
+  }
   const author = clean(row.user.login, 64);
   const body = clean(stripCommentMarkdown(source), 8000);
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author)) return [];
   if (trusted) {
-    if (filteredComment(stripInlineCode(body)) || filteredComment(body, true) || filteredComment(plain, true)) return [];
+    const prose = stripInlineCode(body);
+    const plainProse = prose.replace(/[*_`~]/g, "");
+    if (filteredComment(prose) || filteredComment(plainProse) || filteredComment(body, true) ||
+        filteredComment(plain, true) || hasExternalCodeDomain(body)) return [];
   } else if (filteredComment(body) || filteredComment(plain)) {
     return [];
   }

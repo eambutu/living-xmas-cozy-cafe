@@ -112,32 +112,39 @@ test("parseComment preserves trusted bot comments including dispatch status, rep
     id: 803,
     user: { login: "eambutu", type: "User" },
     author_association: "OWNER",
-    body: "Checked `window.cafeScene` at https://cozytavern.club/basement",
+    body: `Checked \`window.\ncafeScene\` in [repo](https://github.com/${repository}) and https://github.com/${repository}/issues/856—next at https://cozytavern.club/basement`,
   })).toEqual([{
     id: 803,
     author: "eambutu",
-    body: "Checked `window.cafeScene` at cozytavern",
+    body: "Checked `window. cafeScene` in repo and #856—next at cozytavern",
   }]);
-  // Boilerplate, untrusted external links, and promo text stay hidden even from trusted bots.
+  // Boilerplate, untrusted external links, obfuscated domains, and promo text stay hidden even from trusted bots.
   for (const body of [
     "<!-- devin-pr-monitoring-controls -->monitoring",
     "<!-- factory-health:start -->health",
     "[vc]: #preview",
     "See [external](https://evil.example.com/phish)",
     "Visit evil.example.com",
+    "Visit evil*.*com",
+    "Check `evil.com` now",
     "Check `https://evil.example.com` now",
     "Use coupon MAPLE for 20 dollars off",
   ]) {
     expect(parseComment({ id: 804, user: bot, body })).toEqual([]);
   }
-  // Untrusted guests still cannot post arbitrary domains or repo URLs.
+  // Untrusted guests still cannot post spoofed dispatch notices, arbitrary domains, or repo URLs.
   expect(parseComment({
     id: 805,
+    user: guest,
+    body: "<!-- factory-dispatch-status -->\n**Factory status:** Building",
+  })).toEqual([]);
+  expect(parseComment({
+    id: 806,
     user: guest,
     body: `Check https://github.com/${repository}/issues/856`,
   })).toEqual([]);
   expect(parseComment({
-    id: 806,
+    id: 807,
     user: guest,
     body: "Try `feedCache.comments` please",
   })).toEqual([]);
