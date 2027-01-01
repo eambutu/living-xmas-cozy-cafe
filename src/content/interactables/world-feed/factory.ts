@@ -88,7 +88,7 @@ export function contributors(
   prompters?: readonly Prompter[] | null,
 ) {
   const unique = new Map<string, string>();
-  for (const { name } of prompters ?? []) {
+  for (const { name } of feed.sampleIssues ? [] : (prompters ?? [])) {
     const clean = prompterName(name);
     if (!clean) continue;
     const key = prompterKey(clean);

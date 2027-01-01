@@ -135,6 +135,7 @@ for (const mobile of [false, true]) {
     test("inspect the agent network and focus a contributor", async ({ page }) => {
       if (mobile) await page.addInitScript(() => Reflect.deleteProperty(AbortSignal, "any"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: { prompters: [], available: false } }));
       await page.route("**/api/github/feed?network=1", route => route.fulfill({ json: graph }));
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
