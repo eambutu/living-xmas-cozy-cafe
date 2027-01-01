@@ -7,7 +7,7 @@ Reference for how Living Xmas Cozy Cafe deploys to production (`https://cozytave
 Production deployments are coordinated by [`.github/workflows/release-train.yml`](../.github/workflows/release-train.yml):
 
 - On a 15-minute schedule (`*/15 * * * *`), the Release Train pins the latest `main` SHA against `production`, verifies the candidate with the full 16-shard Playwright suite, and fast-forwards `production` to that verified SHA.
-- Promoting `production` triggers both the Vercel web deploy and the PartyServer Worker deploy in sync so client protocol expectations and server handlers stay aligned.
+- Promoting `production` updates the shared release target for Vercel and PartyServer; each service independently gates its deploy on changed paths (`scripts/vercel-ignore-build.mjs` for Vercel and `scripts/check-partykit-deploy-needed.mjs` / `deploy-partykit.yml` for PartyServer) so only affected services rebuild.
 - **`GITHUB_TOKEN` merge-train rule:** Merges performed by `merge-train.yml` using `GITHUB_TOKEN` do not trigger downstream `push` workflows. Any post-merge workflow reacting to merges on `main` must trigger on `workflow_run: workflows: ["Merge Train"]` (or run on a schedule like `release-train.yml`), not `on: push`.
 
 ## Frontend & API (Vercel)
@@ -19,9 +19,9 @@ Production deployments are coordinated by [`.github/workflows/release-train.yml`
 - **Key environment variables:**
   - `NEXT_PUBLIC_PARTYKIT_HOST` — deployed Cloudflare Worker host (e.g. `living-xmas-cozy-cafe.<subdomain>.workers.dev`; defaults to `<hostname>:1999` locally).
   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` — durable state, audit events, and kill-switch backing store.
-  - `DISABLED_CONTENT_SLUGS` — optional comma-separated slugs to disable immediately without redeploying.
+  - `DISABLED_CONTENT_SLUGS` — optional comma-separated slugs to disable without redeploying (applied on new/reloaded sessions and active-tab polls).
   - `NEXT_PUBLIC_MUSIC_CDN_URL` — optional Cloudflare R2 / CDN origin for ambient music (see [`ambient-music-r2.md`](./ambient-music-r2.md)).
-  - `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (or fallback `GITHUB_TOKEN`) — server-only credentials for anonymous guest idea intake (`POST /api/github/intake`); without them, Idea Drop falls back to GitHub prefill mode.
+  - `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` (or fallback `GITHUB_TOKEN`) — server-only credentials for anonymous guest idea intake (`POST /api/github/intake`); without them, the intake API returns `mode: "prefill"` and the in-world Idea Drop UI shows an error asking the guest to copy their draft or try again later.
   - `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `SESSION_SECRET`, `MODERATION_SECRET`, `INTAKE_PULSE_SECRET`, `INTAKE_AUDIT_IP_SALT` — optional OAuth sign-in, moderation token signing, pulse receipts, and IP hashing.
 
 ## Multiplayer (PartyServer / Cloudflare Workers)

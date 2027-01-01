@@ -8,7 +8,7 @@
 
 ## 1. Where You May Edit & Review Policy
 
-Only add or edit files inside **`src/content/`** for community content PRs:
+Only add or edit files inside **`src/content/rooms/<slug>/`** or **`src/content/interactables/<slug>/`** for community content PRs:
 * **3D Room**: `src/content/rooms/<slug>/index.tsx` (`export default defineRoom(...)`)
 * **3D Interactable**: `src/content/interactables/<slug>/index.tsx` (`export default defineInteractable(...)`)
 

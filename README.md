@@ -40,7 +40,7 @@ flowchart LR
     C --> D["4. Parallel Plugin Builds<br/>Isolated src/content/<br/>rooms/ & interactables/"]
     D --> E["5. CI Guardrails + Review<br/>pnpm verify, WebGL smoke<br/>& Devin Review (REVIEW.md)"]
     E --> F["6. Merge Train<br/>merge-train.yml<br/>exact-head auto-merge"]
-    F --> G["7. Synchronized Release<br/>release-train.yml -> production<br/>Vercel + PartyServer live"]
+    F --> G["7. Production Release Train<br/>release-train.yml -> production<br/>Vercel & PartyServer as needed"]
 ```
 
 ---
@@ -55,7 +55,7 @@ Running many coding agents in parallel on one live 3D world usually creates merg
    - **`@sdk`-only ESLint sandbox & locked paths:** Content plugins cannot import `@/core/*`, touch `fetch`/`WebSocket`/`localStorage`/`document.cookie`, or add npm packages. Core engine and server paths (`src/core/`, `src/sdk/`, `party/`, `.github/`, `scripts/`) are locked for external forks (`CODEOWNERS`).
    - **Mobile & touch parity:** `pnpm test:mobile-parity` rejects keyboard-only listeners or playable minigames missing `<TouchPad>` paired with `useGameInput()`.
    - **3-tier intake abuse evals:** `pnpm eval:factory` tests visitor text screening, confusable folding, and triage guardrails against adversarial inputs.
-   - **Runtime resilience:** Every community module runs inside a 3D error boundary and can be disabled instantly via Supabase `disabled_modules` (`/api/kill-switch`) or `DISABLED_CONTENT_SLUGS` without redeploying.
+   - **Runtime resilience:** Every community module runs inside a 3D error boundary and can be disabled without redeploying via Supabase `disabled_modules` (`/api/kill-switch`) or `DISABLED_CONTENT_SLUGS` (applied on new/reloaded sessions and polled every minute for active visible tabs).
 4. **In-world observability** — Walk downstairs to the **Devin Cloud Basement** to inspect the live **World Feed** (roadmap, building, and shipped PRs), **Factory Health** dashboard, **Top Prompters** leaderboard, and **Agent Network** graph.
 
 ---
@@ -85,7 +85,7 @@ For the full `@sdk` API, architecture invariants, and contributor rules, see [**
 
 ## Deployment Overview
 
-- **Synchronized Release Train ([`release-train.yml`](./.github/workflows/release-train.yml)):** Promotes verified `main` commits to `production` in 15-minute tranches after full-suite Playwright verification so web and multiplayer deploys stay in lockstep.
+- **Production Release Train ([`release-train.yml`](./.github/workflows/release-train.yml)):** Promotes verified `main` commits to `production` in 15-minute tranches after full-suite Playwright verification; Vercel and PartyServer each redeploy automatically when their watched paths change.
 - **Frontend & API (Vercel):** Configured via [`vercel.json`](./vercel.json) (`buildCommand: "pnpm run build:ci"` and `ignoreCommand: "node scripts/vercel-ignore-build.mjs"` to skip PR/preview and non-bundle builds).
 - **Multiplayer (PartyServer / Cloudflare Workers):** `party/` and `wrangler.toml` deploy to Cloudflare Workers & Durable Objects via [`.github/workflows/deploy-partykit.yml`](./.github/workflows/deploy-partykit.yml) on `production` updates.
 - **Persistence & Kill-Switch (Supabase):** Durable KV state (`supabase/schema.sql`), optional Idea Drop screenshot storage, and runtime module kill-switch (`/api/kill-switch`).

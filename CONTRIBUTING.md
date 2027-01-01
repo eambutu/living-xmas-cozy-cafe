@@ -3,7 +3,7 @@
 ## Shape the café from chat
 
 1. Type `/` in [café chat](https://cozytavern.club) to see commands.
-2. Use `/change <idea>` (try `/change Add a window seat by the fire`) or visit **Idea Drop** in the Basement. Review the public GitHub preview and leave out personal details. If you receive a prefilled draft, post it on GitHub to finish.
+2. Use `/change <idea>` (try `/change Add a window seat by the fire`) or visit **Idea Drop** in the Basement. Review the public GitHub preview, leave out personal details, and submit.
 3. Follow selected projects with `/factory` (or `/factory mine` for ideas bookmarked in this browser).
 
 The Tavern Factory screens suggestions before adding suitable ones to the roadmap. Not every idea becomes a build; selected changes pass CI Guardrails and Devin Review before merging and deploying live.
@@ -31,9 +31,9 @@ pnpm dev:all   # Next.js on http://localhost:3000 + PartyServer (Wrangler) on :1
 
 Open `http://localhost:3000` in two browser tabs to test real-time multiplayer, WASD movement, spatial chat, and interactables. No Supabase credentials are required locally—`usePersistentState` falls back to an in-memory store automatically.
 
-### 2. Add a room or interactable inside `src/content/`
+### 2. Add a room or interactable inside a content slug folder
 
-Follow the step-by-step checklists in [`.agents/skills/add-room/SKILL.md`](./.agents/skills/add-room/SKILL.md) or [`.agents/skills/add-interactable/SKILL.md`](./.agents/skills/add-interactable/SKILL.md):
+Only files inside `src/content/rooms/<slug>/` or `src/content/interactables/<slug>/` count as community content. Follow the step-by-step checklists in [`.agents/skills/add-room/SKILL.md`](./.agents/skills/add-room/SKILL.md) or [`.agents/skills/add-interactable/SKILL.md`](./.agents/skills/add-interactable/SKILL.md):
 
 - **New 3D Room:** `src/content/rooms/<slug>/index.tsx` (`export default defineRoom(...)`)
 - **New 3D Interactable:** `src/content/interactables/<slug>/index.tsx` (`export default defineInteractable(...)`)
