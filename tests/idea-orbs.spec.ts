@@ -637,13 +637,21 @@ test("visitor ideas stay scoped to the room where they were submitted", () => {
   const arcadeIdea = visitor(303, now - 30_000, "Put a pinball machine in the arcade.", undefined, "arcade");
   const legacyUnknown = visitor(304, now - 40_000, "Legacy idea without a room.", undefined, "unknown");
   const retiredRoom = visitor(305, now - 50_000, "Idea from a retired room.", undefined, "old-loft");
+  const commaNameArcade = parseIssue({
+    ...issue, number: 307, title: "Visitor idea (cozy) — Add air hockey to the arcade.",
+    created_at: new Date(now - 60_000).toISOString(),
+    body: visitorBody("Add air hockey to the arcade.", "Alex, Jr. · arcade · abcd1234", "Alex, Jr."),
+    user: { login: "factory", type: "Bot" },
+  })[0];
   expect(tavernIdea.roomSlug).toBe("tavern");
   expect(basementIdea.roomSlug).toBe("basement");
   expect(arcadeIdea.roomSlug).toBe("arcade");
   expect(legacyUnknown.roomSlug).toBeUndefined();
   expect(retiredRoom.roomSlug).toBe("old-loft");
+  expect(commaNameArcade.requester).toBeUndefined();
+  expect(commaNameArcade.roomSlug).toBe("arcade");
 
-  const feed = { ...sampleFeed, sampleIssues: false, issues: [tavernIdea, basementIdea, arcadeIdea, legacyUnknown, retiredRoom] };
+  const feed = { ...sampleFeed, sampleIssues: false, issues: [tavernIdea, basementIdea, arcadeIdea, legacyUnknown, retiredRoom, commaNameArcade] };
   const localArcade = {
     number: 306, text: "Local arcade receipt", created: now, by: "Guest", status: "intake" as const,
     roomSlug: "arcade", origin: [1, 0, 2] as [number, number, number],
@@ -651,7 +659,7 @@ test("visitor ideas stay scoped to the room where they were submitted", () => {
 
   expect(recentIdeas(feed, [localArcade], "tavern").map(idea => idea.number)).toEqual([301, 304]);
   expect(recentIdeas(feed, [localArcade], "basement").map(idea => idea.number)).toEqual([302]);
-  expect(recentIdeas(feed, [localArcade], "arcade").map(idea => idea.number)).toEqual([306, 303]);
+  expect(recentIdeas(feed, [localArcade], "arcade").map(idea => idea.number)).toEqual([306, 303, 307]);
   expect(recentIdeas(feed, [localArcade], "beach").map(idea => idea.number)).toEqual([]);
 
   expect(ideaMatchesRoom({ roomSlug: "basement" }, "basement")).toBe(true);
