@@ -6,7 +6,9 @@ import {
 } from "@/core/supabase-server";
 import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "@/generated-slugs";
 import { acceptGuestbookAppend, validGuestbook } from "@/sdk/guestbook";
-import { GuestbookSigners, guestbookVisitor } from "./guestbook-limit";
+import {
+  claimGuestbookSignature, type GuestbookClaim, GuestbookSigners, guestbookVisitor,
+} from "./guestbook-limit";
 
 type Context = { params: Promise<{ namespace: string; key: string }> };
 const MAX_PAYLOAD_BYTES = 16 * 1024;
@@ -155,11 +157,12 @@ export async function PUT(req: Request, context: Context) {
   const reserved = isReservedStateKey(namespace, key);
   // Page author IDs come from the client, so the signing budget follows the caller's address.
   // Only a write that adds a page spends it; stale and replayed saves keep their 409/200.
-  let signature: { release(): void } | undefined;
+  let signature: GuestbookClaim | undefined;
   let signed = false;
-  const rateLimited = () => {
+  const rateLimited = async (supabase: ReturnType<typeof getSupabaseAdmin>) => {
     if (!guestbook) return;
-    const claim = guestbookSigners.claim(guestbookVisitor(req.headers));
+    const claim = await claimGuestbookSignature(supabase, guestbookVisitor(req.headers), guestbookSigners);
+    if (claim === null) return failure(500, "Failed to persist world state");
     if (typeof claim !== "number") {
       signature = claim;
       return;
@@ -182,7 +185,7 @@ export async function PUT(req: Request, context: Context) {
       const value = nextValue(namespace, key, body.value, current?.value ?? null);
       if (value === undefined) return failure(400, "Invalid state change");
       if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
-      const limited = rateLimited();
+      const limited = await rateLimited(null);
       if (limited) return limited;
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       signed = true;
@@ -190,18 +193,25 @@ export async function PUT(req: Request, context: Context) {
     }
 
     let stored: unknown = null;
-    if (guarded && version !== null) {
-      const { data, error } = await supabase.from("world_state").select("value")
-        .eq("namespace", namespace).eq("key", key).eq("updated_at", version).maybeSingle();
-      if (error) return failure(500, "Failed to read world state");
-      if (!data) return conflict();
-      stored = data.value;
+    if (guarded) {
+      if (version !== null) {
+        const { data, error } = await supabase.from("world_state").select("value")
+          .eq("namespace", namespace).eq("key", key).eq("updated_at", version).maybeSingle();
+        if (error) return failure(500, "Failed to read world state");
+        if (!data) return conflict();
+        stored = data.value;
+      } else {
+        const { data, error } = await supabase.from("world_state").select("updated_at")
+          .eq("namespace", namespace).eq("key", key).maybeSingle();
+        if (error) return failure(500, "Failed to read world state");
+        if (data) return conflict();
+      }
     }
     // The update below still matches this version, so the checked row is the one replaced.
     const value = nextValue(namespace, key, body.value, stored);
     if (value === undefined) return failure(400, "Invalid state change");
     if (guarded && unchanged(value, stored)) return snapshot(stored, version, "supabase");
-    const limited = rateLimited();
+    const limited = await rateLimited(supabase);
     if (limited) return limited;
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
@@ -231,7 +241,13 @@ export async function PUT(req: Request, context: Context) {
     return failure(500, "Failed to persist world state");
   } finally {
     // Rejected, conflicting or replayed saves do not spend the visitor's budget.
-    if (signature && !signed) signature.release();
+    if (signature && !signed) {
+      try {
+        await signature.release();
+      } catch {
+        // Best-effort release so cleanup errors never mask the HTTP response.
+      }
+    }
   }
 }
 
