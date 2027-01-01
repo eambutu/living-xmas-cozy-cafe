@@ -13,6 +13,7 @@ import { useWorldContext } from "../../WorldContext";
 import { IdeaByline } from "./IdeaByline";
 import { IdeaPreview } from "./IdeaPreview";
 import { orbLimit, outcomeKey, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
+import { getRoomOrbPositions, saveRoomOrbPositions } from "./orbPositions";
 import { trackUnread, useOrbHistory } from "./seenOutcomes";
 import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
 
@@ -20,7 +21,7 @@ const point = new Vector3();
 
 function orbPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }, preview: HTMLSpanElement | null) {
   object.getWorldPosition(point).project(camera);
-  if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return [-500, -500];
+  if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1) return [-500, -500];
   const x = (1 + point.x) * width / 2;
   const y = (1 - point.y) * height / 2;
   if (preview) {
@@ -38,7 +39,7 @@ function orbPosition(object: Object3D, camera: Camera, { width, height }: { widt
 
 function labelPosition(object: Object3D, camera: Camera, { width, height }: { width: number; height: number }, side: number) {
   object.getWorldPosition(point).project(camera);
-  if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return [-500, -500];
+  if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1) return [-500, -500];
   const x = (1 + point.x) * width / 2;
   const y = (1 - point.y) * height / 2;
   // Fan paired labels out from their landing point, leaving the orbs tappable.
@@ -211,9 +212,16 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
     if (removed.length || ideas.some(idea => !seen.has(String(idea.number)))) trackUnread(ideas, removed);
   }, [feed, ideas, seen]);
   // Keep four touch-safe spots, following the dialog through the entire feed.
+  const roomSlug = activeRoom.slug;
   const start = Math.min(page, Math.max(0, Math.ceil(ideas.length / orbLimit) - 1)) * orbLimit;
-  const spots = useMemo(() => placeIdeas(ideas.slice(start, start + orbLimit), floor, anchor, phone),
-    [ideas, start, floor, anchor, phone]);
+  const visibleIdeas = useMemo(() => ideas.slice(start, start + orbLimit), [ideas, start]);
+  const spots = useMemo(
+    () => placeIdeas(visibleIdeas, floor, anchor, phone, getRoomOrbPositions(roomSlug)),
+    [visibleIdeas, floor, anchor, phone, roomSlug],
+  );
+  useEffect(() => {
+    if (spots.length) saveRoomOrbPositions(roomSlug, spots);
+  }, [roomSlug, spots]);
 
   useEffect(() => {
     if (!selection) return;
