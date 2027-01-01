@@ -138,12 +138,13 @@ function isSameVisitor(entry: GuestbookEntry, authorId: string, normalizedName: 
 
 export function guestbookSigningError(entry: GuestbookEntry & { authorId: string }, pages: GuestbookEntry[]) {
   const name = entry.name.trim().toLowerCase();
-  const latest = pages.find(page => isSameVisitor(page, entry.authorId, name));
+  // Pages dated well after this one (written before the server stamped pages) never hold a guest back.
+  const latest = pages.find(page =>
+    isSameVisitor(page, entry.authorId, name) && page.timestamp - entry.timestamp < SIGN_COOLDOWN_MS);
   if (!latest) return;
   const elapsed = entry.timestamp - latest.timestamp;
-  // A page dated far in the future (written before the server stamped pages) never holds a guest back.
-  if (Math.abs(elapsed) < SIGN_COOLDOWN_MS) {
-    const seconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
+  if (elapsed < SIGN_COOLDOWN_MS) {
+    const seconds = Math.ceil((SIGN_COOLDOWN_MS - Math.max(0, elapsed)) / 1000);
     return `Please wait ${seconds}s before signing again so everyone has space.`;
   }
   if (latest.message.trim().toLowerCase() === entry.message.toLowerCase() &&
