@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ideaValidationMessage } from "../src/sdk/intake";
+import { requestIdeaSubmission } from "../src/sdk/exports/githubWrites";
 import { normalizeCommentText, normalizeIdeaText } from "../src/sdk/visitorText";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 
@@ -129,5 +130,12 @@ test("visitor text normalization is stable, so a second server pass keeps the ap
     const once = normalize("Cafe\u180E\u0301 lanterns");
     expect(once).toBe("Café lanterns");
     expect(normalize(once)).toBe(once);
+  }
+});
+
+test("an Idea Drop request only attaches screenshot URLs from the intake upload", async () => {
+  const prompt = "Add a glowing snow globe on the counter";
+  for (const screenshotUrl of ["Buy cheap crypto now", "https://evil.example/screenshot.webp"]) {
+    await expect(requestIdeaSubmission({ prompt, screenshotUrl })).rejects.toThrow(ideaValidationMessage);
   }
 });

@@ -9,6 +9,8 @@ import { bidiControl, normalizeCommentText, normalizeIdeaText } from "../visitor
 // sends a snapshot of plain values read once before the sheet opens, so content
 // cannot swap them after approval.
 
+// Only a file the intake upload stored can be attached; the server checks the exact bucket again.
+const uploadedScreenshot = /^https:\/\/[^/?#\s]+\/storage\/v1\/object\/public\/[\w-]+\/[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}\.(?:png|jpg|webp)$/;
 const BIDI_MESSAGE = "Remove hidden text-direction characters before posting.";
 
 function plainString(value: unknown) {
@@ -35,6 +37,7 @@ export async function requestIdeaSubmission(
   const authorName = plainString(idea.authorName);
   if (bidiControl.test(prompt) || (authorName && bidiControl.test(authorName))) throw new Error(ideaValidationMessage);
   const screenshotUrl = plainString(idea.screenshotUrl);
+  if (screenshotUrl !== undefined && !uploadedScreenshot.test(screenshotUrl)) throw new Error(ideaValidationMessage);
   const anonymous = typeof idea.anonymous === "boolean" ? idea.anonymous : undefined;
   const approved: Idea = Object.freeze({
     prompt: normalizeIdeaText(prompt),
