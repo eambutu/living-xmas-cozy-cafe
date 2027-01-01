@@ -740,6 +740,7 @@ test("idea orbs do not leak across rooms when switching maps or submitting in an
   await chat.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
   await dialog.getByRole("button", { name: "Send request to factory" }).click();
+  await confirmGitHubPost(page, "Add a winter claw machine in the arcade.");
   await expect(dialog.getByRole("button", { name: "Submit another" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   expect(intakeRequests).toEqual([{
