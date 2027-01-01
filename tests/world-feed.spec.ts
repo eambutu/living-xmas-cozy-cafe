@@ -1080,28 +1080,41 @@ for (const mobile of [false, true]) {
       await page.screenshot({ path: "smoke-screenshots/task-list-" + device + ".png" });
       // A touch-first device can also have a mouse.
       const tooltip = task.getByRole("tooltip");
+      const iconOffset = (link: Locator) => link.evaluate(el => {
+        const button = el.getBoundingClientRect();
+        const icon = el.querySelector("svg")!.getBoundingClientRect();
+        return { x: icon.left - button.left, y: icon.top - button.top };
+      });
+      const issueOffset = await iconOffset(issueLink);
+      const prOffset = await iconOffset(prLink);
       await issueLink.hover();
       await expect(tooltip).toHaveText("Issue");
+      expect(await iconOffset(issueLink)).toEqual(issueOffset);
       await expect(tooltip).toBeInViewport({ ratio: 1 });
       expect(await tooltip.evaluate(el => {
         const tip = el.getBoundingClientRect();
         const link = el.closest("a")!.getBoundingClientRect();
-        return tip.top >= link.top && tip.bottom <= link.bottom && tip.left >= link.left && tip.right <= link.right;
+        const icon = el.closest("a")!.querySelector("svg")!.getBoundingClientRect();
+        return tip.top >= link.top && tip.bottom <= link.bottom && tip.left >= link.left && tip.right <= link.right &&
+          icon.bottom <= tip.top;
       })).toBe(true);
       await tooltip.hover();
       await expect(tooltip).toBeVisible();
       if (!mobile) await page.screenshot({ path: "smoke-screenshots/task-issue-tooltip.png" });
       await prLink.hover();
       await expect(tooltip).toHaveText("PR");
+      expect(await iconOffset(prLink)).toEqual(prOffset);
       await summary.hover();
       await expect(tooltip).toBeHidden();
       if (!mobile) {
         await summary.press("Tab");
         await expect(issueLink).toBeFocused();
         await expect(tooltip).toHaveText("Issue");
+        expect(await iconOffset(issueLink)).toEqual(issueOffset);
         await page.keyboard.press("Tab");
         await expect(prLink).toBeFocused();
         await expect(tooltip).toHaveText("PR");
+        expect(await iconOffset(prLink)).toEqual(prOffset);
         await page.keyboard.press("Tab");
         await expect(tooltip).toBeHidden();
       }
