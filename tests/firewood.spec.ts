@@ -113,4 +113,16 @@ test("offline keyboard stokes animate once, not again on cooldown", async ({ pag
   await page.keyboard.press("e");
   await advance(page, 2.5 * LANDING_MS);
   expect(await pose(page)).toMatchObject({ turn: 0, landed: true });
+
+  await advance(page, 9000);
+  await page.keyboard.press("e");
+  await advance(page, 9000 + LANDING_MS / 2);
+  await expect.poll(async () => (await pose(page)).gap).toBeLessThan(0.15);
+
+  // Hiding the paws mid-lift must release the log to the direct toss.
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => !window.cafeScene.getObjectByName("local-player")!.visible);
+  await expect.poll(() => page.evaluate(() =>
+    window.cafeScene.getObjectByName("hearth-log")!.position.x)).toBeCloseTo(0.545);
+  expect((await pose(page)).turn).toBe(0);
 });

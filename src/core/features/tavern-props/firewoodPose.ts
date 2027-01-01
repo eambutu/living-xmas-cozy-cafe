@@ -17,7 +17,7 @@ export class FirewoodPose {
   update(actor: Group, figure: Group, seated: boolean) {
     this.gripping = false;
     const t = (Date.now() - this.start) / LANDING_MS;
-    if (t < 0 || t >= 2) return false;
+    if (!actor.visible || t < 0 || t >= 2) return false;
     const dx = this.hearth[0] - actor.position.x;
     const dz = this.hearth[2] - actor.position.z;
     if (Math.hypot(dx, dz) > 3.5) return false;
