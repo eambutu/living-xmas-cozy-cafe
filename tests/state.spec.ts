@@ -258,6 +258,16 @@ test("shared Supabase guestbook budget enforces cooldown and window across insta
       const ipHash = eq(url, "ip_hash") ?? body?.ip_hash;
       const existing = ipHash ? signerRows.get(ipHash) : undefined;
       if (method === "GET") {
+        const cutoff = lt(url, "updated_at");
+        if (cutoff) {
+          const cutoffMs = Date.parse(cutoff);
+          const limit = Number(url.searchParams.get("limit")) || Infinity;
+          const stale = [...signerRows.values()]
+            .filter(row => Date.parse(row.updated_at) < cutoffMs)
+            .slice(0, limit)
+            .map(row => ({ ip_hash: row.ip_hash }));
+          return Response.json(stale);
+        }
         return Response.json(existing ? [existing] : []);
       }
       if (method === "POST") {
@@ -285,8 +295,14 @@ test("shared Supabase guestbook budget enforces cooldown and window across insta
         const cutoff = lt(url, "updated_at");
         if (cutoff) {
           const cutoffMs = Date.parse(cutoff);
+          const inParam = url.searchParams.get("ip_hash");
+          const allowed = inParam?.startsWith("in.(") && inParam.endsWith(")")
+            ? new Set(inParam.slice(4, -1).split(",").map(s => s.replace(/^"|"$/g, "")))
+            : null;
           for (const [hash, row] of signerRows) {
-            if (Date.parse(row.updated_at) < cutoffMs) signerRows.delete(hash);
+            if (Date.parse(row.updated_at) < cutoffMs && (!allowed || allowed.has(hash))) {
+              signerRows.delete(hash);
+            }
           }
           return Response.json([]);
         }
