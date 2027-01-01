@@ -58,25 +58,8 @@ begin
 end;
 $$;
 
--- Reclaim space held by abandoned keys. Reserved keys are never pruned. Operators
--- can also delete a single key with DELETE /api/state/[namespace]/[key] as the
--- repository owner.
-create or replace function public.prune_world_state(retention_days integer default 90)
-returns integer
-language plpgsql
-set search_path = public
-as $$
-declare
-  deleted_count integer;
-begin
-  delete from public.world_state
-  where updated_at < now() - make_interval(days => greatest(1, retention_days))
-    and not public.world_state_reserved(namespace, key);
-  get diagnostics deleted_count = row_count;
-  return deleted_count;
-end;
-$$;
-
+-- Operators reclaim space held by junk keys with DELETE /api/state/[namespace]/[key]
+-- as the repository owner.
 drop trigger if exists world_state_quota on public.world_state;
 create trigger world_state_quota before insert or update on public.world_state
   for each row execute function public.enforce_world_state_quota();
