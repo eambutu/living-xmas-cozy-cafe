@@ -35,8 +35,8 @@ export async function fillPrompt(page: Page) {
   await page.getByLabel("Your idea").fill(prompt);
 }
 
-export async function observeBroadcasts(page: Page) {
-  await page.setViewportSize({ width: 800, height: 600 });
+export async function observeBroadcasts(page: Page, viewport = { width: 800, height: 600 }) {
+  await page.setViewportSize(viewport);
   const broadcasts: unknown[] = [];
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => {
     socket.onMessage(raw => {
@@ -48,8 +48,8 @@ export async function observeBroadcasts(page: Page) {
   return broadcasts;
 }
 
-export async function openChat(page: Page) {
-  const broadcasts = await observeBroadcasts(page);
+export async function openChat(page: Page, viewport?: { width: number; height: number }) {
+  const broadcasts = await observeBroadcasts(page, viewport);
   const requests: unknown[] = [];
   const validation = "Use 12–1500 characters of cozy, plain text. Leave out links, markup and agent instructions.";
   const retry = "The idea tube is full. Try again in 7 min.";
