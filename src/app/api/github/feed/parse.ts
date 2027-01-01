@@ -37,9 +37,11 @@ function fold(text: string) {
   return foldConfusables(text);
 }
 
-function unsafe(text: string) {
+function unsafe(text: string, skipDomain = false) {
   const folded = fold(text);
-  for (const [, tld] of folded.matchAll(domain)) if (!fileExtensions.has(tld)) return true;
+  if (!skipDomain) {
+    for (const [, tld] of folded.matchAll(domain)) if (!fileExtensions.has(tld)) return true;
+  }
   const plain = folded.replace(/[0-9@$]/g, char => leet[char]);
   // Rejoin words spelled out letter by letter, such as "p.o.r.n".
   const spelled = plain.replace(/\b(\w)[\s._*~-]+(?=\w\b)/g, "$1");
@@ -97,8 +99,8 @@ function stripQuestionMarkdown(body: string): string {
   return stripCommentMarkdown(stripEmbeds(body)).replace(/<[^>]+>/g, " ").replace(/[*_`~]/g, "");
 }
 
-function unsafePublicText(text: string): boolean {
-  if (unsafeVisitorText(text)) return true;
+function unsafePublicText(text: string, skipDomain = false): boolean {
+  if (unsafeVisitorText(text, skipDomain)) return true;
   const folded = fold(text.replace(/\p{Cf}/gu, ""));
   const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
   const spelled = words.replace(/\b(\w) (?=\w\b)/g, "$1");
@@ -119,19 +121,64 @@ export function sanitizeQuestionSnippet(body: unknown, limit = 160): string {
   return truncateSnippet(full, limit);
 }
 
+const escapedRepo = repository.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const trustedLinkDest = new RegExp(`^https://(?:github\\.com/${escapedRepo}(?:/|$)|app\\.devin\\.ai(?:/|$)|cozytavern\\.club(?:/|$))`, "i");
+const trustedRepoThreadUrl = new RegExp(`https://github\\.com/${escapedRepo}/(?:issues|pull)/(\\d+)(?:[/?#][\\w./#?&=%-]*)?`, "gi");
+const trustedRepoSubpathUrl = new RegExp(`https://github\\.com/${escapedRepo}/`, "gi");
+const trustedRepoRootUrl = new RegExp(`https://github\\.com/${escapedRepo}(?=$|[\\s)\\]])`, "gi");
+const externalCodeDomain = /\b[a-z0-9-]{2,}\.(com|net|org|io|co|app|dev|ai|gg|xyz|shop|club|site|online|info|biz|me|tv|cc|ru|cn|uk|de|fr|jp|edu|gov|ly|to|link|click|top|vip|pro|store|tech|cloud|xn--[a-z0-9-]{2,})\b/gi;
+
+function sanitizeTrustedCommentSource(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (match, label: string, url: string) =>
+      trustedLinkDest.test(url) ? label : match)
+    .replace(trustedRepoThreadUrl, "#$1")
+    .replace(trustedRepoSubpathUrl, "")
+    .replace(trustedRepoRootUrl, repository)
+    .replace(/https:\/\/app\.devin\.ai(?:\/[^\s)\]]*)?(?=$|[\s)\]])/gi, "Devin session")
+    .replace(/https:\/\/cozytavern\.club(?:\/[^\s)\]]*)?(?=$|[\s)\]])/gi, "cozytavern");
+}
+
+function stripInlineCode(text: string): string {
+  return text.replace(/`[^`]+`/g, " ");
+}
+
+function hasExternalCodeDomain(text: string): boolean {
+  for (const match of text.matchAll(/`([^`]+)`/g)) {
+    for (const [, tld] of fold(match[1]).matchAll(externalCodeDomain)) {
+      if (!fileExtensions.has(tld)) return true;
+    }
+  }
+  return false;
+}
+
 // Public replies are not trusted triage decisions. Return only screened text,
 // never GitHub markup, embedded media or arbitrary links.
 export function parseComment(row: unknown) {
   if (!record(row) || !record(row.user) || typeof row.id !== "number" || !Number.isSafeInteger(row.id) ||
-      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000 || isAutomatedComment(row.body)) return [];
+      row.id <= 0 || typeof row.body !== "string" || row.body.length > 8000) return [];
+  const trusted = isTrustedActor(row);
+  if (automatedBoilerplate.test(row.body) || (!trusted && isAutomatedComment(row.body))) return [];
   // Images disappear entirely. Screen remaining links before dropping destinations.
-  const source = stripEmbeds(row.body);
-  if (unsafePublicText(source)) return [];
+  const rawSource = stripEmbeds(row.body);
+  const source = trusted ? sanitizeTrustedCommentSource(rawSource) : rawSource;
+  if (trusted) {
+    if (unsafePublicText(stripInlineCode(source)) || unsafePublicText(source, true) || hasExternalCodeDomain(source)) return [];
+  } else if (unsafePublicText(source)) {
+    return [];
+  }
   const author = clean(row.user.login, 64);
   const body = clean(stripCommentMarkdown(source), 8000);
   const plain = body.replace(/[*_`~]/g, "");
   if (!author || !plain.trim() || unsafePublicText(author)) return [];
-  if (filteredComment(body) || filteredComment(plain)) return [];
+  if (trusted) {
+    const prose = stripInlineCode(body);
+    const plainProse = prose.replace(/[*_`~]/g, "");
+    if (filteredComment(prose) || filteredComment(plainProse) || filteredComment(body, true) ||
+        filteredComment(plain, true) || hasExternalCodeDomain(body)) return [];
+  } else if (filteredComment(body) || filteredComment(plain)) {
+    return [];
+  }
   return [{ id: row.id, author, body }];
 }
 
@@ -143,8 +190,8 @@ function promotionalDecisionText(text: string) {
   return /\b(?:sponsored(?: in part)? by|paid partnership|(?:coupon|referral) ?codes?)\b/.test(words);
 }
 
-function filteredComment(text: string) {
-  return unsafePublicText(text) || promotionalDecisionText(text) || couponOffer.test(fold(text));
+function filteredComment(text: string, skipDomain = false) {
+  return unsafePublicText(text, skipDomain) || promotionalDecisionText(text) || couponOffer.test(fold(text));
 }
 
 function* trustedComments(comments: unknown, mode: "closing" | "latest" | "question" | "decision") {
@@ -787,11 +834,11 @@ const advertising = /%\s*off\b|\b(?:shop (?:our|now|today)|on sale (?:now|today)
 const requesterSpam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
 
 // Check the full visitor text before shortening it for the GitHub title.
-export function unsafeVisitorText(text: string) {
+export function unsafeVisitorText(text: string, skipDomain = false) {
   const folded = fold(text.replace(/\p{Cf}/gu, ""));
   const words = folded.replace(/[^\p{L}\p{N}]+/gu, " ");
   const spelled = words.replace(/\b(\w) (?=\w\b)/g, "$1");
-  return [folded, words, spelled].some(value => unsafe(value) || advertising.test(value));
+  return [folded, words, spelled].some(value => unsafe(value, skipDomain) || advertising.test(value));
 }
 
 // Issue bodies are editable. Only display the bounded, plain-text fields from the intake block.

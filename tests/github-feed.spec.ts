@@ -87,6 +87,121 @@ test("public discussion pages coalesce, screen replies and share the bounded loo
   }
 });
 
+test("parseComment preserves trusted bot comments including dispatch status, repo links and inline code while blocking spam and boilerplate", () => {
+  const bot = { login: "devin-ai-integration[bot]", type: "Bot" };
+  const guest = { login: "Maple", type: "User" };
+  expect(parseComment({
+    id: 801,
+    user: bot,
+    body: "<!-- factory-dispatch-status -->\n**Factory status:** Building — builder session launched",
+  })).toEqual([{
+    id: 801,
+    author: "devin-ai-integration[bot]",
+    body: "**Factory status:** Building — builder session launched",
+  }]);
+  expect(parseComment({
+    id: 802,
+    user: bot,
+    body: `Fixed \`feedCache.comments\` in [PR #852](https://github.com/${repository}/pull/852#issuecomment-123) and https://github.com/${repository}/issues/856\n\n[Written by Devin](https://app.devin.ai/sessions/37e11832616b4e55b468ada1a3c923c0)`,
+  })).toEqual([{
+    id: 802,
+    author: "devin-ai-integration[bot]",
+    body: "Fixed `feedCache.comments` in PR #852 and #856 Written by Devin",
+  }]);
+  expect(parseComment({
+    id: 803,
+    user: { login: "eambutu", type: "User" },
+    author_association: "OWNER",
+    body: `Checked \`window.\ncafeScene\` and \`scripts/setup.sh\` in [repo](https://github.com/${repository}) and https://github.com/${repository}/issues/856—next at https://cozytavern.club/basement`,
+  })).toEqual([{
+    id: 803,
+    author: "eambutu",
+    body: "Checked `window. cafeScene` and `scripts/setup.sh` in repo and #856—next at cozytavern",
+  }]);
+  // Boilerplate, untrusted external links, obfuscated domains, and promo text stay hidden even from trusted bots.
+  for (const body of [
+    "<!-- devin-pr-monitoring-controls -->monitoring",
+    "<!-- factory-health:start -->health",
+    "[vc]: #preview",
+    "See [external](https://evil.example.com/phish)",
+    "Visit evil.example.com",
+    "Visit evil*.*com",
+    "Check `evil.com` now",
+    "Check `https://evil.example.com` now",
+    "Use coupon MAPLE for 20 dollars off",
+  ]) {
+    expect(parseComment({ id: 804, user: bot, body })).toEqual([]);
+  }
+  // Untrusted guests still cannot post spoofed dispatch notices, arbitrary domains, or repo URLs.
+  expect(parseComment({
+    id: 805,
+    user: guest,
+    body: "<!-- factory-dispatch-status -->\n**Factory status:** Building",
+  })).toEqual([]);
+  expect(parseComment({
+    id: 806,
+    user: guest,
+    body: `Check https://github.com/${repository}/issues/856`,
+  })).toEqual([]);
+  expect(parseComment({
+    id: 807,
+    user: guest,
+    body: "Try `feedCache.comments` please",
+  })).toEqual([]);
+});
+
+test("comment endpoint keeps failed lookups cached for the shared TTL, emits no-store, and recovers after expiry", async () => {
+  const original = globalThis.fetch;
+  const { lookupCount, lookupWindowStart } = feedCache;
+  let attempts = 0;
+  try {
+    feedCache.lookupWindowStart = Date.now();
+    feedCache.lookupCount = 0;
+    globalThis.fetch = async () => {
+      attempts += 1;
+      if (attempts === 1) return new Response("upstream error", { status: 500 });
+      return Response.json([
+        {
+          id: 901,
+          user: { login: "devin-ai-integration[bot]", type: "Bot" },
+          body: "<!-- factory-dispatch-status -->\n**Factory status:** Building — builder session launched",
+        },
+      ]);
+    };
+    const first = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
+    expect(first.status).toBe(503);
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    const cachedFailure = feedCache.comments.get("856:1");
+    expect(cachedFailure).toBeDefined();
+
+    // Immediate retry reuses the cached failure without spending another lookup slot.
+    const throttled = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
+    expect(throttled.status).toBe(503);
+    expect(attempts).toBe(1);
+    expect(feedCache.lookupCount).toBe(1);
+
+    // Once the TTL expires, the next retry fetches fresh and succeeds.
+    cachedFailure!.until = Date.now() - 1;
+    const recovered = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
+    expect(recovered.status).toBe(200);
+    expect(recovered.headers.get("cache-control")).toBe("no-store");
+    expect(await recovered.json()).toEqual({
+      comments: [{
+        id: 901,
+        author: "devin-ai-integration[bot]",
+        body: "**Factory status:** Building — builder session launched",
+      }],
+      more: false,
+      hidden: false,
+    });
+    expect(attempts).toBe(2);
+  } finally {
+    globalThis.fetch = original;
+    feedCache.comments.clear();
+    Object.assign(feedCache, { lookupCount, lookupWindowStart });
+  }
+});
+
 test("feed parser excludes PRs from issues and extracts only explicit dependencies and public fields", () => {
   const row = {
     number: 50, state: "open", title: "New\nroom", updated_at: "2026-12-20T04:51:38Z",

@@ -984,6 +984,49 @@ for (const mobile of [false, true]) {
       await expect(thread).not.toContainText(reply.body);
     });
 
+    test("retries failed comment fetches and displays trusted bot comments when expanding an issue", async ({ page }) => {
+      const issue = {
+        ...sampleFeed.issues[0], number: 856, title: "Show bot comments consistently",
+        author: "Maple", url: repoUrl + "/issues/856", dependsOn: [],
+        labels: ["roadmap", "status:in-progress"],
+      };
+      let commentAttempts = 0;
+      await page.route("**/api/github/feed", route => route.fulfill({
+        json: { sampleIssues: false, samplePulls: false, issues: [issue], pulls: [] },
+      }));
+      await page.route("**/api/github/feed?comments=*", route => {
+        commentAttempts += 1;
+        if (commentAttempts === 1) {
+          return route.fulfill({ status: 503, json: null });
+        }
+        return route.fulfill({
+          json: {
+            comments: [{
+              id: 8274709178,
+              author: "devin-ai-integration[bot]",
+              body: "**Factory status:** Building — builder session launched",
+            }],
+            more: false,
+            hidden: false,
+          },
+        });
+      });
+
+      const press = (button: Locator) => mobile ? button.tap() : button.click();
+      await page.goto("/?open=world-feed");
+      const row = page.getByRole("dialog").getByRole("article");
+      const summary = row.getByRole("button", { name: /Show bot comments consistently/ });
+      await expect(summary).toBeVisible({ timeout: 15_000 });
+      await press(summary);
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
+      await expect(row).toContainText("Couldn’t load comments");
+      await press(row.getByRole("button", { name: "Retry" }));
+      await expect(row.getByRole("listitem")).toHaveText([
+        /@devin-ai-integration\[bot\].*Factory status:.*Building — builder session launched/,
+      ]);
+      expect(commentAttempts).toBe(2);
+    });
+
     test("keeps roadmap issues, PRs, completed work and bookmarks full width", async ({ page }) => {
       const title = "Light the winding path from the winter garden to the observatory with brass lanterns";
       const issue = { ...sampleFeed.issues[0], number: 101, title, author: "Maple", url: repoUrl + "/issues/101",

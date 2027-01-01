@@ -538,7 +538,10 @@ async function commentPage(number: string, page: string) {
     cache.set(key, entry);
   }
   const result = await entry.result;
-  return Response.json(result, { status: result ? 200 : 503 });
+  return Response.json(result, {
+    status: result ? 200 : 503,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 export async function GET(request: Request) {

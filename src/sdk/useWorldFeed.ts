@@ -220,6 +220,7 @@ export function useWorldFeedStatus(scope: WorldFeedScope = "feed") {
 export async function readFeedComments(number: number, page: number, signal: AbortSignal): Promise<CommentPage> {
   const response = await fetch(`/api/github/feed?comments=${number}&page=${page}`, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+    cache: "no-store",
   });
   if (!response.ok) throw new Error("Comments unavailable");
   const data = await response.json() as CommentPage;
