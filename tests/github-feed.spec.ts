@@ -150,7 +150,7 @@ test("parseComment preserves trusted bot comments including dispatch status, rep
   })).toEqual([]);
 });
 
-test("comment endpoint evicts transient failures so retries succeed and sets no-store", async () => {
+test("comment endpoint uses a short failure TTL to protect lookup budget and recovers after expiry", async () => {
   const original = globalThis.fetch;
   const { lookupCount, lookupWindowStart } = feedCache;
   let attempts = 0;
@@ -171,12 +171,22 @@ test("comment endpoint evicts transient failures so retries succeed and sets no-
     const first = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
     expect(first.status).toBe(503);
     expect(first.headers.get("cache-control")).toBe("no-store");
-    expect(feedCache.comments.has("856:1")).toBe(false);
+    const cachedFailure = feedCache.comments.get("856:1");
+    expect(cachedFailure).toBeDefined();
+    expect(cachedFailure!.until - Date.now()).toBeLessThanOrEqual(3_000);
 
-    const second = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
-    expect(second.status).toBe(200);
-    expect(second.headers.get("cache-control")).toBe("no-store");
-    expect(await second.json()).toEqual({
+    // Immediate retry within the short failure TTL reuses the cached failure without spending another lookup slot.
+    const throttled = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
+    expect(throttled.status).toBe(503);
+    expect(attempts).toBe(1);
+    expect(feedCache.lookupCount).toBe(1);
+
+    // Once the short failure TTL expires, the next retry fetches fresh and succeeds.
+    cachedFailure!.until = Date.now() - 1;
+    const recovered = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
+    expect(recovered.status).toBe(200);
+    expect(recovered.headers.get("cache-control")).toBe("no-store");
+    expect(await recovered.json()).toEqual({
       comments: [{
         id: 901,
         author: "devin-ai-integration[bot]",
