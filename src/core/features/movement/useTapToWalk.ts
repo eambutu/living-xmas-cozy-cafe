@@ -8,6 +8,16 @@ import type { RoomDefinition, Vec3 } from "@/sdk/types";
 import { canStand, type Floor } from "../../floor";
 import type { AutoWalk } from "./MovementProvider";
 
+const walkHintKey = "cozy-cafe:double-click-walk:v1";
+
+function hasWalkedByMouse() {
+  try {
+    return localStorage.getItem(walkHintKey) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export function isSolidHit(object: THREE.Object3D): boolean {
   if (!(object as THREE.Mesh).isMesh) return false;
   for (let current: THREE.Object3D | null = object; current; current = current.parent) {
@@ -37,6 +47,7 @@ export function useTapToWalk({
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
   const [walkHint, setWalkHint] = useState<Vec3 | null>(null);
+  const [learned, setLearned] = useState(hasWalkedByMouse);
 
   useEffect(() => {
     if (!walkHint) return;
@@ -67,6 +78,20 @@ export function useTapToWalk({
     if (canStand(spot, floor)) return spot;
   };
 
+  const onWalk = (spot: Vec3, gesture: "tap" | "double-click") => {
+    if (!walkToFloor(spot)) return false;
+    if (gesture === "double-click" && !learned) {
+      setWalkHint(null);
+      setLearned(true);
+      try {
+        localStorage.setItem(walkHintKey, "true");
+      } catch {
+        // Keep the hint dismissed for this visit without browser storage.
+      }
+    }
+    return true;
+  };
+
   const onRecenter = () => {
     if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;
   };
@@ -74,8 +99,8 @@ export function useTapToWalk({
   return {
     walkHint,
     floorSpot,
-    onHint: setWalkHint,
-    onWalk: walkToFloor,
+    onHint: learned ? undefined : setWalkHint,
+    onWalk,
     onRecenter,
   };
 }

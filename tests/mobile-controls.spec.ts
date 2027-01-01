@@ -5,11 +5,11 @@ import type { Vec3 } from "../src/sdk/types";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { pauseBeforeWalking, observeWorld, project } from "./world";
 
-async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
+async function visit(page: Page, position: Vec3 = [0, 0, 0.65], feed = sampleFeed) {
   await observeWorld(page);
   await page.routeWebSocket("**/parties/cozy-room-server/**", () => {});
   await page.route("**/api/state/**", (route) => route.fulfill({ json: { value: null } }));
-  await page.route("**/api/github/feed", (route) => route.fulfill({ json: sampleFeed }));
+  await page.route(/\/api\/github\/feed(?:\?pulse=1)?$/, (route) => route.fulfill({ json: feed }));
   await page.addInitScript(({ key, position }) => {
     sessionStorage.setItem(key, JSON.stringify({
       roomSlug: "tavern", position, rotationY: 0, name: "Maple",
@@ -18,6 +18,10 @@ async function visit(page: Page, position: Vec3 = [0, 0, 0.65]) {
     }));
   }, { key: RELOAD_SNAPSHOT_KEY, position });
   await page.goto("/?style=2", { waitUntil: "domcontentloaded" });
+  await waitForPlayer(page);
+}
+
+async function waitForPlayer(page: Page) {
   await page.waitForFunction(() => !!window.cafeCamera && !!window.cafeScene?.getObjectByName("local-player") && window.cafeCamera.position.y > 2);
 }
 
@@ -284,6 +288,38 @@ test.describe("touch controls", () => {
 test.describe("desktop mouse double-click-to-walk", () => {
   test.use({ viewport: { width: 960, height: 540 } });
 
+  test("hovering an idea orb or HUD control clears visible and pending walk hints", async ({ page }) => {
+    await page.clock.install();
+    await visit(page, undefined, {
+      ...sampleFeed, sampleIssues: false,
+      issues: [{
+        ...sampleFeed.issues[0], labels: ["intake"], createdAt: new Date().toISOString(),
+        title: "Visitor idea (cozy) — Hang a bell by the hearth",
+      }],
+    });
+    const orb = page.getByRole("button", { name: /Inspect idea #/ });
+    await expect(orb).toBeVisible();
+    await pauseBeforeWalking(page);
+    const floor = await project(page, [2.55, 0, -0.7]);
+    const hint = page.getByRole("tooltip", { name: "Double-click to walk here" });
+    await page.mouse.click(floor.x, floor.y);
+    await page.clock.fastForward(400);
+    await expect(hint).toBeVisible();
+
+    await orb.hover();
+    await expect(orb.getByRole("tooltip")).toContainText("Hang a bell");
+    await expect(hint).toHaveCount(0);
+
+    await page.mouse.click(floor.x, floor.y);
+    await page.getByRole("button", { name: "Menu", exact: true }).hover();
+    await page.clock.fastForward(400);
+    await expect(hint).toHaveCount(0);
+
+    await page.mouse.click(floor.x, floor.y);
+    await page.clock.fastForward(400);
+    await expect(hint).toBeVisible();
+  });
+
   test("one click hints, a double-click walks to the marker, and tabletops block walks", async ({ page }) => {
     await page.clock.install();
     await visit(page);
@@ -303,6 +339,8 @@ test.describe("desktop mouse double-click-to-walk", () => {
     await page.clock.fastForward(400);
     await expect(hint).toHaveText("Double-click to walk here");
     await expect(hint).toBeInViewport();
+    const box = (await hint.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - destScreen.x)).toBeLessThan(5);
     expect(await playerPosition(page)).toEqual(start);
     expect((await markerState(page)).visible).toBe(false);
     await page.screenshot({ path: "smoke-screenshots/desktop-walk-hint.png" });
@@ -315,17 +353,14 @@ test.describe("desktop mouse double-click-to-walk", () => {
     expect(Math.hypot(marker[0] - dest[0], marker[2] - dest[2])).toBeLessThan(0.1);
     await page.screenshot({ path: "smoke-screenshots/desktop-walk-marker.png" });
 
-    // A single click during a walk still hints, without redirecting the trip.
+    // Once learned, single clicks neither hint nor redirect the trip.
     const other: Vec3 = [-1.2, 0, 0.65];
     const otherScreen = await project(page, other);
     await page.mouse.click(otherScreen.x, otherScreen.y);
     await page.clock.fastForward(150);
     await page.clock.fastForward(150);
-    await expect(hint).toBeVisible();
     await page.clock.fastForward(100);
-    const projected = await project(page, other);
-    const box = (await hint.boundingBox())!;
-    expect(Math.abs(box.x + box.width / 2 - projected.x)).toBeLessThan(5);
+    await expect(hint).toHaveCount(0);
 
     // Allow the trip to finish, clear, then fade over separate frames.
     for (let frame = 0; frame < 4; frame++) await page.clock.fastForward(500);
@@ -341,6 +376,29 @@ test.describe("desktop mouse double-click-to-walk", () => {
     const afterTable = await playerPosition(page);
     expect(Math.hypot(afterTable[0] - beforeTable[0], afterTable[2] - beforeTable[2])).toBeLessThan(0.05);
     expect((await markerState(page)).visible).toBe(false);
+  });
+
+  test("a successful double-click silences hints across reloads without disabling walks", async ({ page }) => {
+    await page.clock.install();
+    await visit(page);
+    await pauseBeforeWalking(page);
+    const destination = await project(page, [1.8, 0, 0.65]);
+    await page.mouse.dblclick(destination.x, destination.y);
+    await page.clock.fastForward(100);
+    expect((await markerState(page)).visible).toBe(true);
+
+    await page.clock.resume();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForPlayer(page);
+    await pauseBeforeWalking(page);
+    const floor = await project(page, [1.8, 0, 0.65]);
+    await page.mouse.click(floor.x, floor.y);
+    await page.clock.fastForward(400);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    expect((await markerState(page)).visible).toBe(false);
+    await page.mouse.dblclick(floor.x, floor.y);
+    await page.clock.fastForward(100);
+    expect((await markerState(page)).visible).toBe(true);
   });
 
   test("steering with the keyboard cancels a mouse destination", async ({ page }) => {
