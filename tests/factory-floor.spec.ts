@@ -269,9 +269,13 @@ test("factory previews follow individual holograms and drawers without taking ov
   const feed = factoryFeed();
   const idea = feed.issues[3];
   idea.title = "Visitor idea (cozy) — Lantern walk";
+  idea.area = "Rooms";
   idea.requester = "Juniper · tavern · receipt";
   idea.labels.push("intake");
   idea.createdAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  feed.pulls[0].createdAt = new Date(Date.now() - 3_700_000).toISOString();
+  feed.pulls[1].linkedIssues = [64];
+  await page.route("**/api/github/feed?comments=*", route => route.fulfill({ json: { comments: [], more: false } }));
   feed.issues.push({ ...idea, number: 70, title: "Under review", hideIdeaPreview: true });
   for (let i = 1; i <= 7; i++) {
     feed.issues.push({ ...idea, number: 70 + i, title: "Snowy path " + i });
@@ -281,8 +285,7 @@ test("factory previews follow individual holograms and drawers without taking ov
   const card = page.getByRole("tooltip");
   await hover("parcel:idea-64");
   await expect(card).toContainText("Idea #64 · Building");
-  await expect(card).toContainText("Juniper");
-  await expect(card).toContainText("2 days ago");
+  await expect(card).toContainText("Requested 2 days ago by Juniper");
   await expect(card).toContainText("Lantern walk");
   await expect(card).not.toContainText(/Visitor idea|receipt|Click to read/);
   await expect(card).toHaveCSS("pointer-events", "none");
@@ -295,14 +298,31 @@ test("factory previews follow individual holograms and drawers without taking ov
   await expect(card).toHaveCount(0);
   await hover("drawers:building", 0.51, 1.505);
   await expect(card).toContainText("Snowy path 7");
+  await expect(card).toContainText("Requested 2 days ago by Juniper");
   await page.mouse.move(4, 4);
   await expect(card).toHaveCount(0);
   const point = await hover("parcel:pr-65");
   await expect(card).toContainText("PR #65 · Checks running");
+  await expect(card).toContainText("Opened 1 hour ago");
   await expect(card).toContainText("Warm the hearth");
   await page.mouse.click(point.x, point.y);
-  await expect(page.getByRole("dialog", { name: "Tavern Factory" }).getByRole("combobox")).toHaveValue("review", { timeout: 20_000 });
+  const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+  await expect(sheet.getByRole("combobox")).toHaveValue("review", { timeout: 20_000 });
   await expect(card).toHaveCount(0);
+  const pull = sheet.getByRole("button", { name: /Warm the hearth/ });
+  await expect(pull).toContainText("Opened 1 hour ago");
+  await expect(pull).not.toContainText(/Requested|Checks running.*Checks running/);
+  await sheet.getByRole("combobox").selectOption("building");
+  const ticket = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Lantern walk/ }) });
+  const summary = ticket.getByRole("button", { name: /Lantern walk/ });
+  await expect(summary).toContainText("Requested 2 days ago by Juniper");
+  await expect(summary).not.toContainText(/Visitor idea|receipt|No linked PR|Rooms/);
+  await expect(summary.locator("time")).toHaveAttribute("datetime", idea.createdAt);
+  await expect(ticket.getByRole("link", { name: /PR #42/ })).toBeVisible();
+  await expect(ticket).not.toHaveText(/Winter bells/, { useInnerText: true });
+  await summary.click();
+  await expect(summary).toContainText("Building · Rooms");
+  await expect(ticket).toContainText("PR #42 · Shipped · Winter bells", { useInnerText: true });
 });
 
 function busyFactoryFeed() {
@@ -381,6 +401,7 @@ test("pressing E on the declined bay shows the decline reason and opens issue co
       title: "Summer picnic",
       state: "closed",
       status: "Declined",
+      createdAt: new Date(Date.now() - 90_000_000).toISOString(),
       url: repoUrl + "/issues/66",
       declineReason: { kind: "superseded", ref: 12 },
       triageNote: { author: "eambutu", snippet: "Superseded by #12, which adds the courtyard picnic.", url: repoUrl + "/issues/66#issuecomment-1" },
@@ -430,12 +451,14 @@ test("pressing E on the declined bay shows the decline reason and opens issue co
   ]);
 
   const picnic = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Summer picnic/ }) });
+  await expect(picnic.getByRole("button", { name: /Summer picnic/ })).toContainText("Requested 1 day ago");
   await expect(picnic.locator("[data-decline-kind='superseded']")).toContainText("Superseded");
   await expect(picnic.getByRole("link", { name: "See #12 ↗" })).toHaveAttribute("href", repoUrl + "/issues/12");
   await expect(picnic.getByRole("blockquote")).toContainText("Superseded by #12, which adds the courtyard picnic.");
   await expect(picnic.getByRole("link", { name: "View closing note ↗" })).toHaveAttribute("href", repoUrl + "/issues/66#issuecomment-1");
 
   const dup = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Duplicate sled race/ }) });
+  await expect(dup.locator("time")).toHaveCount(0);
   await expect(dup.locator("[data-decline-kind='duplicate']")).toContainText("Another idea already covers this.");
   await expect(dup).toContainText("No closing note available here.");
 
@@ -694,7 +717,12 @@ test.describe("factory floor on a phone", () => {
   test("tap a welding arm with reduced motion, inspect the issue and switch stations", async ({ page }) => {
     test.setTimeout(90_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await visitFactory(page);
+    const feed = factoryFeed();
+    feed.issues[3].title = "Visitor idea (cozy) — Lantern walk";
+    feed.issues[3].createdAt = new Date(Date.now() - 420_000).toISOString();
+    feed.issues[3].requester = "Juniper · tavern · receipt";
+    feed.issues[2].createdAt = "invalid";
+    await visitFactory(page, feed);
     await page.screenshot({ path: "smoke-screenshots/factory-docks-phone.png" });
     expect(await page.evaluate(() => window.cafeScene.getObjectByName("welding-arm")!.rotation.x)).toBe(0);
     const point = await modelPoint(page, "welding-arm", 0.7);
@@ -702,12 +730,17 @@ test.describe("factory floor on a phone", () => {
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("building", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Lantern walk/ })).toBeVisible();
+    const summary = sheet.getByRole("button", { name: /Lantern walk/ });
+    await expect(summary).toContainText("Requested 7 minutes ago by Juniper");
+    await expect(summary.locator("time")).toBeInViewport();
+    await expect(summary).not.toContainText(/Visitor idea|receipt|No linked PR/);
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/factory-phone.png" });
     await sheet.getByRole("combobox").selectOption("ready");
     await expect(sheet.getByRole("paragraph").filter({ hasText: "Ready ideas may wait if builders are busy" })).toBeVisible();
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(sheet.getByRole("link", { name: /Rooftop garden/ })).toBeVisible();
+    await expect(sheet.locator("time")).toHaveCount(0);
     await sheet.getByRole("button", { name: "Close" }).tap();
     await expect(sheet).toBeHidden();
   });

@@ -389,6 +389,7 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
           feed={feed}
           auth={auth}
           showDeclineReason={selected.id === "declined"}
+          station
           returnTo={returnTo}
         />
       ))}

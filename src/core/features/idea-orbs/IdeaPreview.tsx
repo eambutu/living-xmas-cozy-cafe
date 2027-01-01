@@ -41,6 +41,24 @@ export function IdeaPreview({ orb, byline, text }: {
   );
 }
 
+function feedByline(item: Change | RoadmapItem, nowTick: number) {
+  const issue = "area" in item;
+  const by = prompterName(issue ? item.requester : undefined, item.hideAuthor ? undefined : item.author);
+  const created = Date.parse(item.createdAt ?? "");
+  if (!Number.isFinite(created) && !by) return null;
+  return (
+    <span className="block wrap-anywhere">
+      {issue ? "Requested" : "Opened"}
+      {Number.isFinite(created) && <> <time dateTime={item.createdAt}>{formatIdeaAge(nowTick - created)}</time></>}
+      {by && <> by <bdi className="font-semibold">{by}</bdi></>}
+    </span>
+  );
+}
+
+export function FeedByline({ item }: { item: Change | RoadmapItem }) {
+  return feedByline(item, useWorldContext().nowTick);
+}
+
 export function FeedPreview({ item, stage, position, onDismiss }: {
   item: Change | RoadmapItem; stage: string; position: Vec3; onDismiss: () => void;
 }) {
@@ -65,15 +83,12 @@ export function FeedPreview({ item, stage, position, onDismiss }: {
 
   if (activeInteractableSlug || activePortalPrompt || !canPreview(item)) return null;
   const issue = "area" in item;
-  const by = prompterName(issue ? item.requester : undefined, item.hideAuthor ? undefined : item.author);
-  const created = Date.parse(item.createdAt ?? "");
   return (
     <Html center position={position} calculatePosition={cardPosition} zIndexRange={[10, 9]} style={{ pointerEvents: "none" }}>
       <IdeaPreview text={issue ? cleanIdeaTitle(item.title) : item.title}
         byline={<>
           <strong>{issue ? "Idea" : "PR"} #{item.number}</strong> · {stage}
-          {by && <><br />{issue ? "Requested by " : "By "}<strong><bdi>{by}</bdi></strong></>}
-          {Number.isFinite(created) && <> · {formatIdeaAge(nowTick - created)}</>}
+          {feedByline(item, nowTick)}
         </>} />
     </Html>
   );

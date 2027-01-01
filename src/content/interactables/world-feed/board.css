@@ -521,7 +521,7 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   color: var(--walnut);
   font: 650 16px/1.3 var(--display);
 }
-.factory-summary[aria-expanded="false"] > * {
+.factory-summary:not([data-station="true"])[aria-expanded="false"] > * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
