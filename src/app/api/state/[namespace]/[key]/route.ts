@@ -159,9 +159,7 @@ export async function PUT(req: Request, context: Context) {
   // Only a write that adds a page spends it; stale and replayed saves keep their 409/200.
   let signature: GuestbookClaim | undefined;
   let signed = false;
-  const rateLimited = async (supabase: ReturnType<typeof getSupabaseAdmin>) => {
-    if (!guestbook) return;
-    const claim = await claimGuestbookSignature(supabase, guestbookVisitor(req.headers), guestbookSigners);
+  const applyClaim = (claim: GuestbookClaim | number | null) => {
     if (claim === null) return failure(500, "Failed to persist world state");
     if (typeof claim !== "number") {
       signature = claim;
@@ -179,14 +177,17 @@ export async function PUT(req: Request, context: Context) {
   try {
     const supabase = getSupabaseAdmin();
     if (!supabase) {
+      // Keep the in-memory check-and-set synchronous so concurrent saves cannot interleave.
       const current = getMemoryState(namespace, key);
       if ((current?.updatedAt ?? null) !== version) return conflict();
       if (!current && !reserved && countMemoryKeys(namespace) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
       const value = nextValue(namespace, key, body.value, current?.value ?? null);
       if (value === undefined) return failure(400, "Invalid state change");
       if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
-      const limited = await rateLimited(null);
-      if (limited) return limited;
+      if (guestbook) {
+        const limited = applyClaim(guestbookSigners.claim(guestbookVisitor(req.headers)));
+        if (limited) return limited;
+      }
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       signed = true;
       return snapshot(value, updatedAt, "memory");
@@ -211,8 +212,12 @@ export async function PUT(req: Request, context: Context) {
     const value = nextValue(namespace, key, body.value, stored);
     if (value === undefined) return failure(400, "Invalid state change");
     if (guarded && unchanged(value, stored)) return snapshot(stored, version, "supabase");
-    const limited = await rateLimited(supabase);
-    if (limited) return limited;
+    if (guestbook) {
+      const limited = applyClaim(
+        await claimGuestbookSignature(supabase, guestbookVisitor(req.headers), guestbookSigners),
+      );
+      if (limited) return limited;
+    }
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");
