@@ -18,7 +18,10 @@ export function Screenshot({ image, uploaded, sending, preparing, setPreparing, 
 
   useEffect(() => { void canAttachScreenshot().then(setEnabled); }, []);
   useEffect(() => {
-    if (!image) return;
+    if (!image) {
+      setPreview("");
+      return;
+    }
     const url = URL.createObjectURL(image);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
