@@ -26,17 +26,23 @@ function readStored(): Record<string, unknown> {
   return {};
 }
 
+type VisitorIdentity = { visitorId: string; visitorToken: string };
+
+// Kept for this page when storage is blocked, so room changes keep the identity.
+let sessionIdentity: VisitorIdentity | null = null;
+
 // The room signs the visitorId it accepts. Only that pair is sent back on join.
-export function readVisitorIdentity(): { visitorId: string; visitorToken: string } | null {
+export function readVisitorIdentity(): VisitorIdentity | null {
   const { visitorId, visitorToken } = readStored();
   return typeof visitorId === "string" && UUID_RE.test(visitorId) &&
     typeof visitorToken === "string" && VISITOR_TOKEN_RE.test(visitorToken)
     ? { visitorId, visitorToken }
-    : null;
+    : sessionIdentity;
 }
 
 export function saveVisitorIdentity(visitorId: string, visitorToken: string) {
   if (!UUID_RE.test(visitorId) || !VISITOR_TOKEN_RE.test(visitorToken)) return;
+  sessionIdentity = { visitorId, visitorToken };
   const saved = readGuestProfile(visitorId);
   writeGuestProfile({ ...saved, visitorId, visitorToken });
 }
