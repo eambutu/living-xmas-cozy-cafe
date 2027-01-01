@@ -121,11 +121,22 @@ export function createPresenceHandler(deps: {
           const now = Date.now();
           if (!ctx.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
           let previous = ctx.players.get(sender.id);
-          const visitorId =
-            previous?.visitorId ??
-            (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
-              ? msg.visitorId
-              : undefined);
+          let visitorId = previous?.visitorId;
+          if (!visitorId && ctx.admitVisitor) {
+            // Moderation keys on visitorId, so only a world-signed one is kept.
+            const identity = await ctx.admitVisitor(msg.visitorId, msg.visitorToken);
+            if (sender.readyState !== WebSocket.OPEN) return;
+            visitorId = identity.visitorId;
+            ctx.send(sender, { type: "visitor_identity", ...identity });
+            previous = ctx.players.get(sender.id);
+          } else if (!visitorId) {
+            const claimed =
+              typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId) ? msg.visitorId : undefined;
+            const taken = [...ctx.players.values()].some(
+              (player) => player.id !== sender.id && player.visitorId === claimed,
+            );
+            visitorId = claimed && !taken ? claimed : undefined;
+          }
           if (ctx.isKicked) {
             const kicked = await ctx.isKicked(visitorId, sender);
             if (kicked) {
