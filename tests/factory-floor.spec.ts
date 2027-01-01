@@ -70,14 +70,26 @@ test("factory parcels follow the same issue and PR through linked work and merge
 test("stale open snapshots cannot relaunch a shipped PR or suppress a different merge", () => {
   const feed = factoryFeed();
   const archived = sortMail(feed);
-  Object.assign(feed.pulls[1], { merged: false, state: "open" });
+  const gap = dispatchSnapshot(archived, sortMail({ ...feed, pulls: feed.pulls.slice(0, 1) }));
+  expect(gap.merged).toEqual(archived.merged);
+  const fallback = dispatchSnapshot(gap, sortMail(sampleFeed));
+  expect(fallback.merged.filter(ticket => ticket.kind === "PR")).toEqual(archived.merged);
+  feed.pulls[1] = { ...feed.pulls[1], merged: false, state: "open" };
   const stale = sortMail(feed);
-  let previous = dispatchSnapshot(archived, stale);
+  let previous = dispatchSnapshot(fallback, stale);
   expect(transfers(archived, previous)).toEqual([]);
   previous = dispatchSnapshot(previous, stale);
   expect(transfers(previous, archived)).toEqual([]);
   for (const pull of feed.pulls) Object.assign(pull, { merged: true, state: "closed" });
   expect(transfers(previous, sortMail(feed))).toMatchObject([{ from: 4, to: 5, ticket: { key: "pr-65" } }]);
+});
+
+test("new shipments displace older drawers rather than growing the archive across feed gaps", () => {
+  const feed = factoryFeed();
+  const archived = sortMail(feed);
+  const pulls = Array.from({ length: 50 }, (_, i) => ({ ...feed.pulls[1], number: 100 + i }));
+  const next = sortMail({ ...feed, pulls });
+  expect(dispatchSnapshot(archived, next).merged).toEqual(next.merged);
 });
 
 test("stale Review and draft rows preserve active and queued deliveries and their drawers", () => {

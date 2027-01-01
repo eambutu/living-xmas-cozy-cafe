@@ -85,20 +85,22 @@ export function dockStock(line: Line, index: number, queue: Transfer[]) {
   return { mail, outbound, arrival };
 }
 
-// A merged PR cannot reopen. Keep its drawer through stale open rows,
-// without retaining tickets that have left the feed window.
+// The feed's 50-pull window can omit merges to make room for open work.
+// Keep shipped drawers across gaps, yielding to newer shipments as they arrive.
+const archiveSize = 50;
 export function dispatchSnapshot(before: Line | undefined, line: Line): Line {
   if (!before) return line;
-  const open = new Set([...line.review, ...line.building].map(ticket => ticket.key));
-  const stale = new Set<string>();
-  const merged = line.merged.slice();
-  before.merged.forEach((ticket, index) => {
-    if (ticket.kind !== "PR" || !open.has(ticket.key)) return;
-    stale.add(ticket.key);
-    merged.splice(index, 0, ticket);
-  });
-  if (!stale.size) return line;
-  const current = (ticket: Ticket) => !stale.has(ticket.key);
+  const shipped = before.merged.filter(ticket => ticket.kind === "PR" && !ticket.key.startsWith("archive-"));
+  if (!shipped.length) return line;
+  const merged = line.merged.filter(ticket => !ticket.key.startsWith("archive-"));
+  const filed = new Set(merged.filter(ticket => ticket.kind === "PR").map(ticket => ticket.key));
+  for (const ticket of shipped) {
+    if (filed.size >= archiveSize) break;
+    if (filed.has(ticket.key)) continue;
+    filed.add(ticket.key);
+    merged.push(ticket);
+  }
+  const current = (ticket: Ticket) => !filed.has(ticket.key);
   return {
     ...line, merged, review: line.review.filter(current), building: line.building.filter(current),
   };
