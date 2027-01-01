@@ -1,4 +1,4 @@
-import { declineCopy, repoUrl, type Change, type RoadmapItem, type useGitHubAuth } from "@sdk";
+import { cleanIdeaTitle, declineCopy, FeedByline, repoUrl, type Change, type RoadmapItem, type useGitHubAuth } from "@sdk";
 import { CommentComposer } from "./CommentComposer";
 import { DeclineDecision } from "./DeclineReason";
 import { TaskRow } from "./TaskList";
@@ -19,7 +19,7 @@ export const stageDescriptions: Record<Stage, string> = {
   Declined: "Closed in triage, including duplicates",
 };
 
-export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, commentsButton, returnTo }: {
+export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, station, returnTo }: {
   item: Change | RoadmapItem;
   activity?: { stage: Stage; updatedAt: number };
   stage?: string;
@@ -28,7 +28,7 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   feed: Feed;
   auth: ReturnType<typeof useGitHubAuth>;
   showDeclineReason?: boolean;
-  commentsButton?: boolean;
+  station?: boolean;
   returnTo?: string;
 }) {
   const issue = "area" in item;
@@ -40,34 +40,41 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   const pulls = issue ? prs : [item];
   const hasOpenPr = prs.some(pr => pr.state === "open");
   const dispatch = issue && !sample && !hasOpenPr ? dispatchSummary(item) : undefined;
+  const pullDetails = pulls.map(pr => (
+    <span key={pr.number}>{!station && " · "}{issue && "PR #" + pr.number + " · "}{pullLabel(pr)}
+      {pr.title !== item.title && " · " + pr.title}
+    </span>
+  ));
+  const archive = !issue && feed.samplePulls;
   const metadata = (
     <>
       {activity && activity.updatedAt > 0 && <> · <time dateTime={new Date(activity.updatedAt).toISOString()}>
         {activityTime.format(activity.updatedAt)}
       </time></>}
       {dispatch && <b> · {dispatch.short}</b>}
-      {issue && item.status === "Declined" && (
+      {issue && item.status === "Declined" && !showDeclineReason && (
         <b> · {item.declineReason ? declineCopy[item.declineReason.kind].title + " · " : ""}Why it was closed</b>
       )}
       {pulls.some(pr => pr.state === "open" && pr.regressionAlert) && <b> · Possible regression</b>}
-      {pulls.map(pr => (
-        <span key={pr.number}> · {issue && "PR #" + pr.number + " · "}{pullLabel(pr)}
-          {pr.title !== item.title && " · " + pr.title}
-        </span>
-      ))}
-      {sample ? <span> · Sample issue</span> : name && <span> · {issue ? "Requested by: " : "@"}{name}</span>}
-      {issue && !sample && item.state === "open" && !prs.length && !dispatch && (
+      {!station && pullDetails}
+      {sample && <span> · Sample issue</span>}
+      {station && archive && <span> · Archive</span>}
+      {station && !sample && !archive && <FeedByline item={item} />}
+      {!station && !sample && name && <span> · {issue ? "Requested by: " : "@"}{name}</span>}
+      {!station && issue && !sample && item.state === "open" && !prs.length && !dispatch && (
         <span> · {feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</span>
       )}
     </>
   );
   return (
     <TaskRow item={item} stage={stage ?? activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs}
-      metadata={metadata} dependencies={dependencies} commentsButton={commentsButton}
+      title={station && issue ? cleanIdeaTitle(item.title) : item.title}
+      metadata={metadata} dependencies={dependencies} station={station}
       renderComposer={number => commentTargets.some(target => target.number === number) && (
         <CommentComposer row={item.number} number={number} auth={auth} returnTo={returnTo} />
       )}>
       <div className="factory-details menu-note">
+        {station && issue && pullDetails}
         {pulls.filter(pr => !pr.merged).map(pr => (
           <a key={pr.number} className="underline" href={pr.url + "/checks"} target="_blank" rel="noopener noreferrer">
             Checks for PR #{pr.number}

@@ -56,7 +56,7 @@ function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; l
 }
 
 export function TaskRow({
-  item, title = item.title, linkedPulls, sample, stage, metadata, dependencies, summaryNote, commentsButton, renderComposer, children,
+  item, title = item.title, linkedPulls, sample, stage, metadata, dependencies, summaryNote, station, renderComposer, children,
 }: {
   item: Change | RoadmapItem | { number: number; title: string; missing: true };
   title?: string;
@@ -66,7 +66,7 @@ export function TaskRow({
   metadata?: ReactNode;
   dependencies?: ReturnType<typeof factory>["dependencies"];
   summaryNote?: string;
-  commentsButton?: boolean;
+  station?: boolean;
   renderComposer?: (number: number) => ReactNode;
   children?: ReactNode;
 }) {
@@ -85,15 +85,15 @@ export function TaskRow({
   return (
     <article className="factory-ticket" data-stage={stage} data-expanded={expanded}>
       {missing ? <strong className="pl-4">{title}</strong> : (
-        <button className="factory-summary" type="button" aria-expanded={expanded}
+        <button className="factory-summary" data-station={station} type="button" aria-expanded={expanded}
           onClick={() => update({ expanded: !expanded, selected })} title={title}>
           <strong>{title}</strong>
           <span className="factory-meta menu-note">
             <b>#{item.number}</b>{" "}
-            {guidance && <b className="text-[var(--berry)]">{guidance.label} · </b>}
+            {guidance && !(station && guidance.label === "No action") && <b className="text-[var(--berry)]">{guidance.label} · </b>}
             <span className="factory-badge">{stage ?? badge}</span>
             {extraLinks > 0 && <b> +{extraLinks} more</b>}
-            {stage && " · " + badge}
+            {stage && !station && " · " + badge}
             {metadata}
           </span>
         </button>
@@ -148,7 +148,7 @@ export function TaskRow({
         </div>
       )}
       {children}
-      {commentsButton && !sample && !missing && (
+      {station && !sample && !missing && (
         <button
           type="button"
           className="factory-comments-toggle menu-key"

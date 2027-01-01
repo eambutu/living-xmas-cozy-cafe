@@ -1,1 +1,1 @@
-export { FeedPreview } from "../../core/features/idea-orbs/IdeaPreview";
+export { FeedByline, FeedPreview } from "../../core/features/idea-orbs/IdeaPreview";
