@@ -24,7 +24,7 @@ export function Hearth() {
   const fade = usePainting(falloff);
 
   useFrame(({ clock }) => {
-    const { level, flight, sinceLanding } = readFire();
+    const { level, flight, sinceLanding, grip } = readFire();
     const time = clock.elapsedTime;
     const burst = sinceLanding > 0 && sinceLanding < 1.8 ? Math.sin(Math.PI * sinceLanding / 1.8) : 0;
     const energy = level + 0.36 * burst;
@@ -32,11 +32,26 @@ export function Hearth() {
     fire.current.scale.y = 1.03 * energy;
     glow.current.opacity = 0.23 + (0.34 + 0.04 * Math.sin(time * 5)) * energy;
 
-    // Toss from the stack, then settle diagonally across the grate.
+    // Pass the rack log through the guest's paws, keeping the direct toss
+    // for snapshots and guests who aren't visible in this room.
     const wood = log.current;
-    wood.position.set(1.09 * (1 - flight), 0.86 - 0.34 * flight + 0.57 * Math.sin(Math.PI * flight), 0.89);
-    wood.rotation.set(Math.PI / 2, 0, 1.37 * flight);
-    wood.scale.y = 0.64 + 0.36 * flight;
+    const { smoothstep, lerp } = THREE.MathUtils;
+    const take = grip ? smoothstep(flight, 0, 0.32) : 0;
+    const release = grip ? smoothstep(flight, 0.6, 1) : flight;
+    const hold = take * (1 - release);
+    if (grip) {
+      wood.parent!.worldToLocal(wood.position.copy(grip.position));
+      wood.position.x = lerp(1.09, wood.position.x, take) * (1 - release);
+      wood.position.y = lerp(lerp(0.86, wood.position.y, take), 0.52, release);
+      wood.position.z = lerp(0.89, wood.position.z, hold);
+    } else {
+      wood.position.set(1.09 * (1 - flight), 0.86 - 0.34 * flight, 0.89);
+    }
+    wood.position.y += (grip ? 0.27 : 0.57) * Math.sin(Math.PI * release);
+    const yaw = grip ? grip.yaw - alcove.rotationY - Math.PI : 0;
+    const acrossPaws = Math.PI / 2 - Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    wood.rotation.set(Math.PI / 2, 0, acrossPaws * hold + 1.37 * release);
+    wood.scale.set(1 + 0.24 * hold, 0.64 + 0.52 * hold + 0.36 * release, 1 + 0.24 * hold);
     wood.material.emissiveIntensity = 0.1 + 0.55 * burst + 0.18 * level;
 
     const embers = sparks.current;
@@ -70,6 +85,12 @@ export function Hearth() {
         <mesh name="hearth-log" ref={log}>
           <cylinderGeometry args={[0.105, 0.121, 1.19, 9]} />
           <meshStandardMaterial color="#71311d" emissive="#ff4d11" />
+          {[-1, 1].map(side => (
+            <mesh key={side} position-y={side * 0.596} rotation-x={-side * Math.PI / 2}>
+              <circleGeometry args={[0.089, 9]} />
+              <meshLambertMaterial color="#ffcd83" />
+            </mesh>
+          ))}
         </mesh>
         <instancedMesh ref={sparks} args={[undefined, undefined, 36]} frustumCulled={false}>
           <octahedronGeometry />

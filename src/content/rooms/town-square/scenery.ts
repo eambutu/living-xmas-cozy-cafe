@@ -4,11 +4,15 @@ import {
   CUSHION,
   DOOR,
   GATE_LANTERNS,
+  GUIDE,
+  HALF_WIDTH,
   SHOPS_Z,
   LAMPS,
+  PLOTS,
   POND,
   RINK_DOOR,
   SOUTH_BENCH,
+  TENNIS_DOOR,
   TREE,
   WEST_BENCH,
 } from "./layout";
@@ -42,16 +46,16 @@ function pine(m: Model, x: number, z: number, scale: number, tiers = 4) {
 function ground(m: Model) {
   // Packed snow field with a soft drifted rim.
   m.add("box", SNOW, [0, -0.05, 0], [70, 0.1, 70]);
-  for (let i = -11; i <= 11; i++) {
+  const rim = Math.ceil(HALF_WIDTH / 0.85);
+  for (let i = -rim; i <= rim; i++) {
     if (Math.abs(i) < 2) continue; // keep the Tavern's back door clear
     const wobble = Math.sin(i * 7.3);
     m.add("drift", SNOW_SHADE, [i * 0.85, 0.02, 7.7 + wobble * 0.2], [0.9, 0.28 + wobble * 0.08, 0.6]);
   }
   for (const side of [-1, 1]) {
     for (let i = -8; i <= 8; i++) {
-      if (side > 0 && Math.abs(i * 0.85 - RINK_DOOR[2]) < 1.3) continue; // keep the rink gate clear
       const wobble = Math.cos(i * 5.1 + side);
-      m.add("drift", SNOW_SHADE, [side * (9.4 + wobble * 0.2), 0.04, i * 0.85], [0.6, 0.36 + wobble * 0.1, 0.95]);
+      m.add("drift", SNOW_SHADE, [side * (HALF_WIDTH + 0.8 + wobble * 0.2), 0.04, i * 0.85], [0.6, 0.36 + wobble * 0.1, 0.95]);
     }
   }
 
@@ -72,6 +76,49 @@ function ground(m: Model) {
       if (Math.abs(x) > 1.05) continue;
       m.add("box", STONE, [x, 0.012, z], [0.29 + dust * 0.03, 0.024, 0.36], [0, dust * 0.08, 0]);
     }
+  }
+}
+
+// Bend north before the snowball pile: the sports walk passes behind the snowman.
+function crossStreet(m: Model) {
+  function pavers(x: number, z: number, vertical = false) {
+    for (let col = -1; col <= 1; col++) {
+      const dust = Math.sin(x * 11 + z * 7 + col * 5);
+      if (dust < -0.85 && col !== 0) continue;
+      const dx = vertical ? col * 0.44 : 0;
+      const dz = vertical ? 0 : col * 0.44;
+      m.add("box", STONE, [x + dx, 0.012, z + dz], [0.37, 0.024, 0.37], [0, 0.08 * dust, 0]);
+    }
+  }
+  for (let x = -1.45; x > -14; x -= 0.44) {
+    pavers(x, -1.3 * Math.min(1, Math.max(0, (10 + x) / 3)));
+  }
+  for (let x = 1.45; x < TENNIS_DOOR[0] - 0.8; x += 0.44) pavers(x, -1.3);
+  for (let x = TENNIS_DOOR[0] + 0.88; x < RINK_DOOR[0] - 0.8; x += 0.44) pavers(x, -4.63);
+  for (const [x, , doorZ] of [TENNIS_DOOR, RINK_DOOR]) {
+    const end = x === TENNIS_DOOR[0] ? -0.8 : 0.65;
+    for (let z = doorZ + 0.36; z < end; z += 0.44) pavers(x, z, true);
+  }
+  m.add("drum", WALNUT, [GUIDE.x, 1, GUIDE.z], [0.1, 2, 0.1]);
+  m.add("ball", BRASS, [GUIDE.x, 2.05, GUIDE.z], [0.13, 0.13, 0.13]);
+  m.shadow(GUIDE.x, GUIDE.z, 0.6, 0.6);
+}
+
+function communityPlots(m: Model) {
+  for (const { corners, notice } of PLOTS) {
+    for (const { x, z, radius } of corners) {
+      m.add("drum", CHESTNUT, [x, 0.23, z], [radius, 0.46, radius]);
+      m.add("drum", CRANBERRY, [x, 0.34, z], [radius + 0.005, 0.09, radius + 0.005]);
+      m.add("drift", SNOW, [x, 0.47, z], [0.12, 0.06, 0.12]);
+      m.shadow(x, z, 0.5, 0.5);
+    }
+    const { x, z, width, depth } = notice;
+    for (const dx of [-0.78, 0.78]) {
+      m.add("box", CHESTNUT, [x + dx, 0.38, z], [0.12, 0.76, 0.12]);
+    }
+    m.add("box", WALNUT, [x, 1.03, z], [width, 0.76, depth]);
+    m.add("drift", SNOW, [x, 1.42, z], [width / 2, 0.08, 0.13]);
+    m.shadow(x, z, width, 0.52);
   }
 }
 
@@ -225,6 +272,35 @@ function tavernBack(m: Model) {
   }
 }
 
+// A glimpse of the cranberry boards and centre circle beyond the garden gate.
+function rinkApproach(m: Model) {
+  m.group(RINK_DOOR, 0, () => {
+    for (const side of [-1, 1]) {
+      const x = side * 1.08;
+      m.add("box", WALNUT, [x, 2.7, 0], [0.15, 2.8, 0.15]);
+      m.add("box", CHESTNUT, [side * 1.9, 0.4, 0], [1.3, 0.8, 0.18]);
+      m.add("drift", SNOW, [side * 1.9, 0.82, 0], [0.7, 0.09, 0.14]);
+      m.add("glow", LANTERN, [x, 2.44, 0.11], [0.16, 0.26, 0.14]);
+    }
+    m.add("box", WALNUT, [0, 4.16, 0], [3.15, 0.18, 0.36]);
+    m.add("drift", SNOW, [0, 4.27, 0], [1.68, 0.14, 0.23]);
+    m.add("box", ICE, [0, 0.015, -6], [9, 0.03, 6]);
+    for (let i = 0; i < 15; i++) {
+      m.add("box", "#d4ecf7", [3.6 * Math.sin(i * 2), 0.034, -6 + 2.5 * Math.cos(i * 1.2)],
+        [0.72, 0.002, 0.035], [0, 0.7 + i * 0.1, 0]);
+    }
+    m.add("ring", CRANBERRY, [0, 0.04, -6], [0.85, 0.85, 0.06], [Math.PI / 2, 0, 0]);
+    m.add("box", CRANBERRY, [0, 0.04, -6], [0.05, 0.01, 6]);
+    for (const [x, z, width, depth] of [[0, -9, 9, 0.1], [-4.5, -6, 0.1, 6], [4.5, -6, 0.1, 6],
+      [-2.85, -3, 3.3, 0.1], [2.85, -3, 3.3, 0.1]]) {
+      m.add("box", CHESTNUT, [x, 0.24, z], [width, 0.48, depth]);
+      m.add("box", CRANBERRY, [x, 0.5, z], [width + 0.03, 0.06, depth + 0.03]);
+      m.add("drift", SNOW, [x, 0.54, z], [width / 2 + 0.03, 0.04, depth / 2 + 0.03]);
+    }
+    for (const x of [-5, -2, 1, 4]) pine(m, x, -11, 1.8 + 0.4 * Math.cos(x));
+  });
+}
+
 function chalet(m: Model) {
   m.add("box", PLASTER, [0, 1.95, -2], [10, 3.9, 4]);
   m.add("box", WALNUT, [0, 0.48, 0.04], [10, 0.96, 0.12]);
@@ -250,12 +326,13 @@ function chalet(m: Model) {
 
 // The two gates look down opposite ends of the same snowy lane.
 export function winterLane(m: Model, gateZ: number, destination: "tavern" | "square") {
+  const offset = destination === "tavern" ? HALF_WIDTH - 8.6 : 0;
   for (const side of [-1, 1]) {
     for (const [x, z, size] of [[8, 11, 1.55], [12, 13, 2], [16, 6, 1.8], [17, -3, 2.1]]) {
-      pine(m, side * x, z + side * 0.6, size, 3);
+      pine(m, side * (x + offset), z + side * 0.6, size, 3);
     }
     for (const z of [-13, 0, 14]) {
-      m.add("drift", SNOW_SHADE, [side * 24, 0, z], [9, 5 + side * Math.sin(z), 12]);
+      m.add("drift", SNOW_SHADE, [side * (24 + offset), 0, z], [9, 5 + side * Math.sin(z), 12]);
     }
     m.add("drift", SNOW_SHADE, [side * 10, 0, 28], [16, 6 + side, 9]);
     m.add("drift", SNOW, [side * 7, 0, gateZ + 2.6], [4.8, 0.74, 1.86]);
@@ -280,19 +357,23 @@ export function tavernLane(m: Model) {
 }
 
 function edgePines(m: Model) {
-  for (const [x, z, s] of [
-    // Each x keeps the lowest bough (radius 0.95 * scale) outside the walkable bounds.
-    [-9.9, -5.6, 1.25], [-10.15, -3.2, 1.5], [-9.75, -0.4, 1.1], [-10.1, 2.6, 1.45], [-9.65, 5.2, 1.0],
-    [9.95, -5.8, 1.3], [9.8, -3.4, 1.15], [10.3, -1.9, 1.35], [9.95, 3.2, 1.15], [9.6, 5.4, 0.95],
-    [-12.5, -6.5, 1.7], [12.4, -6.2, 1.8], [-13, 1.5, 1.9], [13.2, 1, 1.7],
-  ] as const) {
-    pine(m, x, z, s);
+  for (const side of [-1, 1]) {
+    m.add("drift", SNOW_SHADE, [side * 21, 0, -26], [13, 5, 9]);
+    for (const [z, scale] of [[-6, 1.3], [-3.5, 1.6], [-0.6, 1.1], [2.4, 1.45], [5.3, 1]]) {
+      pine(m, side * (HALF_WIDTH + scale + 0.4), z + side * 0.3, scale);
+    }
+    pine(m, side * (HALF_WIDTH + 3.7), 0.7, 1.9);
   }
+  pine(m, -12.4, -9.2, 1.75);
+  pine(m, -15.2, -9.6, 2.2);
 }
 
 /** Static scenery. Lit by the outdoor day and night tint. */
 export function townSquare(m: Model) {
   ground(m);
+  crossStreet(m);
+  communityPlots(m);
+  rinkApproach(m);
   pond(m);
   shopfronts(m);
   tavernBack(m);

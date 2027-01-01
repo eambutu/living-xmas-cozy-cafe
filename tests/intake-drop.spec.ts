@@ -158,17 +158,17 @@ test("/change previews one screenshot locally and uploads only on Send", async (
   await observeWorld(page);
   const screenshotUrl = "https://cafe.supabase.co/storage/v1/object/public/intake-screenshots/34be17f4-0232-4a14-9e12-53f980f3acd0.webp";
   const uploads: Buffer[] = [];
+  await page.route("**/api/github/feed*", route => route.fulfill({ json: sampleFeed }));
   await page.route("**/api/github/intake/upload", route => {
     if (route.request().method() === "GET") return route.fulfill({ json: { enabled: true } });
     uploads.push(route.request().postDataBuffer()!);
     return route.fulfill({ json: { url: screenshotUrl } });
   });
-  const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
+  const { dialog, button, send, broadcasts, requests, url } = await openChat(page, { width: 1280, height: 800 });
   await page.route("**/api/github/intake", route => {
     requests.push(route.request().postDataJSON());
     return route.fulfill({ json: { mode: "created", number: 123, issueUrl: url, queued: true } });
   });
-  await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => !!window.cafeCamera);
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
   await send("/change " + prompt);

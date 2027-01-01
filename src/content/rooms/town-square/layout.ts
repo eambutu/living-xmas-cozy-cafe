@@ -5,26 +5,41 @@ import { snowman as SNOWMAN, type Footprint, type Seat } from "@sdk";
 // door on the south edge (+Z) and the follow camera looks north across the
 // square toward a row of snowy shopfronts.
 
+// Match the literal bounds required by the room validator.
+export const HALF_WIDTH = 15.6;
 export const SHOPS_Z = -7.35;
 export const TENNIS_DOOR: [number, number, number] = [4.4, 0, SHOPS_Z + 0.16];
 export const DOOR: [number, number, number] = [0, 0, 7.2];
 /** Faces north into the square. */
 export const DOOR_YAW = Math.PI;
-/** Garden gate on the east edge, between the snowman and the wish tree, out to the skating rink. */
-export const RINK_DOOR: [number, number, number] = [8.95, 0, 0.55];
-/** Faces west into the square. */
-export const RINK_DOOR_YAW = -Math.PI / 2;
+/** The rink's south gate faces the square across the northeast end of the lane. */
+export const RINK_DOOR: [number, number, number] = [13.2, 0, SHOPS_Z + 0.16];
 export const SWITCH: [number, number, number] = [1.9, 1.84, SHOPS_Z + 0.04];
 
 export const POND = { x: 3.3, z: 1.2, rx: 1.9, rz: 1.35 };
 export const TREE = { x: -4.7, z: -2.9 };
+export const GUIDE = { x: -2.05, z: -2.65, width: 2.04, depth: 0.22 };
 
-/** Streetlamps flank the cobbled lane from the Tavern door. */
+// Keep the middle of each plot open: only the corners and notice have footprints.
+export const PLOTS = [
+  { x: -12, z: -3.75 },
+  { x: -12, z: 3.75 },
+  { x: 12, z: 3.75 },
+].map(({ x, z }) => ({
+  corners: [-1, 1].flatMap(sx => [-1, 1].map(sz => ({
+    x: x + sx * 2.8, z: z + sz * 2.1, radius: 0.09,
+  }))),
+  notice: { x: x + Math.sign(x) * 1.2, z: z - 2.1, width: 2.1, depth: 0.16 },
+}));
+
+/** Streetlamps flank the Tavern lane and mark the two new approaches. */
 export const LAMPS: readonly [number, number][] = [
   [-1.75, -4.4],
   [1.75, -4.4],
   [-1.75, 3.7],
   [1.75, 3.7],
+  [-8.1, -1.95],
+  [9.65, -5.95],
 ];
 
 export const SOUTH_BENCH = { x: 3.6, z: 4.45, length: 2.3 };
@@ -60,6 +75,8 @@ export const GATE_LANTERNS: readonly [number, number][] = [
 ];
 
 export const colliders: Footprint[] = [
+  GUIDE,
+  ...PLOTS.flatMap(({ corners, notice }) => [...corners, notice]),
   ...GATE_LANTERNS.map(([x, z]) => ({ x, z, radius: 0.14 })),
   { x: TREE.x, z: TREE.z, radius: 0.95 },
   { x: SNOWMAN.x, z: SNOWMAN.z, radius: 0.42 },

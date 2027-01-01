@@ -8,6 +8,19 @@ import type { RoomDefinition, Vec3 } from "@/sdk/types";
 import { canStand, type Floor } from "../../floor";
 import type { AutoWalk } from "./MovementProvider";
 
+const walkHintKey = "cozy-cafe:double-click-walk:v1";
+// The player controller remounts on room changes, even when storage is blocked.
+let walkedThisVisit = false;
+
+function hasWalkedByMouse() {
+  if (walkedThisVisit) return true;
+  try {
+    return localStorage.getItem(walkHintKey) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export function isSolidHit(object: THREE.Object3D): boolean {
   if (!(object as THREE.Mesh).isMesh) return false;
   for (let current: THREE.Object3D | null = object; current; current = current.parent) {
@@ -67,6 +80,24 @@ export function useTapToWalk({
     if (canStand(spot, floor)) return spot;
   };
 
+  const onHint = (spot: Vec3 | null) => {
+    if (!spot || !hasWalkedByMouse()) setWalkHint(spot);
+  };
+
+  const onWalk = (spot: Vec3, gesture: "tap" | "double-click") => {
+    if (!walkToFloor(spot)) return false;
+    if (gesture === "double-click" && !walkedThisVisit) {
+      setWalkHint(null);
+      walkedThisVisit = true;
+      try {
+        localStorage.setItem(walkHintKey, "true");
+      } catch {
+        // Keep the hint dismissed for this visit without browser storage.
+      }
+    }
+    return true;
+  };
+
   const onRecenter = () => {
     if (autoWalk.current && "destination" in autoWalk.current) autoWalk.current = null;
   };
@@ -74,8 +105,8 @@ export function useTapToWalk({
   return {
     walkHint,
     floorSpot,
-    onHint: setWalkHint,
-    onWalk: walkToFloor,
+    onHint,
+    onWalk,
     onRecenter,
   };
 }

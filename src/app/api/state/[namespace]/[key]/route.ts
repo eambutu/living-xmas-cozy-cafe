@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { requireMaintainerSession } from "@/app/api/admin/intake/auth";
 import {
-  MAX_KEYS_PER_NAMESPACE, countMemoryKeys, getMemoryState, getSupabaseAdmin, setMemoryState,
+  MAX_KEYS_PER_NAMESPACE, countMemoryKeys, deleteMemoryState, getMemoryState, getSupabaseAdmin,
+  isReservedStateKey, reservedStateKeys, setMemoryState,
 } from "@/core/supabase-server";
 import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "@/generated-slugs";
 import { acceptGuestbookAppend, validGuestbook } from "@/sdk/guestbook";
@@ -150,6 +152,7 @@ export async function PUT(req: Request, context: Context) {
   if (!validVersion(version) || !validValue(namespace, key, body.value)) return failure(400, "Invalid state or version");
   const guestbook = isGuestbook(namespace, key);
   const guarded = guestbook || !!counterField(namespace, key);
+  const reserved = isReservedStateKey(namespace, key);
   // Page author IDs come from the client, so the signing budget follows the caller's address.
   // Only a write that adds a page spends it; stale and replayed saves keep their 409/200.
   let signature: { release(): void } | undefined;
@@ -175,7 +178,7 @@ export async function PUT(req: Request, context: Context) {
     if (!supabase) {
       const current = getMemoryState(namespace, key);
       if ((current?.updatedAt ?? null) !== version) return conflict();
-      if (!current && countMemoryKeys(namespace) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
+      if (!current && !reserved && countMemoryKeys(namespace) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
       const value = nextValue(namespace, key, body.value, current?.value ?? null);
       if (value === undefined) return failure(400, "Invalid state change");
       if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
@@ -203,11 +206,13 @@ export async function PUT(req: Request, context: Context) {
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");
-    if (version === null) {
+    if (version === null && !reserved) {
       // Fast rejection. The world_state_quota trigger enforces it atomically. Excluding
       // this key lets a create that lost a race still return 409 so clients can replay.
+      // Reserved keys never count toward the budget.
+      const excluded = [key, ...reservedStateKeys(namespace)].map(k => `"${k}"`).join(",");
       const { count, error } = await supabase.from("world_state").select("key", { count: "exact", head: true })
-        .eq("namespace", namespace).neq("key", key);
+        .eq("namespace", namespace).not("key", "in", `(${excluded})`);
       if (error) return failure(500, "Failed to persist world state");
       if ((count ?? 0) >= MAX_KEYS_PER_NAMESPACE) return quotaFull();
     }
@@ -227,5 +232,25 @@ export async function PUT(req: Request, context: Context) {
   } finally {
     // Rejected, conflicting or replayed saves do not spend the visitor's budget.
     if (signature && !signed) signature.release();
+  }
+}
+
+/** Lets the repository owner reclaim namespace space held by junk or abandoned keys. */
+export async function DELETE(req: Request, context: Context) {
+  const auth = await requireMaintainerSession(req, { requireSameOrigin: true });
+  if (!auth.ok) return auth.response;
+  const { namespace, key } = await context.params;
+  const reply = (status: number, body: Record<string, unknown>) =>
+    NextResponse.json(body, { status, headers: auth.headers });
+  if (!validParams(namespace, key)) return reply(400, { error: "Invalid namespace or key" });
+  try {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) return reply(200, { deleted: deleteMemoryState(namespace, key), storage: "memory" });
+    const { data, error } = await supabase.from("world_state").delete()
+      .eq("namespace", namespace).eq("key", key).select("key");
+    if (error) return reply(500, { error: "Failed to delete world state" });
+    return reply(200, { deleted: data.length > 0, storage: "supabase" });
+  } catch {
+    return reply(500, { error: "Failed to delete world state" });
   }
 }
