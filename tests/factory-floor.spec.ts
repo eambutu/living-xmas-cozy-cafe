@@ -72,12 +72,29 @@ test("stale open snapshots cannot relaunch a shipped PR or suppress a different 
   const archived = sortMail(feed);
   Object.assign(feed.pulls[1], { merged: false, state: "open" });
   const stale = sortMail(feed);
-  expect(transfers(archived, stale)).toEqual([]);
   let previous = dispatchSnapshot(archived, stale);
+  expect(transfers(archived, previous)).toEqual([]);
   previous = dispatchSnapshot(previous, stale);
   expect(transfers(previous, archived)).toEqual([]);
   for (const pull of feed.pulls) Object.assign(pull, { merged: true, state: "closed" });
   expect(transfers(previous, sortMail(feed))).toMatchObject([{ from: 4, to: 5, ticket: { key: "pr-65" } }]);
+});
+
+test("stale Review and draft rows preserve active and queued deliveries and their drawers", () => {
+  const feed = factoryFeed();
+  feed.pulls[1] = { ...feed.pulls[0], number: 67 };
+  const review = sortMail(feed);
+  const shipped = sortMail({ ...feed, pulls: feed.pulls.map(pull => ({ ...pull, merged: true, state: "closed" })) });
+  const pending = transfers(review, shipped);
+  expect(pending).toHaveLength(2);
+  feed.pulls[1].draft = true;
+  const snapshot = dispatchSnapshot(shipped, sortMail(feed));
+  expect(snapshot).toEqual(shipped);
+  const ongoing = transfers(shipped, snapshot, pending);
+  expect(ongoing).toEqual(pending);
+  expect(dockStock(snapshot, 5, ongoing).mail.map(t => t.key)).toEqual(["pr-65"]);
+  expect(dockStock(snapshot, 4, ongoing).outbound.map(t => t.key)).toEqual(["pr-67"]);
+  expect(transfers(snapshot, shipped, ongoing.slice(1))).toEqual(pending.slice(1));
 });
 
 test("factory queue requires an explicit ready label, not just the default queue", () => {

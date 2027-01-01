@@ -258,6 +258,7 @@ function Dock({ index, occupied, from, reduced }: {
 }
 
 // One dispatch clock for the seven Fiber stations and the DOM manifest.
+let dispatched: ReturnType<typeof sortMail> | undefined;
 let queue: ReturnType<typeof transfers> = [];
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -270,6 +271,10 @@ function setQueue(next: typeof queue) {
 }
 function useQueue() {
   return useSyncExternalStore(subscribe, () => queue);
+}
+function useMail(feed: ReturnType<typeof useWorldFeed>) {
+  const line = useSyncExternalStore(subscribe, () => dispatched);
+  return useMemo(() => line ?? sortMail(feed), [feed, line]);
 }
 
 function useReducedMotion() {
@@ -286,8 +291,7 @@ function useReducedMotion() {
 
 function Counter({ index }: { index: number }) {
   const { id } = stops[index];
-  const feed = useWorldFeed();
-  const line = useMemo(() => sortMail(feed), [feed]);
+  const line = useMail(useWorldFeed());
   const build = useCallback((m: Model) => bench(m, id), [id]);
   const reduced = useReducedMotion();
   const arrivals = useQueue();
@@ -328,18 +332,20 @@ function Counter({ index }: { index: number }) {
 
 function Dispatch() {
   const feed = useWorldFeed();
-  const line = useMemo(() => sortMail(feed), [feed]);
-  const previous = useRef(line);
   const reduced = useReducedMotion();
   const active = useQueue()[0];
   const activeKey = active && active.ticket.key + ":" + active.from + ":" + active.to;
   const launching = active && stops[active.to].id === "merged";
 
   useLayoutEffect(() => {
-    setQueue(reduced ? [] : transfers(previous.current, line, queue));
-    previous.current = dispatchSnapshot(previous.current, line);
-  }, [line, reduced]);
-  useLayoutEffect(() => () => setQueue([]), []);
+    const previous = dispatched;
+    dispatched = dispatchSnapshot(previous, sortMail(feed));
+    setQueue(reduced || !previous ? [] : transfers(previous, dispatched, queue));
+  }, [feed, reduced]);
+  useLayoutEffect(() => () => {
+    dispatched = undefined;
+    setQueue([]);
+  }, []);
   useEffect(() => {
     if (!activeKey || launching) return;
     const timer = window.setTimeout(() => setQueue(queue.slice(1)), 4700);
@@ -352,7 +358,7 @@ function Dispatch() {
 function Manifest({ section, onClose }: InteractableOverlayProps) {
   const feed = useWorldFeed();
   const auth = useGitHubAuth();
-  const line = useMemo(() => sortMail(feed), [feed]);
+  const line = useMail(feed);
   const { dependencies, linkedPulls } = useMemo(() => factory(feed, "Roadmap"), [feed]);
   const [selected, setSelected] = useState(() => stops.find(stop => stop.id === section) ?? stops[0]);
   const arrivals = useQueue();
