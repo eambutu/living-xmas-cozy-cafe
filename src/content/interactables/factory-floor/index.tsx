@@ -13,7 +13,7 @@ import { Ticket as TicketRow } from "../world-feed/TicketRow";
 import "../world-feed/board.css";
 import { bays, dockStock, origin, sortMail, stops, transfers, type Stop, type Ticket } from "./mail";
 import { assignSlots, bench, boxColor, rack, rackGrid, signPosition, slots } from "./workshop";
-import { Machinery, Projection } from "./Machinery";
+import { Launch, Machinery, Projection } from "./Machinery";
 
 function Plaque({ index, count }: { index: number; count: number }) {
   const { id, name, prop } = stops[index];
@@ -98,12 +98,12 @@ function TicketPreview({ ticket, position, dismiss }: { ticket: Ticket; position
   return <FeedPreview item={ticket.item} stage={sample + ticket.detail} position={position} onDismiss={dismiss} />;
 }
 
-function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
-  const build = useCallback((m: Model) => rack(m, id, waiting), [id, waiting]);
-  const { columns, rows, width, height, center, indexAt } = rackGrid(id, waiting.length);
+function Drawers({ id, waiting, reserved }: { id: Stop; waiting: Ticket[]; reserved: number }) {
+  const build = useCallback((m: Model) => rack(m, id, waiting, reserved), [id, waiting, reserved]);
+  const { columns, rows, width, height, center, indexAt, face: position } = rackGrid(id, waiting.length);
   const [hover, setHover] = useState<{ index: number; key: string } | null>(null);
   const dismiss = useCallback(() => setHover(null), []);
-  const ticket = hover && waiting[hover.index];
+  const ticket = hover && hover.index !== reserved ? waiting[hover.index] : undefined;
   useLayoutEffect(() => {
     if (hover && ticket?.key !== hover.key) dismiss();
   }, [hover, ticket, dismiss]);
@@ -113,25 +113,26 @@ function Drawers({ id, waiting }: { id: Stop; waiting: Ticket[] }) {
     c.textAlign = "center";
     c.font = "bold 38px monospace";
     waiting.forEach(({ kind, item }, i) => {
+      if (i === reserved) return;
       const x = (i % columns + 0.5) * w;
       const y = (Math.floor(i / columns) + 0.42) * h;
       c.fillStyle = "#ffefca";
       c.fillRect(x - w * 0.4, y - h * 0.27, w * 0.8, h * 0.54);
       c.fillStyle = kind === "PR" ? "#20635d" : "#95312d";
-      c.fillText(kind + " #" + item.number, x, y + h * 0.17, w * 0.75);
+      c.fillText((id === "merged" ? "✓ " : "") + kind + " #" + item.number, x, y + h * 0.17, w * 0.75);
     });
-  }), [columns, rows, waiting, w]));
+  }), [columns, rows, waiting, w, reserved, id]));
   function inspect(event: ThreeEvent<PointerEvent>) {
     // The numbered face, drawer bodies and pulls share one local grid.
     const { x, y } = event.eventObject.worldToLocal(event.point.clone());
     const index = indexAt(x, y);
-    if (!waiting[index]) return dismiss();
+    if (index === reserved || !waiting[index]) return dismiss();
     if (hover?.index !== index) setHover({ index, key: waiting[index].key });
   }
   return (
     <group name={"drawers:" + id} {...previewEvents(inspect, dismiss)}>
       <Scenery build={build} shadows={false} />
-      <mesh position={[0, 0.51, 1.505]}>
+      <mesh position={position}>
         <planeGeometry args={[width * columns, height * rows]} />
         <meshBasicMaterial map={face} alphaTest={0.5} />
       </mesh>
@@ -158,7 +159,7 @@ function Dock({ index, occupied, from, reduced }: {
   const dismiss = useCallback(() => setHover(null), []);
   const preview = hover && occupied[hover.slot];
   function inspect(event: ThreeEvent<PointerEvent>) {
-    // The glass canisters and rocket hatch can sit in front of their parcels.
+    // The glass canisters can sit in front of their parcels.
     let target: Object3D | undefined;
     for (let node: Object3D | null = event.object; node && node !== event.eventObject; node = node.parent) {
       if (!node.visible) return dismiss();
@@ -172,9 +173,7 @@ function Dock({ index, occupied, from, reduced }: {
     }
   }
   const landing = useRef<number | null>(null);
-  // Clearing the transfer queue must not unload and replay the same parcel.
-  const resetSource = id === "merged" ? undefined : from;
-  useLayoutEffect(() => { landing.current = null; }, [ticket?.key, resetSource]);
+  useLayoutEffect(() => { landing.current = null; }, [ticket?.key, from]);
 
   useFrame(({ clock }) => {
     if (hover && (preview?.key !== hover.key || !hover.target.parent || hover.target.userData.factorySlot !== hover.slot)) dismiss();
@@ -225,12 +224,12 @@ function Dock({ index, occupied, from, reduced }: {
     <group name={"dock:" + id} {...previewEvents(inspect, dismiss)}>
       {hover && preview?.key === hover.key && <TicketPreview ticket={preview} position={hover.position} dismiss={dismiss} />}
       <group rotation-y={bay.yaw} scale={bay.scale}>
-        <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} reduced={reduced} loader={projected} />
+        <Machinery id={id} work={work} occupied={occupied.length} receiving={travel > 0} />
         {others.map(({ position, scale }, i) => {
           const next = occupied[i + 1];
           return next && (
             <group key={next.key} name={"parcel:" + next.key} position={position} scale={scale} userData={{ factorySlot: i + 1 }}>
-              <group name={"projection:" + id}><Projection id={id} /></group>
+              <group name={"projection:" + id}><Projection id={id} ticket={next} /></group>
               <TicketPlate ticket={next} compact />
             </group>
           );
@@ -241,14 +240,14 @@ function Dock({ index, occupied, from, reduced }: {
           <group name={"parcel:" + ticket.key} position={first.position} scale={first.scale} userData={{ factorySlot: 0 }}>
             {from && (
               <group ref={incoming} name={"incoming:" + from}>
-                <Projection id={from} />
+                <Projection id={from} ticket={ticket} />
               </group>
             )}
             {id === "ready" && (
               <group ref={input} name="press-input"><Projection id="intake" /></group>
             )}
             <group ref={projected} name={"projection:" + id}>
-              <Projection id={id} />
+              <Projection id={id} ticket={ticket} />
             </group>
             <TicketPlate ticket={ticket} compact={id === "building"} />
           </group>
@@ -296,7 +295,7 @@ function Counter({ index }: { index: number }) {
 
   const { mail, outbound, arrival } = useMemo(() => dockStock(line, index, arrivals), [line, index, arrivals]);
   // Only the center Triage canister has a scanner.
-  const rotate = !reduced && !arrival && mail.length > (id === "triage" ? 1 : slots[id].length);
+  const rotate = id !== "merged" && !reduced && !arrival && mail.length > (id === "triage" ? 1 : slots[id].length);
   useEffect(() => {
     if (!rotate) return;
     const timer = window.setInterval(() => setPage(value => value + 1), 4700 + index * 180);
@@ -307,16 +306,22 @@ function Counter({ index }: { index: number }) {
     const featured = arrival ? mail.findIndex(t => t.key === arrival.ticket.key) : rotate ? page % mail.length : 0;
     return assignSlots(id, mail, outbound, featured);
   }, [id, mail, outbound, arrival, rotate, page]);
+  const reserved = id === "merged" && arrival && !reduced ? waiting.findIndex(t => t.key === arrival.ticket.key) : -1;
   return (
     <>
       <group rotation-y={bays[id].yaw} scale={bays[id].scale}>
         <Scenery build={build} shadows={false} />
-        {waiting.length > 0 && <Drawers id={id} waiting={waiting} />}
+        {waiting.length > 0 && <Drawers id={id} waiting={waiting} reserved={reserved} />}
+        {id === "merged" && (
+          <Launch key={waiting[reserved]?.key ?? "parked"} ticket={waiting[reserved]}
+            destination={rackGrid(id, waiting.length).center(Math.max(0, reserved))}
+            onDelivered={() => { if (queue[0] === arrival) setQueue(queue.slice(1)); }} />
+        )}
         <group position={signPosition(id)}>
           <Plaque index={index} count={mail.length + outbound.length} />
         </group>
       </group>
-      <Dock index={index} occupied={occupied} reduced={reduced} from={arrival && stops[arrival.from].id} />
+      {id !== "merged" && <Dock index={index} occupied={occupied} reduced={reduced} from={arrival && stops[arrival.from].id} />}
     </>
   );
 }
@@ -328,6 +333,7 @@ function Dispatch() {
   const reduced = useReducedMotion();
   const active = useQueue()[0];
   const activeKey = active && active.ticket.key + ":" + active.from + ":" + active.to;
+  const launching = active && stops[active.to].id === "merged";
 
   useLayoutEffect(() => {
     setQueue(reduced ? [] : transfers(previous.current, line, queue));
@@ -335,10 +341,10 @@ function Dispatch() {
   }, [line, reduced]);
   useLayoutEffect(() => () => setQueue([]), []);
   useEffect(() => {
-    if (!activeKey) return;
+    if (!activeKey || launching) return;
     const timer = window.setTimeout(() => setQueue(queue.slice(1)), 4700);
     return () => window.clearTimeout(timer);
-  }, [activeKey]);
+  }, [activeKey, launching]);
 
   return null;
 }

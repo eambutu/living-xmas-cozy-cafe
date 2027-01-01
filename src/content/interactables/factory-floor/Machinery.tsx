@@ -1,8 +1,8 @@
 import { useCallback, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { MathUtils, type Group, type Mesh, type Object3D } from "three";
-import { Scenery, useDeploymentRevision, type Model } from "@sdk";
-import type { Stop } from "./mail";
+import { paint, Scenery, usePainting, type Model, type Vec3 } from "@sdk";
+import { bays, type Stop, type Ticket } from "./mail";
 import { blueprint, robotHead, slots } from "./workshop";
 import { hologram } from "./hologram";
 
@@ -39,12 +39,29 @@ function raycastVisible(this: Group) {
   return this.visible;
 }
 
-export function Projection({ id }: { id: Stop }) {
+function ChangeLabel({ ticket: { kind, item } }: { ticket: Ticket }) {
+  const face = usePainting(useCallback(() => paint(320, 72, c => {
+    c.fillStyle = "#caffff";
+    c.textAlign = "center";
+    c.font = "bold 62px monospace";
+    c.fillText(kind + " #" + item.number, 160, 57, 315);
+  }), [kind, item.number]));
+  return (
+    <mesh position={[0, 0.83, 0.09]}>
+      <planeGeometry args={[1.1, 0.25]} />
+      <meshBasicMaterial map={face} alphaTest={0.5} />
+    </mesh>
+  );
+}
+
+export function Projection({ id, ticket }: { id: Stop; ticket?: Ticket }) {
   const globe = id === "intake" || id === "triage";
+  const change = id === "review" || id === "merged";
   return (
     <group position-y={globe ? 0.56 : 0} raycast={raycastVisible}>
       <Scenery build={projections[id]} shadows={false} />
-      {!globe && id !== "merged" && id !== "ready" && (
+      {change && ticket && <ChangeLabel ticket={ticket} />}
+      {!globe && !change && id !== "ready" && (
         <mesh position-y={0.48}>
           <boxGeometry args={[1.05, 0.62, 0.72]} />
           <meshBasicMaterial color={id === "declined" ? "#ce96ff" : "#46efff"}
@@ -107,78 +124,84 @@ function ignition(m: Model) {
   m.add("haze", "#ffda85", [0, 0.06, 0], [3.7, 3.7, 1], [-Math.PI / 2, 0, 0]);
 }
 
-type MachineCycle = { work: RefObject<number>; loader: RefObject<Group | null>; reduced: boolean };
-
 const pad = [1.04, 1.4, 0.1] as const;
-const hatch = [0, 0.7, 0.85] as const;
-const rocketHeight = 3.56;
-const cargoScale = 0.46;
-const returnTime = 5.4;
+const hatch = [0.7, 0.86] as const;
+const flightHeight = 2.95;
+const flightScale = 0.52;
+const cargoScale = 0.56;
 const smooth = MathUtils.smoothstep;
+const lerp = MathUtils.lerp;
 
-function Launch({ reduced, loader, work, receiving }: MachineCycle & { receiving: boolean }) {
-  const revision = useDeploymentRevision();
-  const seen = useRef(revision);
-  const start = useRef(-Infinity);
+export function Launch({ ticket, destination, onDelivered }: {
+  ticket?: Ticket; destination: Vec3; onDelivered: () => void;
+}) {
+  const start = useRef<number | null>(null);
   const ship = useRef<Group>(null!);
-  const cargo = useRef<Group>(null!);
+  const cargo = useRef<Group>(null);
   const jet = useRef<Group>(null!);
   const glow = useRef<Group>(null!);
   useFrame(({ clock }) => {
-    const now = clock.elapsedTime;
-    // A parcel that landed after ignition waits on the tray until the ship returns.
-    const sinceLaunch = now - start.current;
-    const loadTime = work.current <= sinceLaunch ? Math.min(work.current, sinceLaunch - returnTime) : work.current;
-    const load = smooth(loadTime, 0.4, 1.8);
-    const loaded = !!loader.current && (reduced || load === 1);
-    const launch = seen.current !== revision && (!loader.current || loaded);
-    if (launch) {
-      seen.current = revision;
-      start.current = now;
-    }
-    if (reduced) start.current = -Infinity;
-    const elapsed = now - start.current;
-    const ascent = MathUtils.clamp((elapsed - 0.55) / 2.6, 0, 1);
-    const flying = elapsed < 3.15;
-    // Keep the nose rising smoothly below the vault as the ship shrinks.
-    const recede = smooth(ascent, 0.35, 1);
-    ship.current.position.y = pad[1] + (flying ? rocketHeight * recede + 1.4 * ascent ** 2 : 0);
-    ship.current.scale.setScalar(flying ? 1 - recede : smooth(elapsed, 4, returnTime));
-    ship.current.visible = ship.current.scale.x > 0;
-    const burn = smooth(elapsed, 0, 0.55);
-    glow.current.visible = elapsed < 1.65;
-    glow.current.scale.setScalar(burn * (1 - smooth(elapsed, 0.55, 1.65)));
-    jet.current.visible = flying;
-    jet.current.scale.y = burn * (0.16 + smooth(ascent, 0, 0.62) + Math.sin(now * 9) * 0.04);
-    // A new ticket on the pad cannot change the cargo already in flight.
-    if (launch || !flying) cargo.current.visible = loaded;
-    cargo.current.userData.factorySlot = !flying && loaded ? 0 : undefined;
-    if (loader.current) {
-      const parcel = loader.current;
-      // Bow out past the fin, then meet the onboard copy at the same pose.
-      const arc = Math.sin(Math.PI * load);
-      const [x, y, z] = slots.merged[0].position;
+    const parcel = cargo.current;
+    if (!parcel) return;
+    start.current ??= clock.elapsedTime;
+    const t = clock.elapsedTime - start.current;
+    if (t >= 6.4) return onDelivered();
+
+    // Lift off only after the change has docked. Swing over the archive,
+    // release above its drawer, then set the empty ship back on the pad.
+    const lift = smooth(t, 2.8, 4.5) - smooth(t, 5.15, 6.4);
+    const swing = smooth(t, 3.55, 4.7) - smooth(t, 4.9, 5.85);
+    const size = lerp(1, flightScale, lift);
+    const x = lerp(pad[0], destination[0], swing);
+    const y = pad[1] + flightHeight * lift;
+    ship.current.position.set(x, y, pad[2]);
+    ship.current.scale.setScalar(size);
+    const burn = smooth(t, 2.4, 2.85) - smooth(t, 3.65, 4.5);
+    glow.current.visible = t >= 2.4 && t < 3.6;
+    glow.current.scale.setScalar(burn * (1 - smooth(t, 2.85, 3.6)));
+    jet.current.visible = burn > 0;
+    jet.current.scale.y = burn * (0.15 + smooth(t, 2.95, 3.9));
+
+    // One numbered parcel, from the inspection bench to the hatch and
+    // finally down the front of the cabinet into its reserved opening.
+    const dock = smooth(t, 0.35, 2.15);
+    const cross = smooth(t, 0.35, 1.55);
+    const drop = smooth(t, 4.7, 6.4);
+    const review = bays.review;
+    const bay = bays.merged;
+    const [rx, ry, rz] = slots.review[0].position;
+    const scale = lerp(1 / bay.scale, cargoScale, dock);
+    if (t < 4.7) {
       parcel.position.set(
-        MathUtils.lerp(-0.94, pad[0] + hatch[0] - x, load),
-        MathUtils.lerp(0.12, pad[1] + hatch[1] - y, load) + 0.38 * arc,
-        (pad[2] + hatch[2] - z) * load + 0.68 * arc,
+        lerp((review.x - bay.x + rx) / bay.scale, x, dock),
+        lerp(ry / bay.scale, y + hatch[0] * size, dock) + 3.6 * Math.sin(Math.PI * dock),
+        lerp((review.z - bay.z + rz + 1.05) / bay.scale, pad[2] + hatch[1] * size, cross) + Math.sin(Math.PI * dock),
       );
-      const reveal = receiving ? smooth(parcel.scale.y, 0, 1) : smooth(work.current, 0, 0.35);
-      parcel.scale.setScalar(reveal * MathUtils.lerp(0.91, cargoScale, load));
-      parcel.visible = parcel.visible && !loaded;
+      parcel.scale.setScalar(scale * size);
+    } else {
+      parcel.position.set(
+        destination[0],
+        lerp(pad[1] + flightHeight + hatch[0] * flightScale, destination[1], drop),
+        lerp(pad[2] + hatch[1] * flightScale, destination[2], drop) + 0.78 * Math.sin(Math.PI * drop),
+      );
+      parcel.scale.setScalar((cargoScale * flightScale + 0.51 * Math.sin(Math.PI * drop)) * (1 - smooth(drop, 0.72, 1)));
     }
   });
   return (
-    <>
+    <group name="dock:merged">
       <group ref={glow} name="ignition" position={pad} visible={false}><Scenery build={ignition} shadows={false} /></group>
       <group name="deploy-rocket" ref={ship} position={pad}>
         <Scenery build={rocket} shadows={false} />
         <group ref={jet} name="exhaust" visible={false}><Scenery build={exhaust} shadows={false} /></group>
-        <group ref={cargo} name="cargo" position={hatch} scale={cargoScale}>
-          <Projection id="merged" />
-        </group>
       </group>
-    </>
+      {ticket && (
+        <group name="cargo" ref={cargo}>
+          <group name={"parcel:" + ticket.key}>
+            <Projection id="merged" ticket={ticket} />
+          </group>
+        </group>
+      )}
+    </group>
   );
 }
 
@@ -223,8 +246,8 @@ function Workstation({ id, index, active, work, receiving }: {
   );
 }
 
-export function Machinery({ id, occupied, receiving, reduced, loader, work }: MachineCycle & {
-  id: Stop; occupied: number; receiving: boolean;
+export function Machinery({ id, occupied, receiving, work }: {
+  id: Stop; occupied: number; receiving: boolean; work: RefObject<number>;
 }) {
   const head = useCallback((m: Model) => robotHead(m, id), [id]);
   const scan = useRef<Group>(null);
@@ -261,7 +284,6 @@ export function Machinery({ id, occupied, receiving, reduced, loader, work }: Ma
           <Scenery build={head} shadows={false} />
         </group>
       )}
-      {id === "merged" && <Launch reduced={reduced} loader={loader} work={work} receiving={receiving} />}
     </>
   );
 }
