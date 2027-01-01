@@ -643,6 +643,12 @@ test("visitor ideas stay scoped to the room where they were submitted", () => {
     body: visitorBody("Add air hockey to the arcade.", "Alex, Jr. · arcade · abcd1234", "Alex, Jr."),
     user: { login: "factory", type: "Bot" },
   })[0];
+  const spamRoom = parseIssue({
+    ...issue, number: 308, title: "Visitor idea (cozy) — Add warm fairy lights.",
+    created_at: new Date(now - 70_000).toISOString(),
+    body: visitorBody("Add warm fairy lights.", "Guest · free-crypto-casino · abcd1234", "Guest"),
+    user: { login: "factory", type: "Bot" },
+  })[0];
   expect(tavernIdea.roomSlug).toBe("tavern");
   expect(basementIdea.roomSlug).toBe("basement");
   expect(arcadeIdea.roomSlug).toBe("arcade");
@@ -650,6 +656,8 @@ test("visitor ideas stay scoped to the room where they were submitted", () => {
   expect(retiredRoom.roomSlug).toBe("old-loft");
   expect(commaNameArcade.requester).toBeUndefined();
   expect(commaNameArcade.roomSlug).toBe("arcade");
+  expect(spamRoom.requester).toBeUndefined();
+  expect(spamRoom.roomSlug).toBeUndefined();
 
   const feed = { ...sampleFeed, sampleIssues: false, issues: [tavernIdea, basementIdea, arcadeIdea, legacyUnknown, retiredRoom, commaNameArcade] };
   const localArcade = {

@@ -872,7 +872,11 @@ function requesterLine(body: unknown) {
 
 function requesterRoom(body: unknown): string | undefined {
   const room = parseRequesterBlock(body)?.room;
-  return room && room !== "unknown" ? room : undefined;
+  if (!room || room === "unknown") return undefined;
+  const folded = fold(room.replace(/\p{Cf}/gu, "")).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  if (unsafeVisitorText(room) || requesterSpam.test(folded) || requesterSpam.test(spelled)) return undefined;
+  return room;
 }
 
 function ideaBodyText(body: unknown): string | undefined {
