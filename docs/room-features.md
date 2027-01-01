@@ -87,5 +87,6 @@ Always pass your own folder slug as `namespace` (and avoid reusing the same slug
 - Use a pure updater for concurrent updates: `const saved = await counter.save(n => n + 1)` (retries on a newer snapshot after conflict). Replacement saves check the displayed version and return `false` on conflict; keep local drafts until success.
 - Anonymous reads and versioned writes are public—store only shared game data.
 - Keys must match `^[a-zA-Z0-9._-]{1,64}$` (excluding `.` and `..`), and JSON payloads must stay within **16 KiB**.
-- Each namespace holds up to **128 keys** (and **1 MiB** of JSON with Supabase); excess new keys return `HTTP 507` while existing keys remain updatable.
+- Each namespace holds up to **128 keys**; with Supabase, new keys are also refused once the namespace holds **1 MiB** of JSON. Excess new keys return `HTTP 507`, while existing keys always remain updatable (so a full namespace can reach 128 × 16 KiB). The guarded `guestbook/entries`, `cafe-cat/stats`, and `bar-counter/stats` keys are reserved and never count toward the budget.
+- The repository owner can reclaim space with `DELETE /api/state/[namespace]/[key]` (signed-in maintainer session, same-origin).
 - Without Supabase credentials, local dev and CI automatically use a process-local store whose entries expire 1 hour after the last write (up to **2,048** live keys before returning `HTTP 507`).
