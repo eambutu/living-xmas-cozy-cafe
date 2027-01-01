@@ -305,9 +305,7 @@ test("factory previews follow individual holograms and drawers without taking ov
   await expect(card).toHaveCount(0);
 });
 
-test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize({ width: 2048, height: 900 });
+function busyFactoryFeed() {
   const feed = factoryFeed();
   for (let i = 0; i < 6; i++) {
     feed.issues.push({ ...feed.issues[1], number: 70 + i, title: "Winter proposal " + i });
@@ -316,6 +314,21 @@ test("factory floor opens a station's live manifest from its hologram", async ({
     feed.issues.push({ ...feed.issues[3], number: 90 + i, title: "Winter build " + i });
     feed.pulls.push({ ...feed.pulls[0], number: 80 + i, title: "Winter update " + i, url: repoUrl + "/pull/" + (80 + i) });
   }
+  return feed;
+}
+
+test("the parked rocket leaves the last Review ticket visible from the far side", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 900 });
+  await visitFactory(page, busyFactoryFeed(), [33.37, 0, 5.2]);
+  await page.screenshot({ path: "smoke-screenshots/factory-sightline.png" });
+  await hoverPoint(page, await modelCenter(page, "parcel:pr-86", -0.08, 0.82));
+  await expect(page.getByRole("tooltip")).toContainText("PR #86");
+});
+
+test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 2048, height: 900 });
+  const feed = busyFactoryFeed();
   await visitFactory(page, feed, [25.1, 0, 3.92]);
   expect(await page.evaluate(ids => ids.every(id => {
     return window.cafeScene.getObjectByName("projection:" + id)?.children.length;

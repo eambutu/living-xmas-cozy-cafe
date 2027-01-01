@@ -24,8 +24,8 @@ export const bays: Record<Stop, ReturnType<typeof bay>> = {
   ready: bay(14.75, 4.1),
   building: bay(21.1, 5.5),
   review: bay(28.55, 6.4),
-  // Keep the foreground rocket to the right of the inspector's sightline.
-  merged: { ...bay(30.85, 4.8), z: 6.95, scale: 0.68 },
+  // The parked rocket must clear the low Review tickets even from the far corner.
+  merged: { ...bay(30.85, 4.8), z: 7.2, scale: 0.58 },
   declined: bay(14.75, 3, -0.74),
 };
 
