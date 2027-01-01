@@ -1123,18 +1123,18 @@ export function parseIssue(row: unknown): RoadmapItem[] {
 }
 
 export function addPullPrompters(issues: readonly RoadmapItem[], pulls: Change[]) {
-  const byIssue = new Map<number, string>();
+  const byIssue = new Map<number, { name: string; hideIdeaPreview?: boolean }>();
   for (const issue of issues) {
     const name = prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author);
-    if (name) byIssue.set(issue.number, name);
+    if (name) byIssue.set(issue.number, { name, hideIdeaPreview: issue.hideIdeaPreview });
   }
   for (const pull of pulls) {
     if (pull.prompter) continue;
     for (const id of pull.linkedIssues ?? []) {
-      const name = byIssue.get(id);
-      if (name) {
-        pull.prompter = name;
-        Object.assign(pull, ideaPreviewPolicy(pull.title, name, pull.hideIdeaPreview));
+      const entry = byIssue.get(id);
+      if (entry) {
+        pull.prompter = entry.name;
+        Object.assign(pull, ideaPreviewPolicy(pull.title, entry.name, Boolean(pull.hideIdeaPreview || entry.hideIdeaPreview)));
         break;
       }
     }
