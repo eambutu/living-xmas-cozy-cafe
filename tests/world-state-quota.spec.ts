@@ -75,6 +75,8 @@ test("the Supabase trigger never blocks updates and reserves the same keys", () 
   const trigger = schema.slice(schema.indexOf("function public.enforce_world_state_quota()"));
   expect(trigger).toMatch(/if tg_op = 'UPDATE' and new\.namespace = old\.namespace and new\.key = old\.key then\s+return new;/);
   expect(trigger).toMatch(/if public\.world_state_reserved\(new\.namespace, new\.key\) then\s+return new;/);
+  expect(schema).toMatch(/create table if not exists public\.guestbook_signers\s*\([\s\S]*ip_hash text primary key check \(ip_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);
+  expect(schema).toMatch(/alter table public\.guestbook_signers enable row level security;/);
 });
 
 test("only the repository owner can delete a key to reclaim namespace space", async () => {

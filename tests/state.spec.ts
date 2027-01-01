@@ -1,9 +1,11 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PUT } from "../src/app/api/state/[namespace]/[key]/route";
-import { GUESTBOOK_WINDOW_MS, GuestbookSigners } from "../src/app/api/state/[namespace]/[key]/guestbook-limit";
 import {
-  MAX_KEYS_PER_NAMESPACE, getMemoryState, setMemoryState,
+  GUESTBOOK_WINDOW_MS, GuestbookSigners, claimGuestbookSignature, guestbookVisitor,
+} from "../src/app/api/state/[namespace]/[key]/guestbook-limit";
+import {
+  MAX_KEYS_PER_NAMESPACE, getMemoryState, getSupabaseAdmin, setMemoryState,
 } from "../src/core/supabase-server";
 import { SIGN_COOLDOWN_MS, guestbookSigningError } from "../src/sdk/guestbook";
 
@@ -191,6 +193,251 @@ test("guestbook signing budget allows three pages per address per window", () =>
   expect(released.claim("c", start + 1)).toBe(15);
   claim.release();
   expect(typeof released.claim("c", start + 1)).toBe("object");
+});
+
+test("shared Supabase guestbook budget enforces cooldown and window across instances while preserving 409/200", async () => {
+  const savedEnv = { ...process.env };
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let now = Date.parse("2027-01-01T12:00:00.000Z");
+  Date.now = () => now;
+
+  type WorldRow = { namespace: string; key: string; value: unknown; updated_at: string };
+  type SignerRow = { ip_hash: string; signed_at: string[]; updated_at: string };
+  const worldRows = new Map<string, WorldRow>();
+  const signerRows = new Map<string, SignerRow>();
+  let failNextWorldUpdate = false;
+  let signerError: { status: number; code: string; message: string } | null = null;
+
+  const eq = (url: URL, name: string) => {
+    const raw = url.searchParams.get(name);
+    return raw?.startsWith("eq.") ? raw.slice(3) : undefined;
+  };
+  const lt = (url: URL, name: string) => {
+    const raw = url.searchParams.get(name);
+    return raw?.startsWith("lt.") ? raw.slice(3) : undefined;
+  };
+
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const method = (init?.method ?? "GET").toUpperCase();
+    const table = url.pathname.split("/").pop();
+    const body = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined;
+
+    if (table === "world_state") {
+      const id = `${eq(url, "namespace") ?? body?.namespace}:${eq(url, "key") ?? body?.key}`;
+      const existing = worldRows.get(id);
+      if (method === "GET") {
+        const version = eq(url, "updated_at");
+        const matched = existing && (!version || existing.updated_at === version) ? [existing] : [];
+        return Response.json(matched);
+      }
+      if (method === "POST") {
+        if (existing) return Response.json({ code: "23505", message: "duplicate key" }, { status: 409 });
+        const row: WorldRow = { namespace: body.namespace, key: body.key, value: body.value, updated_at: body.updated_at };
+        worldRows.set(id, row);
+        return Response.json([row], { status: 201 });
+      }
+      if (method === "PATCH") {
+        if (failNextWorldUpdate) {
+          failNextWorldUpdate = false;
+          return Response.json([]);
+        }
+        const version = eq(url, "updated_at");
+        if (!existing || (version && existing.updated_at !== version)) return Response.json([]);
+        const row: WorldRow = { ...existing, value: body.value, updated_at: body.updated_at };
+        worldRows.set(id, row);
+        return Response.json([row]);
+      }
+    }
+
+    if (table === "guestbook_signers") {
+      if (signerError) {
+        return Response.json({ code: signerError.code, message: signerError.message }, { status: signerError.status });
+      }
+      const ipHash = eq(url, "ip_hash") ?? body?.ip_hash;
+      const existing = ipHash ? signerRows.get(ipHash) : undefined;
+      if (method === "GET") {
+        const cutoff = lt(url, "updated_at");
+        if (cutoff) {
+          const cutoffMs = Date.parse(cutoff);
+          const limit = Number(url.searchParams.get("limit")) || Infinity;
+          const stale = [...signerRows.values()]
+            .filter(row => Date.parse(row.updated_at) < cutoffMs)
+            .slice(0, limit)
+            .map(row => ({ ip_hash: row.ip_hash }));
+          return Response.json(stale);
+        }
+        return Response.json(existing ? [existing] : []);
+      }
+      if (method === "POST") {
+        if (existing) return Response.json({ code: "23505", message: "duplicate key" }, { status: 409 });
+        const row: SignerRow = {
+          ip_hash: body.ip_hash,
+          signed_at: body.signed_at,
+          updated_at: body.updated_at,
+        };
+        signerRows.set(row.ip_hash, row);
+        return Response.json([row], { status: 201 });
+      }
+      if (method === "PATCH") {
+        const version = eq(url, "updated_at");
+        if (!existing || (version && existing.updated_at !== version)) return Response.json([]);
+        const row: SignerRow = {
+          ip_hash: existing.ip_hash,
+          signed_at: body.signed_at,
+          updated_at: body.updated_at,
+        };
+        signerRows.set(row.ip_hash, row);
+        return Response.json([row]);
+      }
+      if (method === "DELETE") {
+        const cutoff = lt(url, "updated_at");
+        if (cutoff) {
+          const cutoffMs = Date.parse(cutoff);
+          const inParam = url.searchParams.get("ip_hash");
+          const allowed = inParam?.startsWith("in.(") && inParam.endsWith(")")
+            ? new Set(inParam.slice(4, -1).split(",").map(s => s.replace(/^"|"$/g, "")))
+            : null;
+          for (const [hash, row] of signerRows) {
+            if (Date.parse(row.updated_at) < cutoffMs && (!allowed || allowed.has(hash))) {
+              signerRows.delete(hash);
+            }
+          }
+          return Response.json([]);
+        }
+        const version = eq(url, "updated_at");
+        if (!existing || (version && existing.updated_at !== version)) return Response.json([]);
+        signerRows.delete(existing.ip_hash);
+        return Response.json([existing]);
+      }
+    }
+
+    throw new Error(`Unexpected fetch: ${method} ${url.href}`);
+  };
+
+  try {
+    process.env = {
+      ...savedEnv,
+      SUPABASE_URL: "https://guestbook-budget.supabase.test",
+      SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key",
+      GUESTBOOK_IP_SALT: "salt-one",
+    };
+
+    const ip = "198.51.100.42";
+    const otherIp = "198.51.100.99";
+    const headers = new Headers({ "x-real-ip": ip });
+    const saltedHash = guestbookVisitor(headers);
+    expect(saltedHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(saltedHash).not.toContain(ip);
+    expect(guestbookVisitor(headers, { GUESTBOOK_IP_SALT: "salt-two" })).not.toBe(saltedHash);
+
+    const putGuestbook = (value: unknown, version: string | null, callerIp = ip) => {
+      const request = new Request("http://localhost/api/state/guestbook/entries", {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-real-ip": callerIp },
+        body: JSON.stringify({ value, version }),
+      });
+      return PUT(request, { params: Promise.resolve({ namespace: "guestbook", key: "entries" }) });
+    };
+    const nextBook = (
+      current: { value: { entries: Record<string, unknown>[]; totalSigned: number } | null },
+      message: string,
+    ) => {
+      const entries = current.value?.entries ?? [];
+      return {
+        entries: [{ id: randomUUID(), authorId: randomUUID(), name: "Pip", message, timestamp: now }, ...entries].slice(0, 40),
+        totalSigned: (current.value?.totalSigned ?? 0) + 1,
+      };
+    };
+
+    // 1st signature succeeds and stores a salted hash in guestbook_signers.
+    const first = await putGuestbook(nextBook({ value: null }, "First"), null);
+    expect(first.status).toBe(200);
+    let state = await first.json();
+    expect(state.storage).toBe("supabase");
+    expect([...signerRows.keys()]).toEqual([saltedHash]);
+    expect(signerRows.get(saltedHash)?.signed_at).toHaveLength(1);
+
+    // Immediate retry hits the shared 15s cooldown (429 with retry-after).
+    const cooling = await putGuestbook(nextBook(state, "Too soon"), state.version);
+    expect(cooling.status).toBe(429);
+    expect(Number(cooling.headers.get("retry-after"))).toBe(15);
+
+    // Stale versions (wrong timestamp or null) still return 409 even while on cooldown.
+    const staleVersion = await putGuestbook(nextBook(state, "Stale"), "2027-01-01T00:00:00.000Z");
+    expect(staleVersion.status).toBe(409);
+    const staleCreate = await putGuestbook(nextBook({ value: null }, "Stale create"), null);
+    expect(staleCreate.status).toBe(409);
+
+    // Replayed save still returns 200 with the unchanged version even while on cooldown.
+    const replay = await putGuestbook(state.value, state.version);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ version: state.version, storage: "supabase" });
+    expect(signerRows.get(saltedHash)?.signed_at).toHaveLength(1);
+
+    // A mid-flight world_state CAS conflict returns 409 and releases the shared claim.
+    now += SIGN_COOLDOWN_MS;
+    failNextWorldUpdate = true;
+    const lostRace = await putGuestbook(nextBook(state, "Lost race"), state.version);
+    expect(lostRace.status).toBe(409);
+    expect(signerRows.get(saltedHash)?.signed_at).toHaveLength(1);
+
+    // Retrying immediately after the 409 succeeds because the budget was released.
+    const second = await putGuestbook(nextBook(state, "Second"), state.version);
+    expect(second.status).toBe(200);
+    state = await second.json();
+    expect(signerRows.get(saltedHash)?.signed_at).toHaveLength(2);
+
+    // 3rd signature after cooldown succeeds; 4th hits the 10-minute page budget.
+    now += SIGN_COOLDOWN_MS;
+    const third = await putGuestbook(nextBook(state, "Third"), state.version);
+    expect(third.status).toBe(200);
+    state = await third.json();
+    expect(signerRows.get(saltedHash)?.signed_at).toHaveLength(3);
+
+    now += SIGN_COOLDOWN_MS;
+    const overBudget = await putGuestbook(nextBook(state, "Fourth"), state.version);
+    expect(overBudget.status).toBe(429);
+    expect(Number(overBudget.headers.get("retry-after"))).toBe((GUESTBOOK_WINDOW_MS - 3 * SIGN_COOLDOWN_MS) / 1000);
+
+    // A different address is unaffected and shares the same table.
+    const other = await putGuestbook(nextBook(state, "Other guest"), state.version, otherIp);
+    expect(other.status).toBe(200);
+    state = await other.json();
+
+    // Two separate API instances racing for the same IP share one budget via CAS.
+    const supabase = getSupabaseAdmin();
+    expect(supabase).not.toBeNull();
+    const raceHash = guestbookVisitor(new Headers({ "x-real-ip": "198.51.100.77" }));
+    const [instA, instB] = await Promise.all([
+      claimGuestbookSignature(supabase, raceHash, new GuestbookSigners(), () => now),
+      claimGuestbookSignature(supabase, raceHash, new GuestbookSigners(), () => now),
+    ]);
+    const results = [instA, instB];
+    expect(results.filter(r => typeof r === "object" && r !== null)).toHaveLength(1);
+    expect(results.filter(r => typeof r === "number")).toHaveLength(1);
+
+    // Once the 10-minute window expires, the first address can sign again.
+    now += GUESTBOOK_WINDOW_MS;
+    const refreshed = await putGuestbook(nextBook(state, "After window"), state.version);
+    expect(refreshed.status).toBe(200);
+    state = await refreshed.json();
+
+    // Unexpected storage errors fail closed with 500.
+    now += SIGN_COOLDOWN_MS;
+    signerError = { status: 500, code: "XX000", message: "db unavailable" };
+    expect((await putGuestbook(nextBook(state, "During outage"), state.version)).status).toBe(500);
+
+    // Missing table (before schema.sql is applied) falls back to in-memory without 500.
+    signerError = { status: 404, code: "PGRST205", message: "Could not find the table" };
+    expect((await putGuestbook(nextBook(state, "Pre-migration"), state.version, "198.51.100.88")).status).toBe(200);
+  } finally {
+    process.env = savedEnv;
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    getSupabaseAdmin();
+  }
 });
 
 test("a far-future stored page does not hold its author back", () => {

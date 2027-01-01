@@ -70,6 +70,15 @@ create table if not exists public.disabled_modules (
   disabled_at timestamptz not null default now()
 );
 
+create table if not exists public.guestbook_signers (
+  ip_hash text primary key check (ip_hash ~ '^[0-9a-f]{64}$'),
+  signed_at timestamptz[] not null default '{}'::timestamptz[],
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists guestbook_signers_updated_at_idx
+  on public.guestbook_signers (updated_at);
+
 create table if not exists public.intake_audit_events (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
@@ -115,4 +124,5 @@ $$;
 -- Keep tables strictly server-side (accessed via SUPABASE_SERVICE_ROLE_KEY in Next.js API routes).
 alter table public.world_state enable row level security;
 alter table public.disabled_modules enable row level security;
+alter table public.guestbook_signers enable row level security;
 alter table public.intake_audit_events enable row level security;
