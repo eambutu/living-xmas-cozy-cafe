@@ -96,10 +96,6 @@ export class CozyRoomServer extends Server<Env> {
           const world = await getServerByName(this.env.WorldServer, "lobby");
           return world.isVisitorKicked(visitorId, conn?.state?.ipHash);
         },
-        admitVisitor: async (visitorId, visitorToken) => {
-          const world = await getServerByName(this.env.WorldServer, "lobby");
-          return world.admitVisitor(visitorId, visitorToken);
-        },
       };
     }
     return this._roomContext;

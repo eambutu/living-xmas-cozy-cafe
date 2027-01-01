@@ -20,7 +20,7 @@ export function isMaintainerAction(value: unknown): value is MaintainerAction {
 export type ModerationWorldRequest =
   | { type: "block_guest"; visitorId: string }
   | { type: "unblock_guest"; visitorId: string }
-  | { type: "mod_action"; action: MaintainerAction; visitorId: string; guestId?: string; token: string };
+  | { type: "mod_action"; action: MaintainerAction; visitorId: string; token: string };
 
 export type ModerationWorldEvent =
   | { type: "community_mutes"; visitorIds: string[] }

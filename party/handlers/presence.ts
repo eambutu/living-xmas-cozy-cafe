@@ -121,27 +121,11 @@ export function createPresenceHandler(deps: {
           const now = Date.now();
           if (!ctx.takeCooldown("join:" + sender.id, JOIN_COOLDOWN_MS, now)) return;
           let previous = ctx.players.get(sender.id);
-          let visitorId: string | undefined;
-          if (ctx.admitVisitor) {
-            // Moderation keys on visitorId, so only a world-signed one is kept,
-            // even on a rejoin whose retained record predates signing.
-            const identity = await ctx.admitVisitor(msg.visitorId, msg.visitorToken);
-            if (sender.readyState !== WebSocket.OPEN) return;
-            visitorId = identity.visitorId;
-            ctx.send(sender, { type: "visitor_identity", ...identity });
-            previous = ctx.players.get(sender.id);
-          } else {
-            visitorId =
-              previous?.visitorId ??
-              (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId) ? msg.visitorId : undefined);
-            const taken = !!visitorId && [...ctx.players.values()].some(
-              (player) => player.id !== sender.id && player.visitorId === visitorId,
-            );
-            if (taken) {
-              ctx.send(sender, { type: "error", code: "VISITOR_TAKEN", message: "That visitor is already here." });
-              return;
-            }
-          }
+          const visitorId =
+            previous?.visitorId ??
+            (typeof msg.visitorId === "string" && KEY_RE.test(msg.visitorId)
+              ? msg.visitorId
+              : undefined);
           if (ctx.isKicked) {
             const kicked = await ctx.isKicked(visitorId, sender);
             if (kicked) {
