@@ -26,14 +26,20 @@ test("cold room and directory restore only verified visits and complete pending 
   }
   const room = "cozy-room-server/tavern";
   const world = "world-server/lobby";
-  async function join(name: string) {
+  async function join(name: string, saved?: { visitorId: string; visitorToken: string }) {
     const local = await open(room + "?_pk=" + name);
-    local.send({ type: "join", name, position: name === "Pip" ? [1.42, 0, 1.84] : [3, 0, -5] });
+    local.send({
+      type: "join",
+      name,
+      ...(saved ? { visitorId: saved.visitorId, visitorToken: saved.visitorToken } : {}),
+      position: name === "Pip" ? [1.42, 0, 1.84] : [3, 0, -5],
+    });
+    const identity = await local.read("visitor_identity");
     const ticket = await local.read("presence");
     const lobby = await open(world);
     lobby.send(ticket);
     const directory = await lobby.read("directory");
-    return { local, lobby, ticket, id: directory.selfId };
+    return { local, lobby, identity, ticket, id: directory.selfId };
   }
 
   try {
@@ -75,13 +81,15 @@ test("cold room and directory restore only verified visits and complete pending 
     expect(snapshot.roomState.tavern.candles).toMatchObject({ holder: "Pip" });
     expect(snapshot.roomState["bar-counter"].bartender).toMatchObject({ playerId: "Kit" });
     expect(JSON.stringify(snapshot)).not.toContain(a.ticket.token);
+    expect(JSON.stringify(snapshot)).not.toContain(a.identity.visitorToken);
 
     await reset();
     a.local.socket.close();
     expect(await b.lobby.read("follower")).toMatchObject({ followerId: a.id, active: false });
     expect(await b.lobby.read("left")).toMatchObject({ id: a.id });
     expect((await reset()).room.alarm).toBeNull();
-    const rejoined = await join("Pip");
+    const rejoined = await join("Pip", a.identity);
+    expect(rejoined.identity).toEqual(a.identity);
     expect(rejoined.ticket.token).not.toBe(a.ticket.token);
     expect(rejoined.id).not.toBe(a.id);
     const stale = await open(world);

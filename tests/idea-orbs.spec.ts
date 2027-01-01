@@ -283,8 +283,10 @@ test("formatIdeaAge formats relative times from seconds to days", () => {
 });
 
 // Keep fixture delivery independent of the feed timeout during software WebGL startup.
-function mockFeed(page: Page, issues: typeof sampleFeed.issues, relativeAgesMs?: Record<number, number>) {
-  return page.addInitScript(({ feed, ages }) => {
+async function mockFeed(page: Page, issues: typeof sampleFeed.issues, relativeAgesMs?: Record<number, number>) {
+  // Prevent background screened lookups for fixture/local IDs from hitting live GitHub.
+  await page.route("**/api/github/feed?ids=*", route => route.fulfill({ json: { issues: [] } }));
+  await page.addInitScript(({ feed, ages }) => {
     const fetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       if (input !== "/api/github/feed") return fetch(input, init);
