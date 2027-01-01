@@ -83,6 +83,8 @@ interface PeerAudio {
   audioEl?: HTMLAudioElement;
   pendingIce: VoiceIceCandidate[];
   fallbackAudio?: boolean;
+  micSender?: RTCRtpSender;
+  micPaused?: boolean;
 }
 
 const ICE_SERVERS: RTCIceServer[] = [
@@ -733,6 +735,20 @@ export function useProximityVoice({
     return false;
   }, [selfId]);
 
+  // Inside the hysteresis band a peer stays connected but our mic is detached from it,
+  // so nobody beyond VOICE_HEARING_RADIUS receives audio even with a modified client.
+  const syncPeerMic = useCallback((peerId: string, entry: PeerAudio) => {
+    const sender = entry.micSender;
+    if (!sender) return;
+    const peer = playersRef.current[peerId];
+    const dist = peer ? avatarDistance(selfPlayerRef.current.position, peer.position) : Infinity;
+    const shouldSend = isWithinVoiceRange(dist);
+    if (shouldSend === !entry.micPaused) return;
+    entry.micPaused = !shouldSend;
+    const track = shouldSend ? localStreamRef.current?.getAudioTracks()[0] ?? null : null;
+    void Promise.resolve(sender.replaceTrack(track)).catch(() => {});
+  }, []);
+
   const getOrCreatePeer = useCallback((peerId: string): PeerAudio | null => {
     const existing = peersRef.current.get(peerId);
     if (existing) return existing;
@@ -749,8 +765,10 @@ export function useProximityVoice({
     const localStream = localStreamRef.current;
     if (localStream) {
       for (const track of localStream.getAudioTracks()) {
-        pc.addTrack(track, localStream);
+        const sender = pc.addTrack(track, localStream);
+        if (sender && typeof sender.replaceTrack === "function") entry.micSender ??= sender;
       }
+      syncPeerMic(peerId, entry);
     }
 
     pc.onicecandidate = (event) => {
@@ -802,7 +820,7 @@ export function useProximityVoice({
     };
 
     return entry;
-  }, [attachRemoteStream, closePeer, sendMessage]);
+  }, [attachRemoteStream, closePeer, sendMessage, syncPeerMic]);
 
   const joinVoice = useCallback(async () => {
     if (enabledRef.current || joining) return;
@@ -1147,6 +1165,8 @@ export function useProximityVoice({
         }
         // Never answer (and attach our mic to) an offer from a guest outside voice range.
         if (!isWithinVoiceRange(avatarDistance(selfPlayerRef.current.position, sender.position), true)) return;
+        // Keep an accepted peer under hysteresis so range disagreement cannot strand the offerer.
+        inRangePeersRef.current.add(from);
         const existing = peersRef.current.get(from);
         let preservedIce: VoiceIceCandidate[] = [];
         if (existing) {
@@ -1252,6 +1272,7 @@ export function useProximityVoice({
       if (refreshVoiceRange()) setReconnectTick((n) => n + 1);
       const selfPos = selfPlayerRef.current.position;
       for (const [peerId, entry] of peersRef.current.entries()) {
+        syncPeerMic(peerId, entry);
         const peer = playersRef.current[peerId];
         const dist = peer ? avatarDistance(selfPos, peer.position) : Infinity;
         const targetGain = computeVoiceGain(
@@ -1293,7 +1314,7 @@ export function useProximityVoice({
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [canTransmit, connected, enabled, isPeerSilencedRef, mode, pttActive, publishMicLevel, refreshVoiceRange, sendMessage]);
+  }, [canTransmit, connected, enabled, isPeerSilencedRef, mode, pttActive, publishMicLevel, refreshVoiceRange, sendMessage, syncPeerMic]);
 
   // Apply volume and mute changes to active peers immediately.
   useEffect(() => {

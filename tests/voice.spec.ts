@@ -1063,7 +1063,7 @@ test("server drops voice signaling between guests outside the hearing radius, wi
 test("clients only open mic peers to voice guests within range and tear them down out of range", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
-    const peers: Array<{ closed: boolean; tracks: number }> = [];
+    const peers: Array<{ closed: boolean; tracks: number; sending: boolean }> = [];
     const makeFakeTrack = () => ({ kind: "audio", enabled: false, stop() {}, clone() { return makeFakeTrack(); } });
     const fakeLocalStream = { getAudioTracks: () => [makeFakeTrack()], getTracks: () => [makeFakeTrack()] };
     Object.defineProperty(navigator, "mediaDevices", {
@@ -1078,12 +1078,19 @@ test("clients only open mic peers to voice guests within range and tear them dow
       onicecandidate: unknown = null;
       ontrack: unknown = null;
       onconnectionstatechange: unknown = null;
-      private record = { closed: false, tracks: 0 };
+      private record = { closed: false, tracks: 0, sending: false };
       constructor() {
         peers.push(this.record);
       }
-      addTrack() {
-        this.record.tracks += 1;
+      addTrack(track: unknown) {
+        const record = this.record;
+        record.tracks += 1;
+        record.sending = Boolean(track);
+        return {
+          async replaceTrack(next: unknown) {
+            record.sending = Boolean(next);
+          },
+        };
       }
       async createOffer() {
         return { type: "offer" as const, sdp: "v=0\r\no=offer\r\n" };
@@ -1109,6 +1116,7 @@ test("clients only open mic peers to voice guests within range and tear them dow
       total: peers.length,
       open: peers.filter((p) => !p.closed).length,
       openWithMic: peers.filter((p) => !p.closed && p.tracks > 0).length,
+      sending: peers.filter((p) => !p.closed && p.sending).length,
     });
   });
 
@@ -1150,7 +1158,7 @@ test("clients only open mic peers to voice guests within range and tear them dow
   const answersTo = (id: string) =>
     sent.filter((m) => m.type === "voice_signal" && m.to === id && (m.signal as { type?: string })?.type === "answer").length;
   const voicePeers = () =>
-    page.evaluate(() => (window as unknown as { __voicePeers: () => { total: number; open: number; openWithMic: number } }).__voicePeers());
+    page.evaluate(() => (window as unknown as { __voicePeers: () => { total: number; open: number; openWithMic: number; sending: number } }).__voicePeers());
 
   await page.goto("/?room=tavern&name=Maple", { waitUntil: "domcontentloaded" });
   const trigger = page.getByTestId("voice-trigger");
@@ -1162,25 +1170,31 @@ test("clients only open mic peers to voice guests within range and tear them dow
 
   // Only the nearby guest gets an offer and a mic-carrying peer.
   await expect.poll(() => offersTo("b-near")).toBe(1);
-  await expect.poll(voicePeers).toEqual({ total: 1, open: 1, openWithMic: 1 });
+  await expect.poll(voicePeers).toEqual({ total: 1, open: 1, openWithMic: 1, sending: 1 });
   expect(offersTo("c-far")).toBe(0);
 
   // An offer from the far guest is ignored: no answer, no peer, no mic track.
   room.send(JSON.stringify({ type: "voice_signal", from: "c-far", signal: { type: "offer", sdp: "v=0\r\no=far\r\n" } }));
   await page.waitForTimeout(500);
   expect(answersTo("c-far")).toBe(0);
-  expect(await voicePeers()).toEqual({ total: 1, open: 1, openWithMic: 1 });
+  expect(await voicePeers()).toEqual({ total: 1, open: 1, openWithMic: 1, sending: 1 });
 
   // Walking into range connects; walking the nearby guest out of range tears its peer down.
   room.send(JSON.stringify({ type: "player_updated", player: guest("c-far", -2) }));
   await expect.poll(() => offersTo("c-far")).toBe(1);
   room.send(JSON.stringify({ type: "player_updated", player: guest("b-near", farX) }));
-  await expect.poll(voicePeers).toEqual({ total: 2, open: 1, openWithMic: 1 });
+  await expect.poll(voicePeers).toEqual({ total: 2, open: 1, openWithMic: 1, sending: 1 });
 
-  // Just past the hearing radius (inside hysteresis) an existing peer stays; a new one is not created.
+  // Just past the hearing radius (inside hysteresis) an existing peer stays connected but our mic
+  // is detached from it; a new peer is not created.
   room.send(JSON.stringify({ type: "player_updated", player: guest("c-far", -(VOICE_HEARING_RADIUS + 1)) }));
   room.send(JSON.stringify({ type: "player_updated", player: guest("b-near", VOICE_HEARING_RADIUS + 1) }));
+  await expect.poll(voicePeers).toEqual({ total: 2, open: 1, openWithMic: 1, sending: 0 });
   await page.waitForTimeout(500);
-  expect(await voicePeers()).toEqual({ total: 2, open: 1, openWithMic: 1 });
+  expect(await voicePeers()).toEqual({ total: 2, open: 1, openWithMic: 1, sending: 0 });
   expect(offersTo("b-near")).toBe(1);
+
+  // Stepping back inside the hearing radius reattaches the mic on the same peer.
+  room.send(JSON.stringify({ type: "player_updated", player: guest("c-far", -2) }));
+  await expect.poll(voicePeers).toEqual({ total: 2, open: 1, openWithMic: 1, sending: 1 });
 });
