@@ -90,6 +90,8 @@ test("new shipments displace older drawers rather than growing the archive acros
   const pulls = Array.from({ length: 50 }, (_, i) => ({ ...feed.pulls[1], number: 100 + i }));
   const next = sortMail({ ...feed, pulls });
   expect(dispatchSnapshot(archived, next).merged).toEqual(next.merged);
+  const old = { ...feed.pulls[1], mergedAt: "2020-01-01T00:00:00Z", updatedAt: "2026-12-25T00:00:00Z" };
+  expect(dispatchSnapshot(next, sortMail({ ...feed, pulls: [old] })).merged).toEqual(next.merged);
 });
 
 test("stale Review and draft rows preserve active and queued deliveries and their drawers", () => {

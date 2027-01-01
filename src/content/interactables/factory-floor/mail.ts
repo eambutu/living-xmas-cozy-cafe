@@ -88,18 +88,20 @@ export function dockStock(line: Line, index: number, queue: Transfer[]) {
 // The feed's 50-pull window can omit merges to make room for open work.
 // Keep shipped drawers across gaps, yielding to newer shipments as they arrive.
 const archiveSize = 50;
+function shippedAt({ item }: Ticket) {
+  return item.mergedAt ?? item.updatedAt;
+}
+
 export function dispatchSnapshot(before: Line | undefined, line: Line): Line {
   if (!before) return line;
-  const shipped = before.merged.filter(ticket => ticket.kind === "PR" && !ticket.key.startsWith("archive-"));
-  if (!shipped.length) return line;
-  const merged = line.merged.filter(ticket => !ticket.key.startsWith("archive-"));
-  const filed = new Set(merged.filter(ticket => ticket.kind === "PR").map(ticket => ticket.key));
-  for (const ticket of shipped) {
-    if (filed.size >= archiveSize) break;
-    if (filed.has(ticket.key)) continue;
-    filed.add(ticket.key);
-    merged.push(ticket);
+  const live = (ticket: Ticket) => ticket.kind === "PR" && !ticket.key.startsWith("archive-");
+  const filed = new Map(line.merged.filter(live).map(ticket => [ticket.key, ticket]));
+  for (const ticket of before.merged) {
+    if (live(ticket) && !filed.has(ticket.key)) filed.set(ticket.key, ticket);
   }
+  if (!filed.size) return line;
+  const shipments = [...filed.values()].sort((a, b) => shippedAt(b).localeCompare(shippedAt(a)));
+  const merged = line.merged.filter(ticket => ticket.kind === "Idea").concat(shipments.slice(0, archiveSize));
   const current = (ticket: Ticket) => !filed.has(ticket.key);
   return {
     ...line, merged, review: line.review.filter(current), building: line.building.filter(current),
