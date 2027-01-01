@@ -764,12 +764,23 @@ test.describe("factory floor on a phone", () => {
   });
 
   test("tap the Merged rocket across the walkway", async ({ page }) => {
-    await visitFactory(page, factoryFeed(), [30.35, 0, 0.44]);
+    test.setTimeout(90_000);
+    await page.clock.install();
+    const feed = factoryFeed();
+    await page.route("**/api/github/feed?comments=*", route => route.fulfill({
+      json: { comments: [{ id: 901, author: "eambutu", body: "Bells shipped" }], more: false, hidden: false },
+    }));
+    await visitFactory(page, feed, [30.35, 0, 0.44]);
     const point = await modelPoint(page, "deploy-rocket", 1.86);
     await page.touchscreen.tap(point.x, point.y);
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("merged", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Winter bells/ })).toBeVisible();
+    Object.assign(feed, { samplePulls: true, pulls: sampleFeed.pulls });
+    await page.clock.fastForward(60_000);
+    await expect(sheet.getByText(/Saved shipments/)).toBeVisible();
+    await sheet.getByRole("button", { name: /Winter bells/ }).tap();
+    await expect(sheet.getByRole("region", { name: "Comments on #42" })).toContainText("Bells shipped");
   });
 
   test("declined bay shows decline reason and opens comments on a phone without overflow", async ({ page }) => {

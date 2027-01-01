@@ -367,12 +367,13 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
     return mail.concat(outbound);
   });
   const mail = stock[stops.indexOf(selected)];
+  const retained = feed.samplePulls && line.merged.some(ticket => ticket.key.startsWith("pr-"));
   const options = new Map(stops.map((stop, index) => [
     stop.id, <option key={stop.id} value={stop.id}>{stop.name} · {stock[index].length}</option>,
   ]));
   const returnTo = "/?open=factory-floor&station=" + selected.id;
   return (
-    <MenuSheet title="Tavern Factory" eyebrow={feedSource(feed)} onClose={onClose}>
+    <MenuSheet title="Tavern Factory" eyebrow={retained ? (feed.sampleIssues ? "Sample roadmap" : "Live roadmap") + " · Saved shipments" : feedSource(feed)} onClose={onClose}>
       <label className="menu-caption" htmlFor="mail-stop">Construction zone</label>
       <select id="mail-stop" className="mt-1 mb-2 min-h-11 w-full rounded border border-[#a17b53] bg-[#fff8e7] px-2 font-bold"
         value={selected.id} onChange={event => setSelected(stops.find(stop => stop.id === event.target.value)!)}>
@@ -391,14 +392,14 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
       <p className="menu-note">{selected.note}</p>
       <MenuRule>{selected.prop} · {mail.length}</MenuRule>
       {!mail.length && <p className="menu-note">No deliveries at this station right now.</p>}
-      {mail.map(({ item, key, detail }) => (
+      {mail.map(({ item, key, kind, detail }) => (
         <TicketRow
           key={key}
           item={item}
           stage={detail}
           dependencies={dependencies}
           linkedPulls={linkedPulls}
-          feed={feed}
+          feed={kind === "PR" ? { ...feed, samplePulls: key.startsWith("archive-") } : feed}
           auth={auth}
           showDeclineReason={selected.id === "declined"}
           returnTo={returnTo}
