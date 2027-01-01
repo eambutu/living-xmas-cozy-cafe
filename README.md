@@ -85,7 +85,7 @@ For the full `@sdk` API, architecture invariants, and contributor rules, see [**
 
 ## Deployment Overview
 
-- **Production Release Train ([`release-train.yml`](./.github/workflows/release-train.yml)):** Promotes verified `main` commits to `production` in 15-minute tranches after full-suite Playwright verification; Vercel and PartyServer each redeploy automatically when their watched paths change.
+- **Production Release Train ([`release-train.yml`](./.github/workflows/release-train.yml)):** Promotes verified `main` commits to `production` in 15-minute tranches after full-suite Playwright verification; Vercel and PartyServer each gate deploys on their watched paths (failing open if no previous deploy SHA can be resolved).
 - **Frontend & API (Vercel):** Configured via [`vercel.json`](./vercel.json) (`buildCommand: "pnpm run build:ci"` and `ignoreCommand: "node scripts/vercel-ignore-build.mjs"` to skip PR/preview and non-bundle builds).
 - **Multiplayer (PartyServer / Cloudflare Workers):** `party/` and `wrangler.toml` deploy to Cloudflare Workers & Durable Objects via [`.github/workflows/deploy-partykit.yml`](./.github/workflows/deploy-partykit.yml) on `production` updates.
 - **Persistence & Kill-Switch (Supabase):** Durable KV state (`supabase/schema.sql`), optional Idea Drop screenshot storage, and runtime module kill-switch (`/api/kill-switch`).

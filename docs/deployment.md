@@ -7,7 +7,7 @@ Reference for how Living Xmas Cozy Cafe deploys to production (`https://cozytave
 Production deployments are coordinated by [`.github/workflows/release-train.yml`](../.github/workflows/release-train.yml):
 
 - On a 15-minute schedule (`*/15 * * * *`), the Release Train pins the latest `main` SHA against `production`, verifies the candidate with the full 16-shard Playwright suite, and fast-forwards `production` to that verified SHA.
-- Promoting `production` updates the shared release target for Vercel and PartyServer; each service independently gates its deploy on changed paths (`scripts/vercel-ignore-build.mjs` for Vercel and `scripts/check-partykit-deploy-needed.mjs` / `deploy-partykit.yml` for PartyServer) so only affected services rebuild.
+- Promoting `production` updates the shared release target for Vercel and PartyServer; each service independently gates its deploy on changed paths (`scripts/vercel-ignore-build.mjs` for Vercel and `scripts/check-partykit-deploy-needed.mjs` / `deploy-partykit.yml` for PartyServer), failing open to deploy when no previous deployment SHA is available or resolvable locally.
 - **`GITHUB_TOKEN` merge-train rule:** Merges performed by `merge-train.yml` using `GITHUB_TOKEN` do not trigger downstream `push` workflows. Any post-merge workflow reacting to merges on `main` must trigger on `workflow_run: workflows: ["Merge Train"]` (or run on a schedule like `release-train.yml`), not `on: push`.
 
 ## Frontend & API (Vercel)
