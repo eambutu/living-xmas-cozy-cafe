@@ -33,8 +33,8 @@ export function useLookAround(
   handlers: {
     seatId: string | undefined;
     floorSpot: (event: PointerEvent) => Vec3 | undefined;
-    onHint: (spot: Vec3) => void;
-    onWalk: (spot: Vec3) => boolean;
+    onHint: (spot: Vec3 | null) => void;
+    onWalk: (spot: Vec3, gesture: "tap" | "double-click") => boolean;
     onRecenter: () => void;
   },
 ) {
@@ -124,6 +124,11 @@ export function useLookAround(
         window.clearTimeout(tapTimer);
         tapTimer = undefined;
       }
+    }
+    // Orb previews and other interactive overlays take pointer ownership from the canvas.
+    function leaveCanvas() {
+      clearTapTimer();
+      handlersRef.current.onHint(null);
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
@@ -255,7 +260,7 @@ export function useLookAround(
           if (!menuOpen()) handlersRef.current.onHint(spot);
         }, 260);
       } else {
-        handlersRef.current.onWalk(spot);
+        handlersRef.current.onWalk(spot, "tap");
       }
     }
     function click(event: MouseEvent) {
@@ -266,7 +271,7 @@ export function useLookAround(
       clearTapTimer();
       if (!emptyTap || consumeClick || menuOpen()) return;
       event.preventDefault();
-      if (emptyTap.mouseSpot && (!emptyTap.paired || handlersRef.current.onWalk(emptyTap.mouseSpot))) return;
+      if (emptyTap.mouseSpot && (!emptyTap.paired || handlersRef.current.onWalk(emptyTap.mouseSpot, "double-click"))) return;
       pan.set(0, 0);
       zoom.current = 1;
       handlersRef.current.onRecenter();
@@ -279,6 +284,7 @@ export function useLookAround(
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", lost, true);
     canvas.addEventListener("lostpointercapture", lost);
+    canvas.addEventListener("pointerleave", leaveCanvas);
     const touchAction = surface.style.touchAction;
     window.addEventListener("keydown", keydown);
     if (canZoom) {
@@ -300,6 +306,7 @@ export function useLookAround(
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", lost, true);
       canvas.removeEventListener("lostpointercapture", lost);
+      canvas.removeEventListener("pointerleave", leaveCanvas);
       window.removeEventListener("keydown", keydown);
       if (canZoom) surface.style.touchAction = touchAction;
       surface.removeEventListener("wheel", wheel);
