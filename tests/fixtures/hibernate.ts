@@ -37,6 +37,7 @@ export class WorldServer extends Fixture<World> {
   roomClosed(token: string, switching: boolean) { return this.server.roomClosed(token, switching); }
   isVisitorKicked(visitorId?: string, ipHash?: string) { return this.server.isVisitorKicked(visitorId, ipHash); }
   hashClientIpForRoom(rawIp: string) { return this.server.hashClientIpForRoom(rawIp); }
+  admitVisitor(visitorId: unknown, visitorToken: unknown) { return this.server.admitVisitor(visitorId, visitorToken); }
 }
 
 type FixtureEnv = {
