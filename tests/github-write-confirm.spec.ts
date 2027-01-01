@@ -12,7 +12,8 @@ const feed = {
   }],
   issues: [],
 };
-const comment = "Lanterns by the window, please!";
+const typed = "Lanterns   by the window,\n\n\n\nplease!";
+const comment = "Lanterns by the window,\n\nplease!";
 const idea = "Add a glowing snow globe on the counter";
 
 async function stubGitHub(page: Page) {
@@ -46,18 +47,22 @@ for (const device of ["desktop", "mobile"] as const) {
       await expect(board).toBeVisible({ timeout: 15_000 });
       await press(board.getByRole("button", { name: /Add cozy lantern glow/ }));
       const draft = board.getByLabel("Comment on #512");
-      await draft.fill(comment);
+      await draft.fill(typed);
       await press(board.getByRole("button", { name: "Post comment" }));
 
       const sheet = page.getByRole("alertdialog", { name: "Confirm GitHub post" });
       await expect(sheet).toBeVisible();
       await expect(sheet).toContainText("Comment on #512");
       await expect(sheet).toContainText("@maple-dev");
-      await expect(sheet.getByTestId("github-write-text")).toHaveText(comment);
+      expect(await sheet.getByTestId("github-write-text").textContent()).toBe(comment);
       await expect(sheet.getByRole("link")).toHaveAttribute("href", `${repoUrl}/issues/512`);
       const post = sheet.getByRole("button", { name: "Post to GitHub" });
       expect((await post.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await expect(post).toBeEnabled();
+      for (let step = 0; step < 4; step++) {
+        await page.keyboard.press(step % 2 ? "Shift+Tab" : "Tab");
+        expect(await sheet.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      }
       await post.evaluate(el => (el as HTMLButtonElement).click());
       await page.waitForTimeout(300);
       await expect(sheet).toBeVisible();
@@ -65,7 +70,7 @@ for (const device of ["desktop", "mobile"] as const) {
 
       await press(sheet.getByRole("button", { name: "Cancel" }));
       await expect(sheet).toBeHidden();
-      await expect(draft).toHaveValue(comment);
+      await expect(draft).toHaveValue(typed);
       await expect(board.getByRole("alert")).toHaveCount(0);
       expect(comments).toEqual([]);
 

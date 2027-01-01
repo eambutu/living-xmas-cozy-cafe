@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useGitHubAuth } from "@/sdk/githubAuth";
 import { HouseMark, MenuAction } from "@/sdk/Menu";
@@ -13,7 +13,30 @@ const repo = repoUrl.replace("https://github.com/", "");
 
 function postedAs(details: GitHubWriteDetails, login?: string) {
   if (details.kind === "idea" && details.anonymous) return "Posts anonymously through the café bot.";
-  return login ? `Posts publicly under your GitHub account @${login}.` : "Posts publicly on GitHub.";
+  if (!login) return "Posts publicly on GitHub.";
+  if (details.kind === "comment") return `Posts publicly under your GitHub account @${login}.`;
+  return `Posts publicly under your GitHub account @${login}, or through the café bot if GitHub rejects your session.`;
+}
+
+function ideaCredits(details: Extract<GitHubWriteDetails, { kind: "idea" }>) {
+  return [
+    details.category && `Category: ${details.category}`,
+    details.authorName && `Visitor name: ${details.authorName}`,
+    details.roomSlug && `Room: ${details.roomSlug}`,
+    details.handle && `Credited to GitHub @${details.handle}`,
+  ].filter((line): line is string => !!line);
+}
+
+function useScreenshotSrc(screenshot?: Blob | string) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    if (!screenshot) return setSrc(undefined);
+    if (typeof screenshot === "string") return setSrc(screenshot);
+    const url = URL.createObjectURL(screenshot);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [screenshot]);
+  return src;
 }
 
 const TOUCH_TARGET = { minHeight: 44 };
@@ -22,23 +45,37 @@ export function GitHubWriteConfirm() {
   const request = usePendingGitHubWrite();
   const { user } = useGitHubAuth();
   const [armedId, setArmedId] = useState(0);
+  const sheet = useRef<HTMLElement>(null);
   const id = request?.id ?? 0;
+  const screenshotSrc = useScreenshotSrc(request?.details.kind === "idea" ? request.details.screenshot : undefined);
 
   useEffect(() => registerGitHubWriteHost(), []);
 
   useEffect(() => {
     if (!id) return;
     const timer = setTimeout(() => setArmedId(id), ARM_DELAY_MS);
-    function escape(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+    function keydown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        settlePendingGitHubWrite(id, false);
+        return;
+      }
+      if (event.key !== "Tab" || !sheet.current) return;
+      // Keep focus inside the sheet so nothing behind it can change the pending post.
+      const stops = [...sheet.current.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
+      const index = stops.indexOf(document.activeElement as HTMLElement);
+      const next = index < 0
+        ? stops[0]
+        : stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length];
       event.preventDefault();
       event.stopImmediatePropagation();
-      settlePendingGitHubWrite(id, false);
+      next?.focus();
     }
-    window.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", keydown, true);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", keydown, true);
     };
   }, [id]);
 
@@ -59,6 +96,7 @@ export function GitHubWriteConfirm() {
   return createPortal(
     <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-[#1b120c]/45 p-3 sm:items-center">
       <section
+        ref={sheet}
         role="alertdialog"
         aria-modal="true"
         aria-label="Confirm GitHub post"
@@ -83,10 +121,15 @@ export function GitHubWriteConfirm() {
             className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base">
             {details.text}
           </blockquote>
-          {details.kind === "idea" && (details.handle || details.screenshot) && (
-            <p className="menu-note mt-1">
-              {[details.handle && `Credited to @${details.handle}.`, details.screenshot && "Includes your screenshot."].filter(Boolean).join(" ")}
-            </p>
+          {details.kind === "idea" && ideaCredits(details).length > 0 && (
+            <ul className="menu-note mt-1" data-testid="github-write-credits">
+              {ideaCredits(details).map(line => <li key={line}>{line}</li>)}
+            </ul>
+          )}
+          {screenshotSrc && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={screenshotSrc} alt="Screenshot that will be attached" data-testid="github-write-screenshot"
+              className="mt-2 max-h-40 w-full rounded border border-[#b08a56] object-contain" />
           )}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             <button type="button" autoFocus className="menu-key px-3" style={TOUCH_TARGET} onClick={() => settlePendingGitHubWrite(id, false)}>

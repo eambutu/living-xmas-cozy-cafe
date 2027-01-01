@@ -5,7 +5,16 @@ import { useSyncExternalStore } from "react";
 /** What the visitor approves; the runner sends exactly this payload. */
 export type GitHubWriteDetails =
   | { kind: "comment"; number: number; text: string }
-  | { kind: "idea"; text: string; anonymous: boolean; handle?: string; screenshot: boolean };
+  | {
+    kind: "idea";
+    text: string;
+    anonymous: boolean;
+    handle?: string;
+    authorName?: string;
+    roomSlug?: string;
+    category?: string;
+    screenshot?: Blob | string;
+  };
 
 export interface PendingGitHubWrite {
   id: number;
