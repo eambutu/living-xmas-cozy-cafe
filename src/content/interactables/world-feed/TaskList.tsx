@@ -93,7 +93,7 @@ export function TaskRow({
             {guidance && !(station && guidance.label === "No action") && <b className="text-[var(--berry)]">{guidance.label} · </b>}
             <span className="factory-badge">{stage ?? badge}</span>
             {extraLinks > 0 && <b> +{extraLinks} more</b>}
-            {stage && !station && " · " + badge}
+            {stage && (!station || expanded) && " · " + badge}
             {metadata}
           </span>
         </button>

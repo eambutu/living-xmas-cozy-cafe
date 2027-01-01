@@ -269,6 +269,7 @@ test("factory previews follow individual holograms and drawers without taking ov
   const feed = factoryFeed();
   const idea = feed.issues[3];
   idea.title = "Visitor idea (cozy) — Lantern walk";
+  idea.area = "Rooms";
   idea.requester = "Juniper · tavern · receipt";
   idea.labels.push("intake");
   idea.createdAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
@@ -315,11 +316,12 @@ test("factory previews follow individual holograms and drawers without taking ov
   const ticket = sheet.getByRole("article").filter({ has: page.getByRole("link", { name: /Lantern walk/ }) });
   const summary = ticket.getByRole("button", { name: /Lantern walk/ });
   await expect(summary).toContainText("Requested 2 days ago by Juniper");
-  await expect(summary).not.toContainText(/Visitor idea|receipt|No linked PR/);
+  await expect(summary).not.toContainText(/Visitor idea|receipt|No linked PR|Rooms/);
   await expect(summary.locator("time")).toHaveAttribute("datetime", idea.createdAt);
   await expect(ticket.getByRole("link", { name: /PR #42/ })).toBeVisible();
   await expect(ticket).not.toHaveText(/Winter bells/, { useInnerText: true });
   await summary.click();
+  await expect(summary).toContainText("Building · Rooms");
   await expect(ticket).toContainText("PR #42 · Shipped · Winter bells", { useInnerText: true });
 });
 
