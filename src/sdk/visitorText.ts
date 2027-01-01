@@ -3,7 +3,8 @@ export const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
 export const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
 
 function fold(value: string) {
-  return value.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(invisibleFiller, "");
+  // Normalize again so marks split by a removed filler compose the same way on every pass.
+  return value.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(invisibleFiller, "").normalize("NFKC");
 }
 
 export function normalizeIdeaText(value: string) {

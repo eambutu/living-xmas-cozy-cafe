@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { ideaValidationMessage } from "../src/sdk/intake";
+import { normalizeCommentText, normalizeIdeaText } from "../src/sdk/visitorText";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 
 const feed = {
@@ -93,8 +95,12 @@ for (const device of ["desktop", "mobile"] as const) {
       await page.goto("/?open=idea-intake");
       const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
       await expect(dialog).toBeVisible({ timeout: 15_000 });
-      await dialog.getByLabel("Your idea").fill(idea);
       const send = dialog.getByRole("button", { name: "Send request to factory" });
+      await dialog.getByLabel("Your idea").fill("Add a glowing \u202Esnow globe on the counter");
+      await press(send);
+      await expect(dialog.getByRole("alert")).toHaveText(ideaValidationMessage);
+      await expect(page.getByRole("alertdialog", { name: "Confirm GitHub post" })).toHaveCount(0);
+      await dialog.getByLabel("Your idea").fill(idea);
       await press(send);
 
       const sheet = page.getByRole("alertdialog", { name: "Confirm GitHub post" });
@@ -117,3 +123,11 @@ for (const device of ["desktop", "mobile"] as const) {
     });
   });
 }
+
+test("visitor text normalization is stable, so a second server pass keeps the approved text", () => {
+  for (const normalize of [normalizeIdeaText, normalizeCommentText]) {
+    const once = normalize("Cafe\u180E\u0301 lanterns");
+    expect(once).toBe("Café lanterns");
+    expect(normalize(once)).toBe(once);
+  }
+});

@@ -151,17 +151,15 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
       playSoftChime();
     } catch (reason) {
       if (isGitHubWriteCancelled(reason)) return;
-      if (image && !url) {
+      const message = reason instanceof Error ? reason.message : "";
+      // The SDK forwards the intake's validation and throttle messages, but transport errors are ambiguous.
+      const known = message === ideaValidationMessage || message === requesterValidationMessage
+        || /^(Please submit from|The idea tube is full)/.test(message);
+      if (!known && image && !url) {
         setError("Screenshot upload failed. Retry later or remove it to send just the idea.");
         return;
       }
-      const message = reason instanceof Error ? reason.message : "";
-      // The SDK forwards the intake's validation and throttle messages, but transport errors are ambiguous.
-      setError(
-        message === ideaValidationMessage || message === requesterValidationMessage || /^(Please submit from|The idea tube is full)/.test(message)
-          ? message
-          : uncertain,
-      );
+      setError(known ? message : uncertain);
     } finally {
       setSending(false);
     }

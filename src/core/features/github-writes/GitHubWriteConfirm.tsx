@@ -27,11 +27,11 @@ function ideaCredits(details: Extract<GitHubWriteDetails, { kind: "idea" }>) {
   ].filter((line): line is string => !!line);
 }
 
+// Only preview local images: a content-supplied URL must not load before the visitor approves.
 function useScreenshotSrc(screenshot?: Blob | string) {
   const [src, setSrc] = useState<string>();
   useEffect(() => {
-    if (!screenshot) return setSrc(undefined);
-    if (typeof screenshot === "string") return setSrc(screenshot);
+    if (!(screenshot instanceof Blob)) return setSrc(undefined);
     const url = URL.createObjectURL(screenshot);
     setSrc(url);
     return () => URL.revokeObjectURL(url);
@@ -125,6 +125,11 @@ export function GitHubWriteConfirm() {
             <ul className="menu-note mt-1" data-testid="github-write-credits">
               {ideaCredits(details).map(line => <li key={line}>{line}</li>)}
             </ul>
+          )}
+          {details.kind === "idea" && typeof details.screenshot === "string" && (
+            <p className="menu-note mt-1 break-all" data-testid="github-write-screenshot-url">
+              Attaches uploaded screenshot: {details.screenshot}
+            </p>
           )}
           {screenshotSrc && (
             // eslint-disable-next-line @next/next/no-img-element

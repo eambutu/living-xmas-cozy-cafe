@@ -1,6 +1,6 @@
 import { GitHubWriteCancelled, withGitHubWriteConfirmation } from "@/core/features/github-writes/confirm";
 import { postGitHubComment } from "../githubAuth";
-import type { Idea } from "../intake";
+import { ideaValidationMessage, type Idea } from "../intake";
 import { submitIdea } from "../submitIdea";
 import { bidiControl, normalizeCommentText, normalizeIdeaText } from "../visitorText";
 
@@ -33,7 +33,7 @@ export async function requestIdeaSubmission(
 ) {
   const prompt = String(idea.prompt);
   const authorName = plainString(idea.authorName);
-  if (bidiControl.test(prompt) || (authorName && bidiControl.test(authorName))) throw new Error(BIDI_MESSAGE);
+  if (bidiControl.test(prompt) || (authorName && bidiControl.test(authorName))) throw new Error(ideaValidationMessage);
   const screenshotUrl = plainString(idea.screenshotUrl);
   const anonymous = typeof idea.anonymous === "boolean" ? idea.anonymous : undefined;
   const approved: Idea = Object.freeze({
