@@ -89,7 +89,6 @@ export type PresenceClientMessage =
   | {
       type: "join";
       visitorId?: string;
-      visitorToken?: string;
       wispAgeMs?: number;
       snowball?: "held" | "aiming";
       snowballRemainingMs?: number;
@@ -134,6 +133,4 @@ export type PresenceServerMessage =
   | {
       type: "player_left";
       id: string;
-    }
-  // Sent only to the joining socket. The token never enters PlayerState.
-  | { type: "visitor_identity"; visitorId: string; visitorToken: string };
+    };

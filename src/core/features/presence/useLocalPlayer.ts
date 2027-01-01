@@ -8,7 +8,6 @@ import { canStand, restorePosition, type Floor } from "../../floor";
 import { saveReloadSnapshot, type ReloadSnapshot } from "./reloadSnapshot";
 import { defaultAvatar, resolveAvatar } from "../../avatars/catalog";
 import { initialAvatar, saveAvatar } from "../../avatars/preference";
-import { readVisitorIdentity } from "./guestProfile";
 
 const SWEATERS = ["#b84137", "#3e6955", "#486785", "#dc9042", "#97435a", "#387779"];
 const HATS = ["#b33732", "#365f4d", "#d78d37", "#576786", "#a63946"];
@@ -309,9 +308,8 @@ export function useLocalPlayer(
     const stepping = mat && rotationY === mat.rotationY &&
       Math.hypot(position[0] - mat.position[0], position[2] - mat.position[2]) <= 1;
     const origin = stepping ? mat.position : lastStanding.current;
-    const identity = readVisitorIdentity();
     send({
-      type: "join", visitorId: identity?.visitorId ?? current.current.visitorId, visitorToken: identity?.visitorToken, wispAgeMs, gait: current.current.gait, away: current.current.away,
+      type: "join", visitorId: current.current.visitorId, wispAgeMs, gait: current.current.gait, away: current.current.away,
       nametagStatus: current.current.nametagStatus,
       preferredActivity: current.current.preferredActivity,
       ...(carriedSnowball

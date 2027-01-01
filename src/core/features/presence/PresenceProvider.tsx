@@ -40,7 +40,7 @@ import { useNearbyStink } from "./useNearbyStink";
 import { useTutorial } from "../../useTutorial";
 import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
-import { readGuestProfile, saveVisitorIdentity, writeGuestProfile, type StoredGuestProfile } from "./guestProfile";
+import { readGuestProfile, writeGuestProfile, type StoredGuestProfile } from "./guestProfile";
 import { readLastRoom, readTabLastRoom, writeLastRoom } from "./lastRoom";
 
 export interface ServingBridge {
@@ -333,10 +333,9 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       next.preferredActivity = saved.appearance.preferredActivity ?? preferredActivity;
     }
     if (outfit === previous.appearance.outfit) next.outfit = saved.appearance.outfit ?? outfit;
-    profile.current = { visitorId: saved.visitorId, visitorToken: saved.visitorToken, appearance, soundMuted, hideWisps };
+    profile.current = { visitorId: saved.visitorId, appearance, soundMuted, hideWisps };
     writeGuestProfile({
       visitorId: saved.visitorId,
-      visitorToken: saved.visitorToken,
       appearance: next,
       hideWisps: hideWisps === previous.hideWisps ? saved.hideWisps : hideWisps,
       soundMuted:
@@ -581,14 +580,6 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
     const unsubJoined = subscribeMessage("player_joined", handlePlayerMessage);
     const unsubUpdated = subscribeMessage("player_updated", handlePlayerMessage);
 
-    const unsubIdentity = subscribeMessage("visitor_identity", (msg) => {
-      saveVisitorIdentity(msg.visitorId, msg.visitorToken);
-      if (profile.current) {
-        profile.current = { ...profile.current, visitorId: msg.visitorId, visitorToken: msg.visitorToken };
-      }
-      if (localPlayer.current.visitorId !== msg.visitorId) patchLocal({ visitorId: msg.visitorId });
-    });
-
     const unsubError = subscribeMessage("error", (msg) => {
       if (msg.code === "SEAT_TAKEN" && msg.seatId === localPlayer.current.seatId) stand();
       if (msg.code === COUNTER_CLOSED_CODE) {
@@ -649,7 +640,6 @@ export function PresenceProvider({ children }: { children: React.ReactNode }) {
       unsubJoined();
       unsubUpdated();
       unsubError();
-      unsubIdentity();
       unsubLeft();
       unsubNsState();
       unsubVoiceState();
