@@ -9,6 +9,7 @@ import { confirmIntake } from "../src/sdk/useWorldFeed";
 import { factory } from "../src/content/interactables/world-feed/factory";
 import { factoryHealth } from "../src/content/interactables/world-feed/health";
 import { bookmarks, fillPrompt, issue, openChat, prompt, wisp } from "./intake-helpers";
+import { confirmGitHubPost } from "./github-write";
 
 test("Cafe menu shows only live completions and explicit questions for this browser's ideas", async ({ page }) => {
   test.setTimeout(90_000);
@@ -194,6 +195,7 @@ test("Idea Drop opens Factory on the submitted issue before the public feed refr
   });
   await send("/change " + prompt);
   await button("Send request to factory").click();
+  await confirmGitHubPost(page);
   await button("View in Factory").click();
   await expect(dialog).toBeHidden();
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
@@ -227,6 +229,7 @@ test("Factory looks up an unsaved receipt without storing a shipped snapshot", a
   } }));
   await send("/change " + prompt);
   await button("Send request to factory").click();
+  await confirmGitHubPost(page);
   await button("View in Factory").click();
   const board = page.getByRole("dialog", { name: "Devin World Feed" });
   await expect(board.getByRole("option", { name: "Shipped (1)", exact: true })).toBeAttached({ timeout: 15_000 });
@@ -242,6 +245,7 @@ test("Idea Drop keeps the GitHub link without offering a disabled Factory", asyn
   } }));
   await send("/change " + prompt);
   await button("Send request to factory").click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", url);
   await expect(button("View in Factory")).toHaveCount(0);
   await expect(dialog.getByRole("status")).toContainText("bookmarked on this browser");
@@ -260,6 +264,7 @@ test("My Tasks keeps only the confirmed issue number after reload outside the fe
   } }));
   await send("/change " + prompt);
   await button("Send request to factory").click();
+  await confirmGitHubPost(page);
   await expect(page.getByRole("status").filter({ hasText: "Queued for AI triage" })).toBeVisible({ timeout: 15_000 });
   await button("Close").click();
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBe("[123]");

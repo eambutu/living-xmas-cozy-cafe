@@ -1,0 +1,8 @@
+{
+  "specs": [
+    "github-write-confirm.spec.ts",
+    "world-feed.spec.ts",
+    "intake-drop.spec.ts",
+    "github-oauth.spec.ts"
+  ]
+}

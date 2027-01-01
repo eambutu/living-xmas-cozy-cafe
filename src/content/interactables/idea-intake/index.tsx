@@ -2,9 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEventHandler } from "react";
 import {
-  consumeIdeaDraftForSignIn, defineInteractable, ideaValidationMessage, requesterValidationMessage,
+  consumeIdeaDraftForSignIn, defineInteractable, ideaValidationMessage, isGitHubWriteCancelled, requesterValidationMessage,
   MAX_IDEA_LENGTH, MenuAction, MenuRule, MenuSheet, saveIdeaDraftForSignIn,
-  submitIdea, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
+  requestIdeaSubmission, useCozySfx, useEmitRoomEvent, useGitHubAuth, useWorld, useSubmittedIssues,
   type InteractableOverlayProps, type Receipt,
 } from "@sdk";
 import { Screenshot } from "./Screenshot";
@@ -124,7 +124,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
     setError("");
     let url = screenshotUrl;
     try {
-      const receipt = await submitIdea({
+      const receipt = await requestIdeaSubmission({
         prompt: prompt.trim(),
         screenshotUrl,
         anonymous: !signedIn,
@@ -149,6 +149,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
       }
       playSoftChime();
     } catch (reason) {
+      if (isGitHubWriteCancelled(reason)) return;
       if (image && !url) {
         setError("Screenshot upload failed. Retry later or remove it to send just the idea.");
         return;

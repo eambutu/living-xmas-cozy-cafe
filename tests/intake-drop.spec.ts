@@ -7,6 +7,7 @@ import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapsho
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { connectToParty, observeWorld, project, openRooms, watchRender } from "./world";
 import { bookmarks, expectFit, fillPrompt, issue, observeBroadcasts, openChat, privacyNote, prompt, wisp } from "./intake-helpers";
+import { confirmGitHubPost } from "./github-write";
 
 for (const hasTouch of [false, true]) {
   test.describe(`Idea Drop layout on ${hasTouch ? "mobile" : "desktop"}`, () => {
@@ -36,6 +37,7 @@ for (const hasTouch of [false, true]) {
       }
       await idea.fill("Add a link to example.com");
       await submit.click();
+      await confirmGitHubPost(page);
       await expect(dialog.getByRole("alert")).toHaveText(ideaValidationMessage);
       await expect(dialog.getByText(/Don’t include your name, email address or phone number/)).toBeVisible();
       expect(await layout()).toEqual(initial);
@@ -78,7 +80,8 @@ test("/change posts only the edited idea and offers a fresh request after creati
   await expect(idea).toHaveValue(full);
   await expect(idea).toHaveAccessibleDescription("1500/1500");
   expect(requests).toEqual([]);
-  await Promise.all([page.waitForResponse("**/api/github/intake"), submit.click()]);
+  await submit.click();
+  await Promise.all([page.waitForResponse("**/api/github/intake"), confirmGitHubPost(page, full)]);
   await expect(dialog.getByRole("status")).toHaveText("Queued for AI triage.");
   await expect(button("View in Factory")).toBeVisible();
   await expect(typing).toHaveCount(0);
@@ -94,6 +97,7 @@ test("/change posts only the edited idea and offers a fresh request after creati
   await expect(submit).toBeDisabled();
   await page.keyboard.insertText(prompt);
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(link).toBeVisible();
   expect(requests).toEqual([{ anonymous: true, prompt: full }, { anonymous: true, prompt }]);
   await expect.poll(() => broadcasts).toEqual([wisp, wisp]);
@@ -116,6 +120,7 @@ test("Idea Drop shows the shortcut to send and start another idea without resubm
   await expect(submit).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
   await page.screenshot({ path: "smoke-screenshots/idea-send.png" });
   await page.keyboard.press("Control+Enter");
+  await confirmGitHubPost(page, prompt);
   await expect(another).toBeFocused();
   await expect(another.getByText("Cmd/Ctrl+Enter", { exact: true })).toBeVisible();
   await expect(another).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
@@ -144,7 +149,8 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
   await idea.fill("Tea/coffee + cocoa = 100% cozy!");
   expect(requests).toEqual([]);
   for (const shortcut of ["Meta+Enter", "Control+Enter"]) {
-    await Promise.all([page.waitForResponse("**/api/github/intake"), idea.press(shortcut)]);
+    await idea.press(shortcut);
+    await Promise.all([page.waitForResponse("**/api/github/intake"), confirmGitHubPost(page)]);
     await expect(dialog.getByRole("alert")).toBeVisible();
     await expect(button("Send request to factory")).toBeEnabled();
     await idea.fill(prompt);
@@ -205,6 +211,7 @@ test("/change previews one screenshot locally and uploads only on Send", async (
   expect(requests).toEqual([]);
   await expect(button("Send request to factory")).toHaveAccessibleDescription(/Public on send/);
   await button("Send request to factory").click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("link", { name: /View issue #123/ })).toBeVisible();
   expect(uploads).toHaveLength(1);
   expect(screenshotFormat(uploads[0])).toBe("image/webp");
@@ -216,6 +223,7 @@ test("/change previews one screenshot locally and uploads only on Send", async (
   await expect(preview).toHaveCount(0);
   await dialog.getByLabel("Your idea").fill(prompt);
   await button("Send request to factory").click();
+  await confirmGitHubPost(page);
   await expect(button("Submit another")).toBeVisible();
   expect(requests).toEqual([{ anonymous: true, prompt, screenshotUrl }, { anonymous: true, prompt }]);
   expect(uploads).toHaveLength(1);
@@ -229,6 +237,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await send("/change " + invalid);
   const submit = button("Send request to factory");
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("alert")).toHaveText(validation, { timeout: 15_000 });
   expect(await dialog.locator("#idea-count").evaluate(el => {
     const text = document.createRange();
@@ -239,13 +248,16 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await dialog.getByLabel("Your idea").fill(prompt);
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("alert")).toHaveText(retry);
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("alert")).toContainText("It may have been submitted. Please don’t resend it yet.");
   await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
   expect(requests).toHaveLength(3);
   expect(await page.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(button("Sending…")).toBeDisabled();
   expect(broadcasts).toEqual([]);
   await expect(dialog.getByLabel("Your idea")).toBeDisabled();
@@ -284,6 +296,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   }, bookmarks);
   await send("/change " + prompt);
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("status")).toContainText("Queued for AI triage");
   await expect(dialog.getByRole("status")).toContainText("bookmark failed");
   await expect(dialog.getByRole("status")).not.toContainText("/factory mine");
@@ -295,6 +308,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await board.getByRole("button", { name: "Close" }).click();
   await send("/change " + prompt);
   await submit.click();
+  await confirmGitHubPost(page);
   await expect(dialog.getByRole("alert")).toContainText("not submitted");
   await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
   await expect(submit).toBeEnabled();
@@ -334,6 +348,7 @@ for (const entry of ["chat", "Basement"]) {
       await fillPrompt(page);
     }
     await dialog.getByRole("button", { name: "Send request to factory" }).click();
+    await confirmGitHubPost(page);
     await expect.poll(() => requests.length).toBe(1);
     await openRooms(page);
     await page.getByRole("button", { name: "Backroom Arcade" }).click();
@@ -386,6 +401,7 @@ test.describe("mobile idea light", () => {
       return !!sheet && Math.abs(point.x) < 1 && (1 - point.y) * innerHeight / 2 < sheet.getBoundingClientRect().top;
     });
     await button("Send request to factory").tap();
+    await confirmGitHubPost(page);
     await expect(dialog.getByRole("status")).toContainText("not queued");
     await Promise.all([launch(), peak(), impact()]);
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-wisp"));
@@ -470,6 +486,7 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
     await mobile.keyboard.press("e");
     await fillPrompt(mobile);
     await submit.click();
+    await confirmGitHubPost(mobile);
     await expect(dialog.getByRole("alert")).toContainText("not submitted");
     expect(await mobile.evaluate(key => localStorage.getItem(key), bookmarks)).toBeNull();
     expect(await mobile.evaluate(() => !!window.cafeScene.getObjectByName("idea-wisp"))).toBe(false);
@@ -534,7 +551,7 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
       ...globeImpacts.map(watch => watch()),
       watchPulse(page).then(() => page.screenshot({ path: "smoke-screenshots/intake-pulse.png" })),
       watchPulse(mobile),
-      page.getByRole("button", { name: "Send request to factory" }).click(),
+      page.getByRole("button", { name: "Send request to factory" }).click().then(() => confirmGitHubPost(page)),
     ]);
     await expect(page.getByRole("link", { name: /View issue #123/ })).toHaveAttribute("href", repoUrl + "/issues/123");
     expect([...pulseConfirmations].sort()).toEqual(["desktop", "mobile"]);

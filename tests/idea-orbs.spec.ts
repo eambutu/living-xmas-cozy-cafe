@@ -7,6 +7,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { bookmarks, issue, openChat, prompt, wisp } from "./intake-helpers";
 import { observeWorld, watchRender } from "./world";
+import { confirmGitHubPost } from "./github-write";
 
 function visitorBody(text: string, requester = "Guest · tavern · abcd1234", name = "Guest") {
   return [
@@ -705,6 +706,7 @@ test.describe("touch idea inspection", () => {
       return true;
     });
     await button("Send request to factory").tap();
+    await confirmGitHubPost(page);
     await expect(button("Submit another")).toBeVisible();
     await impact();
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-wisp"));

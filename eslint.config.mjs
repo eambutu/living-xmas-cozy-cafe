@@ -49,6 +49,9 @@ const CONTENT_BLOCKED_GLOBALS = [
   ["Bun", "Runtime globals are blocked in src/content/."],
 ];
 
+// Raw GitHub writers that act as the signed-in visitor; content must use the core confirmation flow.
+const CONTENT_BLOCKED_SDK_WRITERS = ["postGitHubComment", "submitIdea"];
+
 // Browser objects content may touch, limited to the members existing modules need.
 const WINDOW_MEMBERS =
   "addEventListener|removeEventListener|setTimeout|clearTimeout|setInterval|clearInterval|requestAnimationFrame|cancelAnimationFrame|devicePixelRatio|matchMedia|innerWidth|innerHeight";
@@ -190,11 +193,27 @@ const eslintConfig = [
       "no-restricted-imports": [
         "error",
         {
+          paths: [
+            {
+              name: "@sdk",
+              importNames: CONTENT_BLOCKED_SDK_WRITERS,
+              message:
+                "Content must not post to GitHub directly. Use requestGitHubComment() or requestIdeaSubmission() so the visitor confirms the exact text.",
+            },
+          ],
           patterns: [
             {
               group: ["@/core/*", "@/core", "**/core", "**/core/*", "**/core/**", "@/app", "@/app/**"],
               message:
                 "Community modules must import from @sdk, not internal @/core modules.",
+            },
+            {
+              group: ["@/sdk", "@/sdk/**", "**/sdk", "**/sdk/**"],
+              message: "Community modules must import from @sdk, not internal SDK files.",
+            },
+            {
+              regex: "^@sdk/(?!vinyl/player$)",
+              message: "Community modules must import from @sdk, not internal SDK files.",
             },
           ],
         },

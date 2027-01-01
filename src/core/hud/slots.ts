@@ -11,6 +11,7 @@ import { CoreControlsRows, RoomMenu } from "../features/room-menu/RoomMenu";
 import { RecoveringServingBanner } from "../features/servings/RecoveringServingBanner";
 import { NowPlaying } from "../features/vinyl/NowPlaying";
 import { GuestCard } from "../features/directory/GuestCard";
+import { GitHubWriteConfirm } from "../features/github-writes/GitHubWriteConfirm";
 import { IdeaOrbDialog } from "../features/idea-orbs/IdeaOrbDialog";
 import { Participants } from "../features/directory/Participants";
 import { VoiceControl } from "../features/voice/VoiceControl";
@@ -142,6 +143,7 @@ function getSlotRegistry(): HudSlotRegistry {
         { id: "portal-prompt", slot: "center-overlay", order: 20, Component: PortalPrompt },
         { id: "guest-card", slot: "center-overlay", order: 30, Component: GuestCardSlot },
         { id: "idea-orb-dialog", slot: "center-overlay", order: 35, Component: IdeaOrbDialogSlot },
+        { id: "github-write-confirm", slot: "center-overlay", order: 40, Component: GitHubWriteConfirm },
       ]),
       "bottom-bar": sortSlot([
         { id: "player-actions", slot: "bottom-bar", order: 10, Component: PlayerActionsSlot },

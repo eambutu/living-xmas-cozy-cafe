@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useState, type FormEvent, type ReactNode } from "react";
 import {
-  MAX_GITHUB_COMMENT_LENGTH, MenuAction, postGitHubComment,
+  isGitHubWriteCancelled, MAX_GITHUB_COMMENT_LENGTH, MenuAction, requestGitHubComment,
   type FeedComment, type InteractableOverlayProps, type useGitHubAuth,
 } from "@sdk";
 import { PostedComments } from "./Discussion";
@@ -69,10 +69,11 @@ export function CommentComposer({ row, number, auth, returnTo = "/?open=world-fe
     if (sending || !valid || !auth.signedIn || auth.signingOut) return;
     update(key, { sending: true, error: "" });
     try {
-      const result = await postGitHubComment(number, trimmed);
+      const result = await requestGitHubComment(number, trimmed);
       update(key, { ...emptyForm, postedUrl: result.url });
       if (result.preview) addComment(number, { id: result.id, author: result.author, body: result.preview });
     } catch (reason) {
+      if (isGitHubWriteCancelled(reason)) return update(key, { sending: false });
       update(key, { sending: false, error: reason instanceof Error ? reason.message : "Unable to post comment right now." });
     }
   }
