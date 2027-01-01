@@ -1,4 +1,4 @@
-import { MAX_IDEA_LENGTH, prompterKey, prompterName, publicRoom, publicHandle } from "@/sdk/intake";
+import { MAX_IDEA_LENGTH, prompterKey, prompterName, prompterRoom, publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type FactoryNetwork, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
 
@@ -1054,6 +1054,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const item = parse(row, "issues");
   if (!item) return [];
   const requester = requesterLine(row.body);
+  const roomSlug = prompterRoom(requester);
   const labels = item.labels.map(label => label.toLowerCase());
   const rawIdeaText = labels.includes("intake") ? ideaBodyText(row.body) : undefined;
   const screenedBody = rawIdeaText ? screenVisitorText(rawIdeaText, 12, MAX_IDEA_LENGTH) : undefined;
@@ -1077,6 +1078,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
     return [{
       ...item, ...preview, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(roomSlug ? { roomSlug } : {}),
       ...(ideaText && !declined ? { ideaText } : {}),
       ...(declineReason ? { declineReason } : {}),
     }];
@@ -1097,6 +1099,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   }
   return [{
     ...item, ...preview, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies),
+    ...(roomSlug ? { roomSlug } : {}),
     ...(ideaText ? { ideaText } : {}),
   }];
 }

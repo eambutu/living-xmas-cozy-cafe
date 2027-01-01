@@ -126,6 +126,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
     try {
       const receipt = await submitIdea({
         prompt: prompt.trim(),
+        roomSlug,
         screenshotUrl,
         anonymous: !signedIn,
       }, image && {

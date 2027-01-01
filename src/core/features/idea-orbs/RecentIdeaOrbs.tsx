@@ -9,10 +9,11 @@ import { useScreenedIssues } from "@/sdk/useBookmarkedIssues";
 import { useWorldFeed } from "@/sdk/useWorldFeed";
 import { IdeaWisp } from "../../avatars/IdeaWisp";
 import { hudParchment } from "../../hudStyles";
+import { useRoomTransport } from "../../transport/RoomTransportContext";
 import { useWorldContext } from "../../WorldContext";
 import { IdeaByline } from "./IdeaByline";
 import { IdeaPreview } from "./IdeaPreview";
-import { orbLimit, outcomeKey, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
+import { ideaMatchesRoom, orbLimit, outcomeKey, placeIdeas, recentIdeas, type RecentIdea } from "./ideas";
 import { getRoomOrbPositions, saveRoomOrbPositions } from "./orbPositions";
 import { trackUnread, useOrbHistory } from "./seenOutcomes";
 import { setSelectedIdea, toggleSelectedIdea, useSelectedIdea } from "./selectedIdea";
@@ -162,7 +163,10 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   onDone: () => void;
 }) {
   const { activeRoom, floor, ideaIntake, worldFeed, localPlayer, nowTick, activeInteractableSlug, activePortalPrompt, selectedGuestId, directory, players } = useWorldContext();
-  const basement = activeRoom.slug === "basement";
+  const { defaultRoom } = useRoomTransport();
+  const roomSlug = activeRoom.slug;
+  const defaultRoomSlug = defaultRoom.slug;
+  const basement = roomSlug === "basement";
   const anchor = basement && ideaIntake ? ideaIntake.position : activeRoom.spawnPosition;
   const live = useWorldFeed(!!worldFeed);
   const selection = useSelectedIdea();
@@ -170,16 +174,18 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   const [previewNumber, setPreviewNumber] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const [local, setLocal] = useState<RecentIdea[]>([]);
-  useEffect(() => onIdeaCreated(({ number, snippet, fullText, postedAs }) => {
+  useEffect(() => onIdeaCreated(({ number, snippet, fullText, postedAs, roomSlug: createdRoom }) => {
+    if (createdRoom && createdRoom !== roomSlug) return;
     const idea: RecentIdea = {
       number, text: snippet, status: "intake",
       ...(fullText ? { fullText } : {}),
       by: postedAs ?? "Guest", created: Date.now(),
+      roomSlug: createdRoom ?? roomSlug,
       origin: [...localPlayer.current.position],
     };
     setLocal(previous => [idea, ...previous]);
     setPage(0);
-  }), [localPlayer]);
+  }), [localPlayer, roomSlug]);
 
   const now = Math.max(nowTick, local[0]?.created ?? 0);
   const { seen, pending } = useOrbHistory();
@@ -198,21 +204,24 @@ export function RecentIdeaOrbs({ actor, wisp, onDone }: {
   }, [feed, local]);
 
   const phone = useThree(state => state.size.width < 640);
-  const ideas = useMemo(() => recentIdeas(feed, local).filter(idea => {
+  const allIdeas = useMemo(() => recentIdeas(feed, local).filter(idea => {
     const key = outcomeKey(idea);
     return !key || !seen.has(key) || idea.number === selectedNumber;
   }), [feed, local, seen, selectedNumber]);
+  const ideas = useMemo(
+    () => allIdeas.filter(idea => ideaMatchesRoom(idea, roomSlug, defaultRoomSlug)),
+    [allIdeas, roomSlug, defaultRoomSlug],
+  );
   useEffect(() => {
     // Only explicit screened results can withdraw an orb, not missing rows
-    // from the bounded feed, a failed lookup or the offline archive.
-    const visible = new Set(ideas.map(idea => idea.number));
+    // from the bounded feed, a failed lookup, the offline archive, or another room.
+    const visible = new Set(allIdeas.map(idea => idea.number));
     const removed = feed.sampleIssues ? [] : feed.issues
       .filter(issue => seen.has(String(issue.number)) && !visible.has(issue.number))
       .map(issue => issue.number);
     if (removed.length || ideas.some(idea => !seen.has(String(idea.number)))) trackUnread(ideas, removed);
-  }, [feed, ideas, seen]);
+  }, [feed, allIdeas, ideas, seen]);
   // Keep four touch-safe spots, following the dialog through the entire feed.
-  const roomSlug = activeRoom.slug;
   const start = Math.min(page, Math.max(0, Math.ceil(ideas.length / orbLimit) - 1)) * orbLimit;
   const visibleIdeas = useMemo(() => ideas.slice(start, start + orbLimit), [ideas, start]);
   const spots = useMemo(

@@ -928,7 +928,7 @@ test("Idea Drop preserves the prompt through GitHub sign-in and returns to anony
   await expect(idea).toHaveValue(prompt);
   const request = page.waitForRequest("**/api/github/intake");
   await send.click();
-  expect((await request).postDataJSON()).toEqual({ prompt, anonymous: true });
+  expect((await request).postDataJSON()).toEqual({ prompt, roomSlug: "basement", anonymous: true });
 });
 
 test("Idea Drop opened during cafe menu sign-out waits before sending", async ({ page }) => {
@@ -1049,7 +1049,7 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and c
   await page.getByLabel("Your idea").fill("Add a glowing snow globe on the counter");
   await page.getByRole("button", { name: /^Send/ }).click();
   await expect(page.getByRole("status")).toContainText("Queued for AI triage");
-  expect(intakeBodies).toEqual([{ prompt: "Add a glowing snow globe on the counter", anonymous: false }]);
+  expect(intakeBodies).toEqual([{ prompt: "Add a glowing snow globe on the counter", roomSlug: "basement", anonymous: false }]);
   await page.getByRole("button", { name: /Submit another/ }).click();
   await expect(ideaAuth).not.toContainText("@maple-dev");
   await expect(ideaAuth.getByRole("button", { name: "Sign in with GitHub" })).toBeVisible();
