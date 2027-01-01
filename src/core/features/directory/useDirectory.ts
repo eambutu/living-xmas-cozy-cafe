@@ -196,7 +196,7 @@ export function useDirectory(
   const sendModeration = useCallback((request: ModerationWorldRequest) => {
     const queueKey =
       request.type === "mod_action"
-        ? `mod:${request.action}:${request.visitorId}`
+        ? `mod:${request.action}:${request.visitorId}:${request.guestId ?? ""}`
         : `block:${request.visitorId}`;
     if (socket.current?.readyState === WebSocket.OPEN) {
       pendingModeration.current.delete(queueKey);
