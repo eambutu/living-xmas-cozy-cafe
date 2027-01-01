@@ -1,6 +1,6 @@
 "use client";
 
-import { addAfterEffect } from "@react-three/fiber";
+import { addAfterEffect, invalidate } from "@react-three/fiber";
 import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "./intake";
 
 const endpoint = "/api/github/intake/upload";
@@ -49,21 +49,37 @@ export async function prepareIntakeScreenshot(file: File): Promise<Blob | null> 
 }
 
 export function captureCafeSnapshot(): Promise<Blob | null> {
+  const initialCanvas = document.querySelector<HTMLCanvasElement>('[data-testid="world-canvas"] canvas');
+  if (!initialCanvas?.width || !initialCanvas.height) return Promise.resolve(null);
   return new Promise(resolve => {
-    // Copy synchronously after R3F renders, before WebGL discards the drawing buffer.
-    const unsubscribe = addAfterEffect(() => {
+    let settled = false;
+    let rafId = 0;
+    const finish = (result: Blob | null | Promise<Blob | null>) => {
+      if (settled) return;
+      settled = true;
       unsubscribe();
       clearTimeout(timeout);
+      if (rafId) cancelAnimationFrame(rafId);
+      initialCanvas.removeEventListener("webglcontextlost", onContextLost);
+      resolve(result);
+    };
+    const onContextLost = () => finish(null);
+    // Copy synchronously after R3F renders, before WebGL discards the drawing buffer.
+    const unsubscribe = addAfterEffect(() => {
       const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="world-canvas"] canvas');
       try {
-        resolve(canvas?.width && canvas.height ? encode(canvas) : null);
+        finish(canvas?.width && canvas.height ? encode(canvas) : null);
       } catch {
-        resolve(null);
+        finish(null);
       }
     });
-    const timeout = setTimeout(() => {
-      unsubscribe();
-      resolve(null);
-    }, 3000);
+    initialCanvas.addEventListener("webglcontextlost", onContextLost, { once: true });
+    invalidate();
+    // Fail fast if animation frames tick without R3F rendering, while tolerating slow WebGL frames.
+    rafId = requestAnimationFrame(() => {
+      if (settled) return;
+      rafId = requestAnimationFrame(() => finish(null));
+    });
+    const timeout = setTimeout(() => finish(null), 10_000);
   });
 }

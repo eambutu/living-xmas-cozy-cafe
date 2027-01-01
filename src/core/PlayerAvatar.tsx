@@ -16,6 +16,7 @@ import { RecentIdeaOrbs } from "./features/idea-orbs/RecentIdeaOrbs";
 import { StinkyWisps } from "./avatars/StinkyWisps";
 import { StinkyReaction } from "./avatars/StinkyReaction";
 import { usePresence } from "./features/presence/PresenceProvider";
+import { useTavernProps } from "./features/tavern-props/TavernPropsProvider";
 import { SnowballToss } from "./avatars/SnowballToss";
 import { useActivities } from "./features/activities/ActivitiesProvider";
 import { useMovement } from "./features/movement/MovementProvider";
@@ -69,6 +70,7 @@ interface PlayerAvatarProps {
 
 export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark }: PlayerAvatarProps) {
   const { firstPerson, localCourt } = useMovement();
+  const { firewood } = useTavernProps();
   const hidden = isSelf && firstPerson;
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
@@ -227,6 +229,8 @@ export function PlayerAvatar({ player, isSelf, bubble, seat, item, lighterSpark 
     // Keep boots and tabletop activities anchored to a seat. The torso
     // carries the swivel and stretch instead of turning through the chair.
     figure.current.rotation.y = seat ? 0 : motion.emote.pose.spin;
+    motion.firewood = firewood?.playerId === player.id && firewood.update(actor, figure.current, !!seat)
+      ? firewood : undefined;
     if (motion.court) figure.current.rotation.y += motion.court.turn(actor.rotation.y + figure.current.rotation.y);
     const tapAge = (Date.now() - tappedAt) / 800;
     figure.current.rotation.z = tapAge >= 0 && tapAge < 1 ? 0.12 * Math.sin(tapAge * Math.PI * 5) * (1 - tapAge) : 0;

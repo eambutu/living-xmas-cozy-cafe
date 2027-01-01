@@ -21,7 +21,7 @@ import {
 import { TavernGate } from "./Gate";
 import { TownSquareLighting } from "./Lighting";
 import { Smooch } from "./Smooch";
-import { colliders, DOOR, DOOR_YAW, RINK_DOOR, RINK_DOOR_YAW, seats, SWITCH, TENNIS_DOOR } from "./layout";
+import { colliders, DOOR, DOOR_YAW, GUIDE, HALF_WIDTH, PLOTS, RINK_DOOR, seats, SWITCH, TENNIS_DOOR } from "./layout";
 import { tavernLane, townSquare, townSquareAccents, townSquareLights } from "./scenery";
 
 const SNOW = "#eef7ff";
@@ -131,9 +131,9 @@ function Snowman() {
   );
 }
 
-function tennisSign() {
-  return paint(640, 160, c => {
-    c.fillStyle = "#193d39";
+function signboard(label: string, background: string) {
+  return () => paint(640, 160, c => {
+    c.fillStyle = background;
     c.fillRect(0, 0, 640, 160);
     c.strokeStyle = "#e4ad58";
     c.lineWidth = 6;
@@ -141,12 +141,87 @@ function tennisSign() {
     c.fillStyle = "#ffefcf";
     c.font = "bold 92px serif";
     c.textAlign = "center";
-    c.fillText("TENNIS", 320, 112);
+    c.fillText(label, 320, 112, 570);
   });
 }
 
+const tennisSign = signboard("TENNIS", "#193d39");
+const rinkSign = signboard("ICE RINK", "#254963");
+const plotsArrow = signboard("←  Plots", "#854334");
+const plotsBack = signboard("Plots  →", "#854334");
+const sportsArrow = signboard("Tennis & Rink  →", "#193d39");
+const sportsBack = signboard("←  Tennis & Rink", "#193d39");
+
+function plotNotice() {
+  return paint(640, 208, c => {
+    c.fillStyle = "#fff0cf";
+    c.fillRect(0, 0, 640, 208);
+    c.strokeStyle = "#b88144";
+    c.lineWidth = 5;
+    c.strokeRect(10, 10, 620, 188);
+    c.textAlign = "center";
+    c.fillStyle = "#994338";
+    c.font = "bold 46px serif";
+    c.fillText("—  FUTURE  —", 320, 78);
+    c.fillStyle = "#254c40";
+    c.font = "bold 68px serif";
+    c.fillText("Community plot", 320, 157);
+  });
+}
+
+function GuideBoard({ y, front, back }: { y: number; front: THREE.Texture; back: THREE.Texture }) {
+  const { x, z, width, depth } = GUIDE;
+  const height = width / 4;
+  const face = depth / 2 + 0.005;
+  return (
+    <group position={[x, y, z]}>
+      <mesh>
+        <boxGeometry args={[width, height, depth]} />
+        <meshLambertMaterial color="#633826" />
+      </mesh>
+      <mesh position-z={face}>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial map={front} />
+      </mesh>
+      <mesh position-z={-face} rotation-y={Math.PI}>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial map={back} />
+      </mesh>
+    </group>
+  );
+}
+
+function Signs() {
+  const tennis = usePainting(tennisSign);
+  const rink = usePainting(rinkSign);
+  const plots = usePainting(plotsArrow);
+  const plotsReverse = usePainting(plotsBack);
+  const sports = usePainting(sportsArrow);
+  const sportsReverse = usePainting(sportsBack);
+  const notice = usePainting(plotNotice);
+  return (
+    <>
+      <GuideBoard y={1.18} front={plots} back={plotsReverse} />
+      <GuideBoard y={1.74} front={sports} back={sportsReverse} />
+      {PLOTS.map(({ notice: { x, z, width } }) => (
+        <mesh key={`${x}:${z}`} position={[x, 1.03, z + 0.085]}>
+          <planeGeometry args={[width - 0.1, 0.65]} />
+          <meshBasicMaterial map={notice} />
+        </mesh>
+      ))}
+      <mesh position={[TENNIS_DOOR[0], 3.75, TENNIS_DOOR[2]]}>
+        <boxGeometry args={[2.56, 0.64, 0.12]} />
+        <meshBasicMaterial map={tennis} />
+      </mesh>
+      <mesh position={[RINK_DOOR[0], 3.75, RINK_DOOR[2] + 0.12]}>
+        <boxGeometry args={[2.56, 0.64, 0.12]} />
+        <meshBasicMaterial map={rink} />
+      </mesh>
+    </>
+  );
+}
+
 function TownSquareRoom() {
-  const sign = usePainting(tennisSign);
   return (
     <>
       <FirstPersonOnly fallback={<group position={[0, -6, -30]}><WinterSky width={140} height={40} /></group>}>
@@ -156,13 +231,10 @@ function TownSquareRoom() {
       <Scenery build={townSquare} outdoor />
       <Scenery build={townSquareLights} overhead shadows={false} />
       <Scenery build={townSquareAccents} shadows={false} />
-      <mesh position={[TENNIS_DOOR[0], 3.75, TENNIS_DOOR[2]]}>
-        <boxGeometry args={[2.56, 0.64, 0.12]} />
-        <meshBasicMaterial map={sign} />
-      </mesh>
+      <Signs />
       <WallLightSwitch position={SWITCH} />
       <Snowman />
-      <Precipitation snowy position={[0, 3.75, 0]} size={[22, 7.5, 18]} count={900} />
+      <Precipitation snowy position={[0, 3.75, 0]} size={[HALF_WIDTH * 2 + 4, 7.5, 18]} count={1300} />
     </>
   );
 }
@@ -189,9 +261,9 @@ export default defineRoom({
   map: { x: 1, y: 0.5, Preview: SnowmanEmblem },
   title: "Snowy Town Square",
   description:
-    "Stroll around the frozen pond, boop or smooch the snowman, visit the tennis court beside the bakery, or take the east gate to the skating rink.",
+    "Explore future community plots past the cocoa cart, boop or smooch the snowman, or follow the cobbles by the pond to tennis and the skating rink.",
   spawnPosition: [-0.9, 0, 1.6],
-  bounds: { minX: -8.6, maxX: 8.6, minZ: -6.6, maxZ: 6.8 },
+  bounds: { minX: -15.6, maxX: 15.6, minZ: -6.6, maxZ: 6.8 },
   Lighting: TownSquareLighting,
   colliders,
   seats,
@@ -210,7 +282,6 @@ export default defineRoom({
       id: "to-skating-rink",
       label: "Snowy Skating Rink",
       position: RINK_DOOR,
-      rotationY: RINK_DOOR_YAW,
       targetRoomSlug: "skating-rink",
       Component: TavernGate,
     },

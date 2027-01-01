@@ -87,9 +87,9 @@ export interface ModerationContextValue {
   unblockGuest: (visitorId: string) => void;
   optInGuest: (visitorId: string, name?: string) => void;
   optOutGuest: (visitorId: string, name?: string) => void;
-  shadowMuteGuest: (visitorId: string, name?: string) => void;
+  shadowMuteGuest: (visitorId: string, name?: string, guestId?: string) => void;
   unmuteGuest: (visitorId: string, name?: string) => void;
-  kickGuest: (visitorId: string, name?: string) => void;
+  kickGuest: (visitorId: string, name?: string, guestId?: string) => void;
   isBlocked: (target: BlockTarget) => boolean;
   isPersonallyBlocked: (target: BlockTarget) => boolean;
   isCommunityMuted: (target: BlockTarget) => boolean;
@@ -269,7 +269,7 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
   );
 
   const sendMaintainerAction = useCallback(
-    (action: MaintainerAction, visitorId: string, name?: string) => {
+    (action: MaintainerAction, visitorId: string, name?: string, guestId?: string) => {
       const trimmed = visitorId.trim();
       if (!trimmed || !signedInAsMaintainer) return;
       const run = async () => {
@@ -289,6 +289,7 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
           type: "mod_action",
           action,
           visitorId: trimmed,
+          ...(guestId ? { guestId } : {}),
           token: active.token,
         });
       };
@@ -298,7 +299,8 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
   );
 
   const shadowMuteGuest = useCallback(
-    (visitorId: string, name?: string) => sendMaintainerAction("shadow_mute", visitorId, name),
+    (visitorId: string, name?: string, guestId?: string) =>
+      sendMaintainerAction("shadow_mute", visitorId, name, guestId),
     [sendMaintainerAction],
   );
 
@@ -308,7 +310,8 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
   );
 
   const kickGuest = useCallback(
-    (visitorId: string, name?: string) => sendMaintainerAction("kick", visitorId, name),
+    (visitorId: string, name?: string, guestId?: string) =>
+      sendMaintainerAction("kick", visitorId, name, guestId),
     [sendMaintainerAction],
   );
 

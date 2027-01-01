@@ -464,17 +464,19 @@ test("pressing E on the declined bay shows the decline reason and opens issue co
 
   // Comments stay lazy until the user opens them.
   expect(commentRequests).toEqual([]);
-  const commentsButton = picnic.getByRole("button", { name: "View comments" });
-  await expect(commentsButton).toHaveAttribute("aria-pressed", "false");
-  await commentsButton.click();
+  const summary = picnic.getByRole("button", { name: /Summer picnic/ });
+  await expect(sheet.getByRole("button", { name: "View comments" })).toHaveCount(0);
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
+  await summary.click();
 
   const discussion = picnic.getByRole("region", { name: "Comments on #66" });
   await expect(discussion).toContainText("Superseded by #12, which covers the courtyard picnic table too.");
   expect(commentRequests).toEqual(["66"]);
 
-  const hideButton = picnic.getByRole("button", { name: "Hide comments" });
-  await expect(hideButton).toHaveAttribute("aria-pressed", "true");
-  await hideButton.click();
+  await expect(picnic.getByRole("button", { name: "Hide comments" })).toHaveCount(0);
+  await expect(summary).toHaveAttribute("aria-expanded", "true");
+  await summary.click();
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
   await expect(discussion).toHaveCount(0);
 });
 
@@ -792,7 +794,8 @@ test.describe("factory floor on a phone", () => {
     await expect(picnic.locator("[data-decline-kind='out-of-scope']")).toContainText("Out of scope");
     await expect(picnic.getByRole("blockquote")).toContainText("Not a fit for the winter tavern.");
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await picnic.getByRole("button", { name: "View comments" }).tap();
+    await expect(picnic.getByRole("button", { name: "View comments" })).toHaveCount(0);
+    await picnic.getByRole("button", { name: /Summer picnic/ }).tap();
     await expect(picnic.getByRole("region", { name: "Comments on #66" })).toContainText("Keeping the focus on cozy winter rooms.");
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });

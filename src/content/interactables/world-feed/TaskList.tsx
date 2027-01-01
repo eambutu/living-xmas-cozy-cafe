@@ -148,16 +148,6 @@ export function TaskRow({
         </div>
       )}
       {children}
-      {station && !sample && !missing && (
-        <button
-          type="button"
-          className="factory-comments-toggle menu-key"
-          aria-pressed={expanded}
-          onClick={() => update({ expanded: !expanded, selected })}
-        >
-          {expanded ? "Hide comments" : "View comments"}
-        </button>
-      )}
       {expanded && !sample && !missing && (
         <Discussion issues={issues} pulls={prs.map(pr => pr.number)} selected={selected}
           onSelect={number => update({ expanded, selected: number })} renderComposer={renderComposer} />

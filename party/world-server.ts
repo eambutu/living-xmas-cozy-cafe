@@ -22,6 +22,12 @@ import { readModerationSecret } from "./moderation-token";
 import { KICKED_CLOSE_CODE, KICKED_CLOSE_REASON } from "./protocol/moderation";
 import type { WorldEvent, WorldGuest, WorldRequest } from "./protocol/world";
 import type { Env } from "./room";
+import {
+  STORAGE_VISITOR_KEY,
+  admitVisitor,
+  generateVisitorKey,
+  type VisitorIdentity,
+} from "./visitor-identity";
 
 const MAX_WORLD_FRAME_BYTES = 4096;
 
@@ -32,6 +38,7 @@ export class WorldServer extends Server<Env> {
   private sockets = new Map<string, WorldConnection>();
   private alarmAt?: number;
   private ipSalt?: string;
+  private visitorKey?: string;
   private directory = createDirectoryHandler();
   private moderation = createModerationHandler();
   private dispatcher = createDispatcher([
@@ -54,6 +61,19 @@ export class WorldServer extends Server<Env> {
     const created = generateIpSalt();
     this.ipSalt = created;
     await this.ctx.storage.put(STORAGE_MODERATION_SALT_KEY, created);
+    return created;
+  }
+
+  private async getVisitorKey(): Promise<string> {
+    if (this.visitorKey) return this.visitorKey;
+    const stored = await this.ctx.storage.get<string>(STORAGE_VISITOR_KEY);
+    if (typeof stored === "string" && stored.length >= 32) {
+      this.visitorKey = stored;
+      return stored;
+    }
+    const created = generateVisitorKey();
+    this.visitorKey = created;
+    await this.ctx.storage.put(STORAGE_VISITOR_KEY, created);
     return created;
   }
 
@@ -198,6 +218,10 @@ export class WorldServer extends Server<Env> {
   async hashClientIpForRoom(clientIp: string): Promise<{ ipHash: string; kicked: boolean }> {
     const ipHash = await hashClientIp(clientIp, await this.getIpSalt());
     return { ipHash, kicked: this.moderation.isKicked(undefined, ipHash) };
+  }
+
+  async admitVisitor(visitorId: unknown, visitorToken: unknown): Promise<VisitorIdentity> {
+    return admitVisitor(visitorId, visitorToken, await this.getVisitorKey());
   }
 
   isVisitorKicked(visitorId?: string, ipHash?: string): boolean {

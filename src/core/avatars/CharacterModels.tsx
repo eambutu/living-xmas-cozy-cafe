@@ -14,6 +14,7 @@ import type { EmoteMotion } from "./emotes";
 import { OverheadPower } from "@/sdk/style";
 import type { ActivityPose } from "./activityPose";
 import type { CourtPose } from "./courtPose";
+import type { FirewoodPose } from "../features/tavern-props/firewoodPose";
 import { ActivityProps } from "./ActivityProps";
 import { HeldSnowball } from "./SnowballToss";
 import {
@@ -45,6 +46,7 @@ export interface Motion {
   offer?: number;
   emote: EmoteMotion;
   court?: CourtPose;
+  firewood?: FirewoodPose;
   emoteOrigin?: PlayerState["position"];
 }
 
@@ -282,9 +284,11 @@ function Arm({ side, activity, model, lift, carrying, drink, motion, lighter, sn
     hand.lerp(reach, 1 - Math.exp(-delta * 24));
     const reachLimit = tableReach(shoulder.current, side, motion.scootZ);
     shoulder.current.y += pose.shrug;
+    if (motion.firewood) shoulder.current.z += 0.15 * motion.firewood.weight;
     // Keep the stride in phase while IK solves the visible gesture.
-    const target = motion.court ? reach.copy(hand) : hand;
+    const target = motion.court || motion.firewood ? reach.copy(hand) : hand;
     motion.court?.apply(side, target, shoulder.current);
+    motion.firewood?.apply(side, target);
     solveArmIk(shoulder.current, target, side, elbowPoint, ikScratch, motion.sit, sleeveMargin,
       activity?.ideaPhone ? ARM_LENGTH : reachLimit);
     const tip = paw.current.position.copy(target);
@@ -430,10 +434,12 @@ export const CharacterModel = memo(function CharacterModel({
     body.current.position.x = -0.065 * shift;
     body.current.position.y = 0.009 * breath + 0.043 * (walk + bounce) + sit * 0.17 * pose.hop;
     body.current.rotation.set(
-      0.085 * walk + 0.14 * (motion.sprint ?? 0) + 0.21 * motion.skate + pose.rock + (motion.court?.rock ?? 0),
+      0.085 * walk + 0.14 * (motion.sprint ?? 0) + 0.21 * motion.skate + pose.rock +
+        (motion.court?.rock ?? 0) + (motion.firewood?.lean ?? 0),
       Math.cos(phase) * walk * (heldItem ? 0.035 : 0.09) + sit * Math.sin(pose.spin) * 0.54,
       -0.053 * sway + 0.09 * shift - 0.18 * bank + Math.sin(time * 1.96) * sit * 0.024 + pose.lean,
     );
+    if (motion.firewood?.gripping) motion.firewood.positionLog(body.current);
     const lag = Math.cos(phase * 2 - 1.1) * walk;
     if (headMesh.current?.morphTargetInfluences) headMesh.current.morphTargetInfluences[0] = lag + 0.2 * breath + pose.spring;
     if (bodyMesh.current?.morphTargetInfluences) bodyMesh.current.morphTargetInfluences[0] = 0.8 * sway + 0.24 * breath + pose.spring;
@@ -482,7 +488,7 @@ export const CharacterModel = memo(function CharacterModel({
       // Level the cup through the lean, then layer the tasting gesture on top.
       held.current.quaternion.copy(body.current.quaternion).invert();
       held.current.rotateX(sip ? -0.44 * lift.current : 0.25 + lift.current * 0.28);
-      held.current.scale.setScalar((count === 0 ? 1 - lower : 1) * (1 - motion.typing));
+      held.current.scale.setScalar((count === 0 ? 1 - lower : 1) * (1 - motion.typing) * (1 - (motion.firewood?.weight ?? 0)));
     }
     if (sparks.current) {
       sparks.current.visible = happy > 0.01;

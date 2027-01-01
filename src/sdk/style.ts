@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { Vector3 } from "three";
 import { worldHour } from "./worldClock";
 
 export const cafeStyles = [
@@ -20,7 +21,14 @@ export function scheduledStyle(now: Date) {
   return hour >= 7 && hour < 17 ? 1 : 2;
 }
 
-export const HearthContext = createContext(() => ({ level: 1, flight: 1, sinceLanding: 10 }));
+interface HearthFrame {
+  level: number;
+  flight: number;
+  sinceLanding: number;
+  grip?: { position: Vector3; yaw: number };
+}
+
+export const HearthContext = createContext<() => HearthFrame>(() => ({ level: 1, flight: 1, sinceLanding: 10 }));
 
 export function isCompactViewport() {
   return (
