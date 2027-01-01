@@ -14,7 +14,7 @@ const MISSING_TABLE_CODES = new Set(["42P01", "PGRST205"]);
 type Signature = { at: number };
 export type GuestbookClaim = { release(): Promise<void> | void };
 
-let lastSupabasePruneAt = Date.now();
+let lastSupabasePruneAt = 0;
 
 function retryAfterSeconds(timestamps: number[], now: number): number {
   const last = timestamps.at(-1);
@@ -76,7 +76,6 @@ export class GuestbookSigners {
 
 async function maybePruneSupabaseSigners(supabase: SupabaseClient, now: number): Promise<void> {
   if (now - lastSupabasePruneAt < PRUNE_INTERVAL_MS) return;
-  lastSupabasePruneAt = now;
   const cutoffIso = new Date(now - GUESTBOOK_WINDOW_MS - PRUNE_BUFFER_MS).toISOString();
   try {
     const { data, error } = await supabase
@@ -84,16 +83,27 @@ async function maybePruneSupabaseSigners(supabase: SupabaseClient, now: number):
       .select("ip_hash")
       .lt("updated_at", cutoffIso)
       .limit(PRUNE_BATCH_SIZE);
-    if (error || !data?.length) return;
+    if (error) {
+      lastSupabasePruneAt = now;
+      return;
+    }
+    if (!data?.length) {
+      lastSupabasePruneAt = now;
+      return;
+    }
     const stale = data.map(row => row.ip_hash).filter((hash): hash is string => typeof hash === "string");
-    if (!stale.length) return;
+    if (!stale.length) {
+      lastSupabasePruneAt = now;
+      return;
+    }
     await supabase
       .from("guestbook_signers")
       .delete()
       .in("ip_hash", stale)
       .lt("updated_at", cutoffIso);
+    if (stale.length < PRUNE_BATCH_SIZE) lastSupabasePruneAt = now;
   } catch {
-    // Best-effort cleanup; never block signing.
+    lastSupabasePruneAt = now;
   }
 }
 
