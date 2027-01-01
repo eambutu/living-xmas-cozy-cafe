@@ -131,6 +131,53 @@ test("a seated drop finds open floor even between the reading sofa and coffee ta
   expect(recentIdeas({ ...feed, issues: [] }, [receipt])).toEqual([]);
 });
 
+test("placeIdeas keeps previously anchored orbs in place across additions, removals, resizes, and reloads", () => {
+  const room = ALL_ROOMS.find(room => room.slug === "tavern")!;
+  const floor = buildFloor(room, ALL_INTERACTABLES.filter(item => item.roomSlug === room.slug));
+  const seat = floor.seats.find(seat => seat.id === "reading-center")!;
+  const now = Date.now();
+  const make = (number: number, origin?: [number, number, number]) => ({
+    number, text: prompt, by: "Guest", status: "intake" as const, created: now - number * 1000,
+    ...(origin ? { origin } : {}),
+  });
+
+  // Initial placement of three orbs, including one dropped from a seat.
+  const first = placeIdeas([make(201, [seat.x, 0, seat.z]), make(202), make(203)], floor, room.spawnPosition, false);
+  const saved = new Map(first.map(({ idea, position }) => [idea.number, position]));
+  const pos201 = saved.get(201)!;
+  const pos202 = saved.get(202)!;
+  const pos203 = saved.get(203)!;
+
+  // A newer orb arrives ahead of existing ones and #201 loses its transient origin (as after reload):
+  // existing orbs must stay at their exact world spots.
+  const afterAddition = placeIdeas([make(204), make(201), make(202), make(203)], floor, room.spawnPosition, false, saved);
+  const byId = new Map(afterAddition.map(({ idea, position }) => [idea.number, position]));
+  expect(byId.get(201)).toEqual(pos201);
+  expect(byId.get(202)).toEqual(pos202);
+  expect(byId.get(203)).toEqual(pos203);
+  const pos204 = byId.get(204)!;
+  expect(canStand(pos204, floor)).toBe(true);
+  for (const prev of [pos201, pos202, pos203]) {
+    expect(Math.hypot(pos204[0] - prev[0], pos204[2] - prev[2])).toBeGreaterThanOrEqual(0.8);
+  }
+  saved.set(204, pos204);
+
+  // Removing #201 and flipping to phone layout must not shuffle #202, #203, or #204.
+  const afterRemovalAndResize = placeIdeas([make(204), make(202), make(203)], floor, room.spawnPosition, true, saved);
+  expect(afterRemovalAndResize.map(({ idea, position }) => [idea.number, position])).toEqual([
+    [204, pos204],
+    [202, pos202],
+    [203, pos203],
+  ]);
+
+  // Invalid or out-of-bounds saved coordinates fall back cleanly to a walkable spot.
+  const invalid = new Map<number, [number, number, number]>([[205, [999, 0.045, 999]]]);
+  const recovered = placeIdeas([make(205)], floor, room.spawnPosition, false, invalid);
+  expect(recovered).toHaveLength(1);
+  expect(canStand(recovered[0].position, floor)).toBe(true);
+  expect(recovered[0].position).not.toEqual([999, 0.045, 999]);
+});
+
 test("parseIssue exposes screened full idea text and hides edited body spam beyond the title snippet", () => {
   const now = Date.now();
   const longIdea = "Add a cozy wooden reading nook beside the hearth with knitted blankets, steaming cider mugs, and a little shelf of winter folk tales for guests to browse together.";
@@ -489,6 +536,75 @@ test("a refreshed orb clears a shipped bookmark when the idea reopens", async ({
   });
   await expect(label).toContainText("Intake", { timeout: 15_000 });
   await expect.poll(snapshot).toBeUndefined();
+});
+
+test("idea orbs stay anchored to their world positions across feed polls, resizes, room switches, and reloads", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 960, height: 720 });
+  const now = Date.now();
+  const idea201 = visitor(201, now - 10_000, "Hang warm pine garlands by the hearth.");
+  const idea202 = visitor(202, now - 20_000, "Set out a tray of spiced shortbread cookies.");
+  const idea203 = visitor(203, now - 30_000, "Add a tiny brass bell on the counter.");
+  const idea204 = visitor(204, now - 5_000, "Leave a stack of winter postcards by the window.");
+  await mockFeed(page, [idea201, idea202, idea203]);
+  await observeWorld(page);
+  await page.goto("/?style=2");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeScene);
+  await expect(page.getByRole("button", { name: /Inspect idea #/ })).toHaveCount(3, { timeout: 15_000 });
+
+  const orbWorldPos = (num: number) =>
+    page.evaluate(n => window.cafeScene.getObjectByName("idea-orb:" + n)?.position.toArray() ?? null, num);
+
+  const initial202 = await orbWorldPos(202);
+  const initial203 = await orbWorldPos(203);
+  expect(initial202).not.toBeNull();
+  expect(initial203).not.toBeNull();
+
+  // Feed poll adds newer #204 and removes #201: #202 and #203 must not move.
+  await page.evaluate(issues => {
+    sessionStorage.setItem("orb-fixture-issues", JSON.stringify(issues));
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, [idea204, idea202, idea203]);
+  await expect(page.getByRole("button", { name: "Inspect idea #204 by Guest" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Inspect idea #201 by Guest" })).toHaveCount(0);
+  expect(await orbWorldPos(202)).toEqual(initial202);
+  expect(await orbWorldPos(203)).toEqual(initial203);
+  const initial204 = await orbWorldPos(204);
+  expect(initial204).not.toBeNull();
+
+  // Resizing across the mobile breakpoint must not move anchored orbs.
+  await page.setViewportSize({ width: 500, height: 720 });
+  await expect.poll(() => orbWorldPos(202)).toEqual(initial202);
+  expect(await orbWorldPos(203)).toEqual(initial203);
+  expect(await orbWorldPos(204)).toEqual(initial204);
+  await page.setViewportSize({ width: 960, height: 720 });
+
+  // Switching to another room and returning to the tavern must preserve tavern positions.
+  const switchRoom = async (roomTitle: string, expectedSlug: string) => {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    const map = page.getByRole("region", { name: "Room map" });
+    await expect(map).toBeVisible();
+    await map.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: roomTitle, exact: true }).click();
+    await page.waitForFunction(slug => !!window.cafeScene?.getObjectByName("room:" + slug), expectedSlug, { timeout: 20_000 });
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  };
+  await switchRoom("Devin Cloud Basement", "basement");
+  await switchRoom("The Hearth & Mug Tavern", "tavern");
+  await expect(page.getByRole("button", { name: "Inspect idea #204 by Guest" })).toBeVisible({ timeout: 15_000 });
+  expect(await orbWorldPos(202)).toEqual(initial202);
+  expect(await orbWorldPos(203)).toEqual(initial203);
+  expect(await orbWorldPos(204)).toEqual(initial204);
+
+  // Reloading must preserve the exact anchored positions in the tavern.
+  await page.reload();
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeScene);
+  await expect(page.getByRole("button", { name: "Inspect idea #204 by Guest" })).toBeVisible({ timeout: 15_000 });
+  expect(await orbWorldPos(202)).toEqual(initial202);
+  expect(await orbWorldPos(203)).toEqual(initial203);
+  expect(await orbWorldPos(204)).toEqual(initial204);
 });
 
 test.describe("touch idea inspection", () => {

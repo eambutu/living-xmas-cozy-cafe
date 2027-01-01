@@ -80,18 +80,54 @@ for (const radius of [1, 1.6, 2.2, 2.8, 3.4]) {
 // space above the ring. Prefer the aisle behind the guest instead.
 const phoneOffsets = [offsets[0], [-1.26, -3.3], [1.15, -1.4], [1, -3.1], ...offsets];
 
-export function placeIdeas(ideas: RecentIdea[], floor: Floor, anchor: Vec3, phone = false) {
+export function placeIdeas(
+  ideas: RecentIdea[],
+  floor: Floor,
+  anchor: Vec3,
+  phone = false,
+  saved?: ReadonlyMap<number, Vec3>,
+) {
   const candidates = phone ? phoneOffsets : offsets;
-  const spots: { idea: RecentIdea; position: Vec3 }[] = [];
+  const placed = new Map<number, Vec3>();
+  const occupied: Vec3[] = [];
+
+  // Keep already-anchored orbs at their world spots so feed polls, retirements,
+  // room switches, reloads, and resizes do not shuffle existing orbs.
+  if (saved?.size) {
+    for (const idea of ideas) {
+      const pos = saved.get(idea.number);
+      if (!pos) continue;
+      const [x, , z] = pos;
+      if (
+        Number.isFinite(x) && Number.isFinite(z)
+        && canStand([x, anchor[1], z], floor)
+        && occupied.every(([a, , b]) => Math.hypot(x - a, z - b) >= 0.8)
+      ) {
+        const anchored: Vec3 = [x, anchor[1] + 0.045, z];
+        placed.set(idea.number, anchored);
+        occupied.push(anchored);
+      }
+    }
+  }
+
   for (const idea of ideas) {
+    if (placed.has(idea.number)) continue;
     for (const [x, , z] of idea.origin ? [idea.origin, anchor] : [anchor]) {
-      const offset = candidates.find(([dx, dz]) => canStand([x + dx, anchor[1], z + dz], floor) &&
-        spots.every(({ position: [a, , b] }) => Math.hypot(x + dx - a, z + dz - b) >= 0.8));
+      const offset = candidates.find(([dx, dz]) => canStand([x + dx, anchor[1], z + dz], floor)
+        && occupied.every(([a, , b]) => Math.hypot(x + dx - a, z + dz - b) >= 0.8));
       if (offset) {
-        spots.push({ idea, position: [x + offset[0], anchor[1] + 0.045, z + offset[1]] });
+        const pos: Vec3 = [x + offset[0], anchor[1] + 0.045, z + offset[1]];
+        placed.set(idea.number, pos);
+        occupied.push(pos);
         break;
       }
     }
+  }
+
+  const spots: { idea: RecentIdea; position: Vec3 }[] = [];
+  for (const idea of ideas) {
+    const position = placed.get(idea.number);
+    if (position) spots.push({ idea, position });
   }
   return spots;
 }
