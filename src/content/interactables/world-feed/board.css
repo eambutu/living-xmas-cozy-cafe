@@ -586,12 +586,6 @@ button.prompter-grid[aria-expanded="true"]::after { transform: rotate(180deg); }
   gap: 6px;
   padding: 2px 18px 8px;
 }
-.factory-comments-toggle {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin: 2px 0 8px 18px;
-  min-height: 44px;
-}
 .factory-decision blockquote { min-width: 0; padding-left: 10px; border-left: 3px solid var(--brass); }
 .factory-decision footer { margin-top: 4px; font-size: 13px; color: var(--cocoa); }
 .factory-decision a { text-decoration: underline; color: var(--pine); }
