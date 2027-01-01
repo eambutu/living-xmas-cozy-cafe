@@ -698,7 +698,7 @@ for (const [device, width, height] of [
         json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
       }));
       const issues = parseIssue({
-        number: 104, title: "Add a fireside book nook", state: "open", labels: ["intake", "status:triage"],
+        number: 104, title: "Visitor idea (cozy) — Add a fireside book nook", state: "open", labels: ["intake", "status:triage"],
         updated_at: "2026-12-20T18:00:00Z", user: { login: "Maple" },
       });
       await page.route("**/api/github/feed", route => route.fulfill({ json: {
@@ -722,6 +722,7 @@ for (const [device, width, height] of [
       const link = sheet.getByRole("link", { name: /^Issue #104/ });
       const discussion = sheet.getByRole("region", { name: "Comments on #104" });
       await expect(link).toBeVisible();
+      await expect(summary.locator("strong")).toHaveText("Add a fireside book nook");
       await expect(discussion).toHaveCount(0);
       await expect(sheet.getByRole("article").getByRole("button")).toHaveCount(1);
       expect(reads).toHaveLength(0);
@@ -1261,8 +1262,11 @@ for (const mobile of [false, true]) {
       expect((await person.boundingBox())!.y).toBeCloseTo(top, 0);
       expect((await view.boundingBox())!.y).toBeCloseTo(viewTop, 0);
       if (mobile) await page.setViewportSize({ width: 320, height: 720 });
-      const label = sheet.locator(".factory-select span");
+      const label = sheet.locator("#factory-contributor + span");
       await expect(label).toHaveText(author);
+      await expect(sheet.locator("#factory-view + span")).toHaveText("Sort by recent activity");
+      expect(await sheet.locator("#factory-view + span").evaluate(el =>
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
       expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       for (const control of [person, view]) {
@@ -1317,6 +1321,15 @@ for (const mobile of [false, true]) {
       await expect(stage.getByRole("option", { name: "Queued (2)", exact: true })).toBeAttached();
       await expect(rows).toHaveCount(3);
       await expect(rows.first()).toBeInViewport();
+      const filters = sheet.getByRole("group", { name: "World feed", exact: true });
+      const positions = await filters.locator("select, input").evaluateAll(controls =>
+        controls.map(el => Math.round(el.getBoundingClientRect().top)));
+      expect(positions).toHaveLength(5);
+      expect(new Set(positions).size).toBe(mobile ? 3 : 1);
+      const refresh = sheet.getByRole("button", { name: "Refresh feed" });
+      const propose = sheet.getByRole("button", { name: "Propose an Idea" });
+      expect((await refresh.boundingBox())!.y).toBeCloseTo((await propose.boundingBox())!.y, 0);
+      await expect(rows.nth(1)).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: "smoke-screenshots/world-feed-" + device + ".png" });
       await expect(sheet).not.toContainText(/GitHub Ivy|abcdef0|@Maple|Guest ·|\(visitor\)|\(contact\)/i);
       for (const control of [person, view, stage]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);

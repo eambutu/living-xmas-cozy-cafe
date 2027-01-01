@@ -5,7 +5,8 @@ import {
 } from "@sdk";
 import { AgentNetwork } from "./AgentNetwork";
 import { FactoryMap } from "./FactoryMap";
-import { FeedToolbar } from "./FeedControls";
+import { ProposeIdea } from "./CommentComposer";
+import { FeedRefreshControl, FeedToolbar } from "./FeedControls";
 import { FeedTaskBody } from "./FeedTaskBody";
 import { contributors, factory, feedSource, filterLanes, issueIndex, matchesMissingIssue, searchTokens, stages, type Stage } from "./factory";
 import {
@@ -108,10 +109,16 @@ export function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOv
 
   return (
     <MenuSheet title="Devin World Feed" eyebrow={"Software factory · " + feedSource(feed)} onClose={onClose}>
-      <MenuTabs label="World feed sections">
-        <button type="button" aria-pressed={!showMap} onClick={() => setShowMap(false)}>Activity</button>
-        <button type="button" aria-pressed={showMap} onClick={() => setShowMap(true)}>Factory map</button>
-      </MenuTabs>
+      <div className="factory-nav">
+        <MenuTabs label="World feed sections">
+          <button type="button" aria-pressed={!showMap} onClick={() => setShowMap(false)}>Activity</button>
+          <button type="button" aria-pressed={showMap} onClick={() => setShowMap(true)}>Factory map</button>
+        </MenuTabs>
+        {!showMap && <>
+          <FeedRefreshControl scope={showNetwork ? "network" : "feed"} />
+          {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
+        </>}
+      </div>
       <div ref={sizeFeedBacking} hidden={showMap}>
         <FeedToolbar
           tab={tab}
@@ -136,15 +143,15 @@ export function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOv
           mine={mine}
           temporary={temporary}
           githubAuth={githubAuth}
-          openIdeaIntake={openIdeaIntake}
+          searchRef={searchRef}
+          query={query}
+          onQueryChange={setQuery}
+          onClearSearch={clearSearch}
         />
         {showNetwork ? (
           <AgentNetwork key={contributor} network={network} matches={contributor === "all" ? undefined : matches} />
         ) : (
           <FeedTaskBody
-            searchRef={searchRef}
-            query={query}
-            onQueryChange={setQuery}
             onClearSearch={clearSearch}
             hasQuery={hasQuery}
             focus={focus}

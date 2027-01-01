@@ -70,7 +70,7 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   );
   return (
     <TaskRow item={item} stage={stage ?? activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs}
-      title={station && issue ? cleanIdeaTitle(item.title) : item.title}
+      title={issue ? cleanIdeaTitle(item.title) || item.title : item.title}
       metadata={metadata} dependencies={dependencies} station={station}
       renderComposer={number => commentTargets.some(target => target.number === number) && (
         <CommentComposer row={item.number} number={number} auth={auth} returnTo={returnTo} />
