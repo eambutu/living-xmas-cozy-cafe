@@ -65,7 +65,7 @@ test.describe("touch counter service", () => {
     await page.clock.fastForward(32);
     await page.waitForFunction(() => !!window.cafeScene.getObjectByName("local-player")?.getObjectByName("iced-glass"));
     await button("Menu").tap();
-    await button("First-person view").tap();
+    await page.getByRole("switch", { name: "First-person view", exact: true }).tap();
     await page.clock.fastForward(32);
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("local-player")!.visible);
     await button(`Sip ${item}, 3 sips left`).tap();

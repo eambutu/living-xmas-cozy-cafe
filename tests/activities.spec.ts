@@ -418,7 +418,7 @@ for (const mobile of [false, true]) {
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       if (mobile) {
         await button("Menu").tap();
-        await button("First-person view").tap();
+        await page.getByRole("switch", { name: "First-person view", exact: true }).tap();
         await button("Open Laptop").tap();
       } else {
         await page.keyboard.press("f");

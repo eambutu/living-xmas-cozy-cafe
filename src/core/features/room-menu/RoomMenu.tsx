@@ -6,6 +6,7 @@ import { MenuAction, MenuRule, MenuSheet } from "@/sdk/Menu";
 import { FactoryUpdates, useFactoryUpdates } from "../../FactoryUpdates";
 import { ThingsToTry } from "../../GuestGuide";
 import { useHudUi } from "../../hud/HudUiContext";
+import { MenuSwitch } from "../../hud/MenuSwitch";
 import { HudSlot } from "../../hud/slots";
 import { hudPill, hudPillAction } from "../../hudStyles";
 import { hudMenuOpen } from "../movement/PlayerActions";
@@ -203,21 +204,16 @@ export function RoomMenu() {
             )}
             {onCommands && overlayOpen && <p className="menu-note hidden pointer-coarse:block">Close the other menu first to use commands.</p>}
           </section>
-          <button
-            type="button"
-            className="menu-row min-h-11! font-semibold text-[var(--pine)]"
-            aria-pressed={firstPerson}
-            aria-keyshortcuts="F"
+          <MenuSwitch
+            label="First-person view"
+            shortcut="F"
+            checked={firstPerson}
             disabled={overlayOpen}
-            onClick={() => {
+            toggle={() => {
               toggleFirstPerson();
               close();
             }}
-          >
-            First-person view
-            <span aria-hidden="true" className="ml-auto menu-note">{firstPerson ? "On" : "Off"}</span>
-            <kbd aria-hidden="true" className="menu-key pointer-coarse:hidden">F</kbd>
-          </button>
+          />
           <FactoryUpdates {...factory} />
           <HudSlot slot="cafe-menu:ambience" />
           <nav aria-label="Switch room" className="relative border-t border-[var(--hairline)]">
