@@ -34,6 +34,7 @@ jobs:
       sha: ${{ steps.inspect.outputs.sha }}
       prod_sha: ${{ steps.inspect.outputs.prod_sha }}
       has_new_commits: ${{ steps.inspect.outputs.has_new_commits }}
+      ci_image: ${{ steps.ci-image.outputs.ci_image }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v7
@@ -69,6 +70,20 @@ jobs:
           else
             echo "has_new_commits=true" >> "$GITHUB_OUTPUT"
             echo "Candidate promotion: ${PROD_SHA:-<none>} -> $MAIN_SHA"
+          fi
+
+      - name: Detect pre-baked GHCR CI image
+        id: ci-image
+        if: steps.inspect.outputs.has_new_commits == 'true' && inputs.skip_tests != true
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE="ghcr.io/${OWNER}/living-xmas-cozy-cafe-ci:latest"
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "ci_image=$IMAGE" >> "$GITHUB_OUTPUT"
+            echo "Using pre-baked GHCR CI image: $IMAGE"
+          else
+            echo "ci_image=" >> "$GITHUB_OUTPUT"
+            echo "Pre-baked GHCR CI image not yet published — using native ubuntu-latest runner."
           fi
 
   build:
@@ -132,6 +147,8 @@ jobs:
     if: needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    container:
+      image: ${{ needs.check.outputs.ci_image }}
     strategy:
       fail-fast: false
       # Cap concurrency to 10/20 slots so PR checks and merge-train keep half the runner pool (#681).
@@ -145,13 +162,24 @@ jobs:
           ref: ${{ needs.check.outputs.sha }}
 
       - uses: pnpm/action-setup@v6
+        if: needs.check.outputs.ci_image == ''
         with:
           version: 10
 
       - uses: actions/setup-node@v7
+        if: needs.check.outputs.ci_image == ''
         with:
           node-version: 22
           cache: pnpm
+
+      - name: Cache pnpm store (container)
+        if: needs.check.outputs.ci_image != ''
+        uses: actions/cache@v6
+        with:
+          path: /pnpm-store
+          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-container-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -162,18 +190,25 @@ jobs:
           name: next-build-release-${{ needs.check.outputs.sha }}
 
       - name: Read Playwright version
+        if: needs.check.outputs.ci_image == ''
         id: pw-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright Chromium Headless Shell
+        if: needs.check.outputs.ci_image == ''
         id: pw-cache
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      - name: Check pre-baked Playwright Chromium Headless Shell
+        if: needs.check.outputs.ci_image != ''
+        id: pw-baked
+        run: node scripts/check-playwright-browser.mjs
+
       - name: Install Playwright Chromium Headless Shell
-        if: steps.pw-cache.outputs.cache-hit != 'true'
+        if: (needs.check.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.check.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: Full Playwright suite (shard ${{ matrix.shard }}/16)
@@ -241,6 +276,8 @@ jobs:
     if: always() && !cancelled() && needs.check.result == 'success' && needs.build.result == 'success' && needs.triage-failures.result == 'success' && needs.triage-failures.outputs.has_failed_shards == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    container:
+      image: ${{ needs.check.outputs.ci_image }}
     strategy:
       fail-fast: false
       max-parallel: 10
@@ -253,13 +290,24 @@ jobs:
           ref: ${{ needs.check.outputs.sha }}
 
       - uses: pnpm/action-setup@v6
+        if: needs.check.outputs.ci_image == ''
         with:
           version: 10
 
       - uses: actions/setup-node@v7
+        if: needs.check.outputs.ci_image == ''
         with:
           node-version: 22
           cache: pnpm
+
+      - name: Cache pnpm store (container)
+        if: needs.check.outputs.ci_image != ''
+        uses: actions/cache@v6
+        with:
+          path: /pnpm-store
+          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-container-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -270,18 +318,25 @@ jobs:
           name: next-build-release-${{ needs.check.outputs.sha }}
 
       - name: Read Playwright version
+        if: needs.check.outputs.ci_image == ''
         id: pw-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright Chromium Headless Shell
+        if: needs.check.outputs.ci_image == ''
         id: pw-cache
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      - name: Check pre-baked Playwright Chromium Headless Shell
+        if: needs.check.outputs.ci_image != ''
+        id: pw-baked
+        run: node scripts/check-playwright-browser.mjs
+
       - name: Install Playwright Chromium Headless Shell
-        if: steps.pw-cache.outputs.cache-hit != 'true'
+        if: (needs.check.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.check.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: Rerun failed Playwright shard once (shard ${{ matrix.shard }}/16)

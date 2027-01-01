@@ -644,6 +644,15 @@ jobs:
             echo "failure_stage=infra" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Export merged batch bundle for verify-batch
+        if: steps.select-specs.outputs.non_runtime_only != 'true'
+        env:
+          BASE_SHA: ${{ needs.select-batch.outputs.base_sha }}
+        run: |
+          BUNDLE_COMMIT=$(git commit-tree HEAD^{tree} -p "$BASE_SHA" -m "Merge train batch bundle")
+          git update-ref refs/heads/merge-train-bundle "$BUNDLE_COMMIT"
+          git bundle create .merge-train-bundle.git "$BASE_SHA..refs/heads/merge-train-bundle"
+
       - name: Upload Next.js build artifact
         if: steps.select-specs.outputs.non_runtime_only != 'true'
         uses: actions/upload-artifact@v7
@@ -651,6 +660,7 @@ jobs:
           name: next-build-train
           include-hidden-files: true
           path: |
+            .merge-train-bundle.git
             .next/
             !.next/cache/
             !.next/trace
@@ -679,30 +689,20 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.select-batch.outputs.base_sha }}
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
-      - name: Construct exact bundle merge result (main + batch PRs)
-        env:
-          BATCH_JSON: ${{ needs.select-batch.outputs.batch_json }}
+      - name: Download Next.js build artifact and merged batch bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build-train
+
+      - name: Apply pre-merged batch bundle
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const batch = JSON.parse(process.env.BATCH_JSON || "[]");
-            for (const pr of batch) {
-              const refName = `pr-${pr.number}`;
-              execFileSync("git", ["fetch", "origin", `pull/${pr.number}/head:${refName}`], { stdio: "inherit" });
-              const actualSha = execFileSync("git", ["rev-parse", refName], { encoding: "utf8" }).trim();
-              if (actualSha !== pr.headRefOid) {
-                console.error(`::error::PR #${pr.number} head moved (${actualSha} != ${pr.headRefOid}) — aborting unverified merge.`);
-                process.exit(1);
-              }
-              execFileSync("git", ["merge", "--no-ff", "--no-edit", refName], { stdio: "inherit" });
-            }
-          '
+          git fetch .merge-train-bundle.git refs/heads/merge-train-bundle
+          git checkout --detach FETCH_HEAD
+          rm -f .merge-train-bundle.git
 
       - uses: pnpm/action-setup@v6
         if: needs.select-batch.outputs.ci_image == ''
@@ -727,11 +727,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Download Next.js build artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: next-build-train
-
       - name: Read Playwright version
         if: needs.select-batch.outputs.ci_image == ''
         id: pw-version
@@ -745,8 +740,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
+      - name: Check pre-baked Playwright Chromium Headless Shell
+        if: needs.select-batch.outputs.ci_image != ''
+        id: pw-baked
+        run: node scripts/check-playwright-browser.mjs
+
       - name: Install Playwright Chromium Headless Shell
-        if: needs.select-batch.outputs.ci_image != '' || steps.pw-cache.outputs.cache-hit != 'true'
+        if: (needs.select-batch.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.select-batch.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: Batch-scoped Playwright smoke verification
