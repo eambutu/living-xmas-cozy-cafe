@@ -1,0 +1,11 @@
+{
+  "feature": "state",
+  "paths": [
+    "src/app/api/state/**",
+    "src/sdk/guestbook.ts",
+    "src/sdk/usePersistentState.ts"
+  ],
+  "specs": [
+    "state.spec.ts"
+  ]
+}

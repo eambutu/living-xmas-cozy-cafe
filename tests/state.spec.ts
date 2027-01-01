@@ -1,9 +1,11 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { PUT } from "../src/app/api/state/[namespace]/[key]/route";
+import { GUESTBOOK_WINDOW_MS, GuestbookSigners } from "../src/app/api/state/[namespace]/[key]/guestbook-limit";
 import {
   MAX_KEYS_PER_NAMESPACE, getMemoryState, setMemoryState,
 } from "../src/core/supabase-server";
+import { SIGN_COOLDOWN_MS, guestbookSigningError } from "../src/sdk/guestbook";
 
 // Writes must target an installed module. Random keys keep runs independent.
 const SCRATCH = "arcade";
@@ -97,10 +99,14 @@ test("state rejects malformed, unversioned, invalid ink and oversized writes", a
   expect((await (await request.get(url)).json()).version).toBeNull();
 });
 
+// Each guest signs from their own address; the signing budget follows it.
+const visitorIp = () => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 250) + 1).join(".")}`;
+
 test("the guestbook only accepts one new page on top of the stored book", async ({ request }) => {
   const url = "/api/state/guestbook/entries";
   const read = async () => (await request.get(url)).json();
-  const put = (value: unknown, version: string | null) => request.put(url, { data: { value, version } });
+  const put = (value: unknown, version: string | null, ip = visitorIp()) =>
+    request.put(url, { data: { value, version }, headers: { "x-real-ip": ip } });
   const page = (message: string) => ({
     id: randomUUID(), authorId: randomUUID(), name: "Pip", message, timestamp: Date.now(),
   });
@@ -137,6 +143,59 @@ test("the guestbook only accepts one new page on top of the stored book", async 
   expect(await replay.json()).toMatchObject({ version: state.version });
   expect(await read()).toEqual(state);
   await sign(state, "Third");
+});
+
+test("the guestbook cooldown follows the caller's address, not the page's author ID", async ({ request }) => {
+  const url = "/api/state/guestbook/entries";
+  type Book = { entries: { timestamp: number }[]; totalSigned: number };
+  const sign = async (ip: string, page: Record<string, unknown> = {}) => {
+    const { value, version } = await (await request.get(url)).json() as { value: Book | null; version: string | null };
+    const entry = { id: randomUUID(), authorId: randomUUID(), name: "Pip", message: randomUUID(), timestamp: Date.now(), ...page };
+    return request.put(url, {
+      data: { value: { entries: [entry, ...(value?.entries ?? [])].slice(0, 40), totalSigned: (value?.totalSigned ?? 0) + 1 }, version },
+      headers: { "x-real-ip": ip },
+    });
+  };
+  const ip = visitorIp();
+  expect((await sign(ip)).status()).toBe(200);
+  const rotated = await sign(ip);
+  expect(rotated.status()).toBe(429);
+  expect(Number(rotated.headers()["retry-after"])).toBeGreaterThan(0);
+  expect((await sign(visitorIp())).status()).toBe(200);
+
+  const before = Date.now();
+  const future = await sign(visitorIp(), { timestamp: 9e15 });
+  expect(future.status()).toBe(200);
+  const [stamped] = ((await future.json()).value as Book).entries;
+  expect(stamped.timestamp).toBeGreaterThanOrEqual(before);
+  expect(stamped.timestamp).toBeLessThanOrEqual(Date.now());
+});
+
+test("guestbook signing budget allows three pages per address per window", () => {
+  const signers = new GuestbookSigners();
+  const start = 1_000_000;
+  expect(typeof signers.claim("a", start)).toBe("object");
+  expect(signers.claim("a", start + SIGN_COOLDOWN_MS - 1)).toBe(1);
+  expect(typeof signers.claim("a", start + SIGN_COOLDOWN_MS)).toBe("object");
+  expect(typeof signers.claim("a", start + 2 * SIGN_COOLDOWN_MS)).toBe("object");
+  expect(signers.claim("a", start + 3 * SIGN_COOLDOWN_MS)).toBe((GUESTBOOK_WINDOW_MS - 3 * SIGN_COOLDOWN_MS) / 1000);
+  expect(typeof signers.claim("b", start)).toBe("object");
+  expect(typeof signers.claim("a", start + GUESTBOOK_WINDOW_MS)).toBe("object");
+
+  const released = new GuestbookSigners();
+  const claim = released.claim("c", start);
+  if (typeof claim === "number") throw new Error("expected a claim");
+  expect(released.claim("c", start + 1)).toBe(15);
+  claim.release();
+  expect(typeof released.claim("c", start + 1)).toBe("object");
+});
+
+test("a far-future stored page does not hold its author back", () => {
+  const now = Date.now();
+  const entry = { id: "new", authorId: "alice", name: "Alice", message: "Hello", timestamp: now };
+  const poisoned = { id: "old", authorId: "alice", name: "Alice", message: "Earlier", timestamp: 9e15 };
+  expect(guestbookSigningError(entry, [poisoned])).toBeUndefined();
+  expect(guestbookSigningError(entry, [{ ...poisoned, timestamp: now - 1000 }])).toMatch(/Please wait/);
 });
 
 test("shared counters only advance by one from the stored count", async ({ request }) => {
