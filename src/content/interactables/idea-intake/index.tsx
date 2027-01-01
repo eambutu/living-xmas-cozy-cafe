@@ -87,7 +87,7 @@ function Prompt({ onClose, section, openFactoryIssue, setEditingIdea }: Interact
   const { roomSlug } = useWorld();
   const githubAuth = useGitHubAuth();
   const { signedIn, signingOut } = githubAuth;
-  const privacyNote = `Ideas are public${signedIn ? " under your GitHub account" : ""}. Don’t include your name, email address or phone number.`;
+  const privacyNote = `Ideas and your current room are public${signedIn ? " under your GitHub account" : ""}. Don’t include your name, email address or phone number.`;
   const currentRoom = useRef<string | null>(null);
   useLayoutEffect(() => {
     currentRoom.current = roomSlug;
