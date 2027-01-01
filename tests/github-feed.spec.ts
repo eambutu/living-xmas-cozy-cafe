@@ -112,11 +112,11 @@ test("parseComment preserves trusted bot comments including dispatch status, rep
     id: 803,
     user: { login: "eambutu", type: "User" },
     author_association: "OWNER",
-    body: `Checked \`window.\ncafeScene\` in [repo](https://github.com/${repository}) and https://github.com/${repository}/issues/856—next at https://cozytavern.club/basement`,
+    body: `Checked \`window.\ncafeScene\` and \`scripts/setup.sh\` in [repo](https://github.com/${repository}) and https://github.com/${repository}/issues/856—next at https://cozytavern.club/basement`,
   })).toEqual([{
     id: 803,
     author: "eambutu",
-    body: "Checked `window. cafeScene` in repo and #856—next at cozytavern",
+    body: "Checked `window. cafeScene` and `scripts/setup.sh` in repo and #856—next at cozytavern",
   }]);
   // Boilerplate, untrusted external links, obfuscated domains, and promo text stay hidden even from trusted bots.
   for (const body of [
@@ -150,7 +150,7 @@ test("parseComment preserves trusted bot comments including dispatch status, rep
   })).toEqual([]);
 });
 
-test("comment endpoint uses a short failure TTL to protect lookup budget and recovers after expiry", async () => {
+test("comment endpoint keeps failed lookups cached for the shared TTL, emits no-store, and recovers after expiry", async () => {
   const original = globalThis.fetch;
   const { lookupCount, lookupWindowStart } = feedCache;
   let attempts = 0;
@@ -173,15 +173,14 @@ test("comment endpoint uses a short failure TTL to protect lookup budget and rec
     expect(first.headers.get("cache-control")).toBe("no-store");
     const cachedFailure = feedCache.comments.get("856:1");
     expect(cachedFailure).toBeDefined();
-    expect(cachedFailure!.until - Date.now()).toBeLessThanOrEqual(3_000);
 
-    // Immediate retry within the short failure TTL reuses the cached failure without spending another lookup slot.
+    // Immediate retry reuses the cached failure without spending another lookup slot.
     const throttled = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
     expect(throttled.status).toBe(503);
     expect(attempts).toBe(1);
     expect(feedCache.lookupCount).toBe(1);
 
-    // Once the short failure TTL expires, the next retry fetches fresh and succeeds.
+    // Once the TTL expires, the next retry fetches fresh and succeeds.
     cachedFailure!.until = Date.now() - 1;
     const recovered = await GET(new Request("https://cafe.test/api/github/feed?comments=856&page=1"));
     expect(recovered.status).toBe(200);

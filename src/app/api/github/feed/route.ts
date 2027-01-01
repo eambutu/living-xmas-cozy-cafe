@@ -521,8 +521,6 @@ async function loadComments(number: string, page: string) {
   return { comments, more, hidden: comments.length < data.length };
 }
 
-const commentFailureTtl = 3_000;
-
 async function commentPage(number: string, page: string) {
   if (!/^[1-9]\d{0,9}$/.test(number) || !/^[1-9]\d{0,4}$/.test(page)) {
     return Response.json({ error: "Invalid thread or page" }, { status: 400 });
@@ -540,9 +538,6 @@ async function commentPage(number: string, page: string) {
     cache.set(key, entry);
   }
   const result = await entry.result;
-  if (!result && cache.get(key) === entry) {
-    entry.until = Math.min(entry.until, Date.now() + commentFailureTtl);
-  }
   return Response.json(result, {
     status: result ? 200 : 503,
     headers: { "Cache-Control": "no-store" },
