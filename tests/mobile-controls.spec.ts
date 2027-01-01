@@ -3,7 +3,7 @@ import type { Mesh, MeshBasicMaterial } from "three";
 import { RELOAD_SNAPSHOT_KEY } from "../src/core/features/presence/reloadSnapshot";
 import type { Vec3 } from "../src/sdk/types";
 import { sampleFeed } from "../src/sdk/worldFeed";
-import { pauseBeforeWalking, observeWorld, project } from "./world";
+import { installPausedClock, openRooms, pauseBeforeWalking, observeWorld, project } from "./world";
 
 async function visit(page: Page, position: Vec3 = [0, 0, 0.65], feed = sampleFeed) {
   await observeWorld(page);
@@ -396,6 +396,35 @@ test.describe("desktop mouse double-click-to-walk", () => {
     await page.clock.fastForward(400);
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     expect((await markerState(page)).visible).toBe(false);
+    await page.mouse.dblclick(floor.x, floor.y);
+    await page.clock.fastForward(100);
+    expect((await markerState(page)).visible).toBe(true);
+  });
+
+  test("the hint stays dismissed across room changes when browser storage is full", async ({ page }) => {
+    await visit(page);
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === localStorage) throw new DOMException("Storage full", "QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
+    const destination = await project(page, [1.8, 0, 0.65]);
+    await page.mouse.dblclick(destination.x, destination.y);
+    await expect.poll(async () => (await playerPosition(page))[0]).toBeGreaterThan(0.5);
+
+    await openRooms(page);
+    await page.getByRole("navigation", { name: "Switch room" })
+      .getByRole("button", { name: "Backroom Arcade", exact: true }).click();
+    await page.waitForFunction(() => !!window.cafeScene.getObjectByName("room:arcade"));
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+    await installPausedClock(page);
+    const [x, , z] = await playerPosition(page);
+    const floor = await project(page, [x + 1.8, 0, z]);
+    await page.mouse.click(floor.x, floor.y);
+    await page.clock.fastForward(400);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await page.mouse.dblclick(floor.x, floor.y);
     await page.clock.fastForward(100);
     expect((await markerState(page)).visible).toBe(true);

@@ -33,7 +33,7 @@ export function useLookAround(
   handlers: {
     seatId: string | undefined;
     floorSpot: (event: PointerEvent) => Vec3 | undefined;
-    onHint?: (spot: Vec3 | null) => void;
+    onHint: (spot: Vec3 | null) => void;
     onWalk: (spot: Vec3, gesture: "tap" | "double-click") => boolean;
     onRecenter: () => void;
   },
@@ -128,7 +128,7 @@ export function useLookAround(
     // Orb previews and other interactive overlays take pointer ownership from the canvas.
     function leaveCanvas() {
       clearTapTimer();
-      handlersRef.current.onHint?.(null);
+      handlersRef.current.onHint(null);
     }
     const menuOpen = () => document.querySelector('[aria-expanded="true"]:not([data-chat-bubble])') !== null;
     const sceneTarget = (target: EventTarget | null) => target === canvas ||
@@ -254,11 +254,10 @@ export function useLookAround(
       emptyTap = { mouseSpot: origin.pointerType === "mouse" ? spot : undefined, paired: !!emptyTap?.mouseSpot };
       if (!spot) return;
       if (emptyTap.mouseSpot) {
-        if (!handlersRef.current.onHint) return;
         // Delay only the hint. Let the browser recognize double-clicks.
         tapTimer = window.setTimeout(() => {
           tapTimer = undefined;
-          if (!menuOpen()) handlersRef.current.onHint?.(spot);
+          if (!menuOpen()) handlersRef.current.onHint(spot);
         }, 260);
       } else {
         handlersRef.current.onWalk(spot, "tap");

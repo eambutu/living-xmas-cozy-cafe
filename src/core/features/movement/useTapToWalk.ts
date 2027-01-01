@@ -9,8 +9,11 @@ import { canStand, type Floor } from "../../floor";
 import type { AutoWalk } from "./MovementProvider";
 
 const walkHintKey = "cozy-cafe:double-click-walk:v1";
+// The player controller remounts on room changes, even when storage is blocked.
+let walkedThisVisit = false;
 
 function hasWalkedByMouse() {
+  if (walkedThisVisit) return true;
   try {
     return localStorage.getItem(walkHintKey) === "true";
   } catch {
@@ -47,7 +50,6 @@ export function useTapToWalk({
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const pointerNdc = useMemo(() => new THREE.Vector2(), []);
   const [walkHint, setWalkHint] = useState<Vec3 | null>(null);
-  const [learned, setLearned] = useState(hasWalkedByMouse);
 
   useEffect(() => {
     if (!walkHint) return;
@@ -78,11 +80,15 @@ export function useTapToWalk({
     if (canStand(spot, floor)) return spot;
   };
 
+  const onHint = (spot: Vec3 | null) => {
+    if (!spot || !hasWalkedByMouse()) setWalkHint(spot);
+  };
+
   const onWalk = (spot: Vec3, gesture: "tap" | "double-click") => {
     if (!walkToFloor(spot)) return false;
-    if (gesture === "double-click" && !learned) {
+    if (gesture === "double-click" && !hasWalkedByMouse()) {
       setWalkHint(null);
-      setLearned(true);
+      walkedThisVisit = true;
       try {
         localStorage.setItem(walkHintKey, "true");
       } catch {
@@ -99,7 +105,7 @@ export function useTapToWalk({
   return {
     walkHint,
     floorSpot,
-    onHint: learned ? undefined : setWalkHint,
+    onHint,
     onWalk,
     onRecenter,
   };
