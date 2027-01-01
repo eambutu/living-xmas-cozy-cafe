@@ -9,7 +9,7 @@ const bookmarkKey = "cozy-cafe:submitted-issues:v1";
 export const GITHUB_HANDLE_KEY = "cozy-cafe:github-handle:v1";
 const listeners = new Set<() => void>();
 const handleListeners = new Set<() => void>();
-type IdeaListener = (receipt: Pick<Extract<Receipt, { mode: "created" }>, "number" | "snippet" | "postedAs"> & { fullText?: string }) => void;
+type IdeaListener = (receipt: Pick<Extract<Receipt, { mode: "created" }>, "number" | "snippet" | "postedAs" | "roomSlug"> & { fullText?: string }) => void;
 const ideaListeners = new Set<IdeaListener>();
 
 export function onIdeaCreated(listener: IdeaListener) {
@@ -137,10 +137,11 @@ export async function submitIdea(
     await bookmark(result.number);
     if (idea.handle) saveGithubHandle(idea.handle);
     const { number, snippet, postedAs } = result;
+    const roomSlug = typeof result.roomSlug === "string" ? result.roomSlug : idea.roomSlug;
     const fullText = idea.prompt.trim().replace(/\s+/g, " ") || snippet;
     if (!result.hideIdeaPreview && Number.isSafeInteger(number) && number > 0 && typeof snippet === "string" && snippet) {
       for (const notify of sceneListeners) {
-        if (ideaListeners.has(notify)) notify({ number, snippet, fullText, postedAs });
+        if (ideaListeners.has(notify)) notify({ number, snippet, fullText, postedAs, roomSlug });
       }
     }
   }

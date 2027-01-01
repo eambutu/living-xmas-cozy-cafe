@@ -3,7 +3,7 @@ import { POST } from "../src/app/api/github/intake/route";
 import { repoUrl } from "../src/sdk/worldFeed";
 
 export const prompt = "Let guests fold paper cranes by the fireplace.";
-export const privacyNote = "Ideas are public. Don’t include your name, email address or phone number.";
+export const privacyNote = "Ideas and your current room are public. Don’t include your name, email address or phone number.";
 export const issue = {
   state: "open", number: 123, title: "Visitor idea (cozy) — " + prompt,
   labels: [{ name: "intake" }], updated_at: "2026-12-20T18:00:00Z",

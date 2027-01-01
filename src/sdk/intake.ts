@@ -67,6 +67,15 @@ export function prompterName(requester: string | undefined, author?: string) {
   if (login && publicHandle.test(login) && /\p{L}/u.test(login) && !/^(guest|ghost)$/i.test(login)) return login;
 }
 
+export function prompterRoom(requester: string | undefined): string | undefined {
+  if (!requester) return undefined;
+  const fields = requester.split(" · ");
+  if (fields.length < 3 || fields.length > 4) return undefined;
+  const room = fields[1].trim();
+  if (!room || room === "unknown" || !publicRoom.test(room)) return undefined;
+  return room;
+}
+
 export function prompterKey(name: string) {
   return "name:" + name.toLowerCase();
 }
@@ -83,4 +92,4 @@ export interface Idea {
 
 export type Receipt =
   | { mode: "prefill"; fallbackUrl: string; bodyToCopy?: string }
-  | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; pulse?: string; postedAs?: string; hideIdeaPreview?: boolean };
+  | { mode: "created"; number: number; issueUrl: string; queued: boolean; author: string; snippet: string; roomSlug?: string; pulse?: string; postedAs?: string; hideIdeaPreview?: boolean };
