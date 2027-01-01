@@ -707,7 +707,7 @@ test("touch bump brings both paws into view and a jump returns to eye level", as
   await page.routeWebSocket("**/parties/cozy-room-server/**", socket => socket.close());
   await enter(page, -1.8, -0.5, "Hot Cocoa");
   await page.getByRole("button", { name: "Menu", exact: true }).tap();
-  await page.getByRole("button", { name: "First-person view" }).tap();
+  await page.getByRole("switch", { name: "First-person view", exact: true }).tap();
   await page.waitForFunction((y) => window.cafeCamera.position.y === y, standingEyeLevel);
   await pauseBeforeWalking(page);
   const controls = page.getByRole("group", { name: "Volleyball controls" });
