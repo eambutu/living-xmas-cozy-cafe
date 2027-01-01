@@ -177,7 +177,7 @@ function GuestbookMesh() {
 }
 
 function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
-  const { selfId, selfPlayer } = useWorld();
+  const { selfId, selfPlayer, serverNow } = useWorld();
   const guestbook = usePersistentState<GuestbookState>(
     NAMESPACE,
     STATE_KEY,
@@ -277,7 +277,8 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       nameInput.trim().slice(0, MAX_NAME_LENGTH) ||
       selfPlayer.name.slice(0, MAX_NAME_LENGTH) ||
       "Winter Traveler";
-    const now = Date.now();
+    // The server dates pages with its clock, so compare cooldowns on synced time.
+    const now = serverNow();
     const nextEntry = {
       id: `${now}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,
       authorId: guestbookAuthorId(selfId),
