@@ -86,7 +86,7 @@ export function useTapToWalk({
 
   const onWalk = (spot: Vec3, gesture: "tap" | "double-click") => {
     if (!walkToFloor(spot)) return false;
-    if (gesture === "double-click" && !hasWalkedByMouse()) {
+    if (gesture === "double-click" && !walkedThisVisit) {
       setWalkHint(null);
       walkedThisVisit = true;
       try {

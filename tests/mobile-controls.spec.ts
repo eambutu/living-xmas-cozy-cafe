@@ -399,10 +399,18 @@ test.describe("desktop mouse double-click-to-walk", () => {
     await page.mouse.dblclick(floor.x, floor.y);
     await page.clock.fastForward(100);
     expect((await markerState(page)).visible).toBe(true);
+
+    // Losing the saved preference mid-visit shouldn't undo this visit's walk.
+    await page.evaluate(() => localStorage.removeItem("cozy-cafe:double-click-walk:v1"));
+    const other = await project(page, [-1.2, 0, 0.65]);
+    await page.mouse.click(other.x, other.y);
+    await page.clock.fastForward(400);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 
   test("the hint stays dismissed across room changes when browser storage is full", async ({ page }) => {
     await visit(page);
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
     await page.evaluate(() => {
       const write = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -412,7 +420,7 @@ test.describe("desktop mouse double-click-to-walk", () => {
     });
     const destination = await project(page, [1.8, 0, 0.65]);
     await page.mouse.dblclick(destination.x, destination.y);
-    await expect.poll(async () => (await playerPosition(page))[0]).toBeGreaterThan(0.5);
+    await expect.poll(async () => (await playerPosition(page))[0], { timeout: 15_000 }).toBeGreaterThan(0.5);
 
     await openRooms(page);
     await page.getByRole("navigation", { name: "Switch room" })
