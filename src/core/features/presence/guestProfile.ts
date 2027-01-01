@@ -28,16 +28,17 @@ function readStored(): Record<string, unknown> {
 
 type VisitorIdentity = { visitorId: string; visitorToken: string };
 
-// Kept for this page when storage is blocked, so room changes keep the identity.
+// The latest pair the room issued. It wins over storage, which may be blocked or stale.
 let sessionIdentity: VisitorIdentity | null = null;
 
 // The room signs the visitorId it accepts. Only that pair is sent back on join.
 export function readVisitorIdentity(): VisitorIdentity | null {
+  if (sessionIdentity) return sessionIdentity;
   const { visitorId, visitorToken } = readStored();
   return typeof visitorId === "string" && UUID_RE.test(visitorId) &&
     typeof visitorToken === "string" && VISITOR_TOKEN_RE.test(visitorToken)
     ? { visitorId, visitorToken }
-    : sessionIdentity;
+    : null;
 }
 
 export function saveVisitorIdentity(visitorId: string, visitorToken: string) {
