@@ -223,12 +223,6 @@ jobs:
               return true;
             });
 
-            if (priorityPr) {
-              candidates.sort((a, b) =>
-                a.number === priorityPr ? -1 : b.number === priorityPr ? 1 : 0,
-              );
-            }
-
             if (candidates.length === 0) {
               core.info("Merge train queue is empty — nothing to verify or merge.");
               core.setOutput("batch_size", "0");
@@ -451,6 +445,7 @@ jobs:
                 number: pr.number,
                 headRefOid: pr.headRefOid,
                 hasReadyLabel,
+                labels: [...labels],
                 docsOnly,
                 touchesCiImage,
                 touchesGate,
@@ -467,12 +462,15 @@ jobs:
               return;
             }
 
-            let selection = selectBatch(eligible, { batchPrs: requestedBatchPrs });
+            let selection = selectBatch(eligible, {
+              batchPrs: requestedBatchPrs,
+              priorityPr,
+            });
             if (requestedBatchPrs.length > 0 && selection.batch.length === 0) {
               core.info(
                 `Requested bisection PRs (${requestedBatchPrs.join(",")}) are no longer eligible — falling back to normal batch selection.`,
               );
-              selection = selectBatch(eligible);
+              selection = selectBatch(eligible, { priorityPr });
             }
 
             const mainRef = await github.rest.git.getRef({
