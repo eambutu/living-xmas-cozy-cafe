@@ -1071,6 +1071,9 @@ for (const mobile of [false, true]) {
       await page.goto("/?open=world-feed");
       await expect(task.getByRole("button")).toHaveCount(1);
       await checkLinked(6);
+      const queueNote = sheet.locator("section[data-stage='Queued'] header p");
+      await expect(queueNote).toBeVisible();
+      await expect(queueNote).toContainText(/builders are busy.*same area.*health checks pause the queue/);
       await expect(sheet.getByRole("heading", { name: "Declined · 1" })).toBeVisible();
       await expect(sheet.getByRole("link", { name: "Issue #99", exact: true })).toHaveAttribute("href", repoUrl + "/issues/99");
       await expect(sheet.getByRole("link", { name: /^PR #202/ })).toHaveAttribute("href", feed.pulls[1].url);

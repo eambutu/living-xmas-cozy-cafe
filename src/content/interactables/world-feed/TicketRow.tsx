@@ -2,14 +2,14 @@ import { declineCopy, repoUrl, type Change, type RoadmapItem, type useGitHubAuth
 import { CommentComposer } from "./CommentComposer";
 import { DeclineDecision } from "./DeclineReason";
 import { TaskRow } from "./TaskList";
-import { contributorName, dispatchSummary, factory, pullLabel, type Feed, type Stage } from "./factory";
+import { contributorName, dispatchSummary, factory, pullLabel, readyNote, type Feed, type Stage } from "./factory";
 
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export const stageDescriptions: Record<Stage, string> = {
   Intake: "The Factory reviews new ideas. Only reply if asked.",
   Blocked: "Waiting on dependencies",
-  Queued: "Ready for an agent",
+  Queued: readyNote,
   Building: "Work underway or in draft",
   "Open PR": "Open the pull request for the latest checks",
   "Checks pending": "Checks queued or running",

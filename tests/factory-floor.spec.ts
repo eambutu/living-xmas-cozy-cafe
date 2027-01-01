@@ -705,6 +705,8 @@ test.describe("factory floor on a phone", () => {
     expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: "smoke-screenshots/factory-phone.png" });
     await sheet.getByRole("combobox").selectOption("ready");
+    await expect(sheet.getByRole("paragraph").filter({ hasText: "Ready ideas may wait if builders are busy" })).toBeVisible();
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(sheet.getByRole("link", { name: /Rooftop garden/ })).toBeVisible();
     await sheet.getByRole("button", { name: "Close" }).tap();
     await expect(sheet).toBeHidden();
