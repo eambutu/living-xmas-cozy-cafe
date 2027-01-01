@@ -491,6 +491,8 @@ export function useProximityVoice({
 
   const closePeer = useCallback((peerId: string) => {
     earlyIceRef.current.delete(peerId);
+    // A closed peer must re-qualify at VOICE_HEARING_RADIUS before it can be offered again.
+    inRangePeersRef.current.delete(peerId);
     const entry = peersRef.current.get(peerId);
     if (!entry) return;
     peersRef.current.delete(peerId);
@@ -1165,8 +1167,6 @@ export function useProximityVoice({
         }
         // Never answer (and attach our mic to) an offer from a guest outside voice range.
         if (!isWithinVoiceRange(avatarDistance(selfPlayerRef.current.position, sender.position), true)) return;
-        // Keep an accepted peer under hysteresis so range disagreement cannot strand the offerer.
-        inRangePeersRef.current.add(from);
         const existing = peersRef.current.get(from);
         let preservedIce: VoiceIceCandidate[] = [];
         if (existing) {
@@ -1194,6 +1194,8 @@ export function useProximityVoice({
             return;
           }
         }
+        // Keep an accepted peer under hysteresis so range disagreement cannot strand the offerer.
+        inRangePeersRef.current.add(from);
         const entry = getOrCreatePeer(from);
         if (!entry) return;
         for (const candidate of preservedIce) {
