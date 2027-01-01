@@ -37,6 +37,8 @@ export interface Change {
   author: string;
   /** Keep authorship for Mine, but don't credit automated or screened accounts. */
   hideAuthor?: boolean;
+  /** Screened prompter display name inherited from a linked issue. */
+  prompter?: string;
   hideIdeaPreview?: boolean;
   updatedAt: string;
   url: string;

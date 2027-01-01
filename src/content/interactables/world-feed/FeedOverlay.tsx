@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   MenuSheet, MenuTabs, useBookmarkedIssues, useFactoryNetwork, useGitHubAuth,
-  useSubmittedIssues, useWorldFeed, type InteractableOverlayProps,
+  usePrompters, useSubmittedIssues, useWorldFeed, type InteractableOverlayProps,
 } from "@sdk";
 import { AgentNetwork } from "./AgentNetwork";
 import { FactoryMap } from "./FactoryMap";
 import { FeedToolbar } from "./FeedControls";
 import { FeedTaskBody } from "./FeedTaskBody";
-import { contributors, factory, feedSource, filterLanes, matchesMissingIssue, searchTokens, stages, type Stage } from "./factory";
+import { contributors, factory, feedSource, filterLanes, issueIndex, matchesMissingIssue, searchTokens, stages, type Stage } from "./factory";
 import {
   feedTabs, initialContributorSelection, networkMatches, parseReceiptIssue,
   resolveVisibleTab, selectFeedTab, useFeedTab,
@@ -26,6 +26,7 @@ function sizeFeedBacking(activity: HTMLDivElement | null) {
 
 export function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOverlayProps) {
   const feed = useWorldFeed();
+  const prompters = usePrompters();
   const githubAuth = useGitHubAuth();
   const bookmarks = useSubmittedIssues();
   const issue = parseReceiptIssue(section);
@@ -40,7 +41,8 @@ export function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOv
   const [showMap, setShowMap] = useState(false);
   const showNetwork = tab === feedTabs[2];
   const network = useFactoryNetwork(showNetwork && !showMap);
-  const people = contributors(feed, showNetwork ? network : undefined);
+  const people = contributors(feed, showNetwork ? network : undefined, prompters);
+  const issuesByNumber = issueIndex(feed);
   const person = mine || contributor === "all" ? undefined : contributor;
   const personLabel = people.find(([key]) => key === person)?.[1];
   // Keep the receipt reachable even if the browser couldn't save its bookmark.
@@ -60,7 +62,7 @@ export function FeedOverlay({ onClose, section, openIdeaIntake }: InteractableOv
   const shown: readonly Stage[] = focus ? [focus] : stages;
   const hasQuery = searchTokens(query).length > 0;
   const filteredLanes = filterLanes(lanes, {
-    query, hours, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues,
+    query, hours, linkedPulls, receiptNumber, contributor: person, sampleIssues: feed.sampleIssues, issuesByNumber,
   });
   const filteredMissing = hours ? [] : missing.filter(id => receiptNumber ? id === receiptNumber : matchesMissingIssue(id, query));
   const shownCount = shown.reduce((sum, stage) => sum + filteredLanes[stage].length, 0);

@@ -2,7 +2,7 @@ import { cleanIdeaTitle, declineCopy, FeedByline, repoUrl, type Change, type Roa
 import { CommentComposer } from "./CommentComposer";
 import { DeclineDecision } from "./DeclineReason";
 import { TaskRow } from "./TaskList";
-import { contributorName, dispatchSummary, factory, pullLabel, readyNote, type Feed, type Stage } from "./factory";
+import { contributorName, dispatchSummary, factory, issueIndex, linkedPrompterName, pullLabel, readyNote, type Feed, type Stage } from "./factory";
 
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -33,7 +33,9 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
 }) {
   const issue = "area" in item;
   const sample = issue && feed.sampleIssues;
-  const name = contributorName(item);
+  const issuesByNumber = issueIndex(feed);
+  const name = contributorName(item, issuesByNumber);
+  const requested = issue || Boolean(linkedPrompterName(item, issuesByNumber));
   const prs = issue && !sample ? (linkedPulls.get(item.number) ?? []) : [];
   const commentTargets = auth.configured && !(issue ? sample : feed.samplePulls)
     ? [item, ...prs].filter(target => target.state === "open") : [];
@@ -60,7 +62,7 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
       {sample && <span> · Sample issue</span>}
       {station && archive && <span> · Archive</span>}
       {station && !sample && !archive && <FeedByline item={item} />}
-      {!station && !sample && name && <span> · {issue ? "Requested by: " : "@"}{name}</span>}
+      {!station && !sample && name && <span> · {requested ? "Requested by: " : "@"}{name}</span>}
       {!station && issue && !sample && item.state === "open" && !prs.length && !dispatch && (
         <span> · {feed.samplePulls ? "Only archived PRs in this feed" : "No linked PR in this feed"}</span>
       )}

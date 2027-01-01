@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { BackSide } from "three";
 import { cleanIdeaTitle, paint, usePainting, useWorldFeed } from "@sdk";
 import { wallActivity, type ActivityStage } from "./activity";
-import { contributorName, feedSource, stages, type Feed, type Stage } from "./factory";
+import { contributorName, feedSource, issueIndex, linkedPrompterName, stages, type Feed, type Stage } from "./factory";
 import { clipTitle } from "./SideMonitor";
 
 export const WALL_RADIUS = 9;
@@ -75,6 +75,7 @@ function display(feed: Feed) {
       c.font = "bold 44px sans-serif";
       c.fillText("Waiting for the next stage change", 54, 320);
     }
+    const issuesByNumber = issueIndex(feed);
     rows.forEach(({ item, stage, at }, i) => {
       const y = 146 + i * 110;
       const color = stageColors[stage];
@@ -101,12 +102,13 @@ function display(feed: Feed) {
       c.fillText(clipTitle(c, cleanIdeaTitle(item.title), 880), 625, y + 50);
       c.font = "30px monospace";
       c.fillStyle = "#aedaf3";
-      const name = contributorName(item);
+      const name = contributorName(item, issuesByNumber);
+      const requested = "area" in item || Boolean(linkedPrompterName(item, issuesByNumber));
       const detail = "area" in item
         ? "Issue #" + item.number + " · " + item.area
           + (name ? " · Requested by: " + name : "")
           + item.dependsOn.filter(id => dependencies.get(id) !== "done").map(id => "   ← #" + id).join("")
-        : "PR #" + item.number + (name ? " · @" + name : "");
+        : "PR #" + item.number + (name ? (requested ? " · Requested by: " : " · @") + name : "");
       c.fillText(clipTitle(c, detail, 880), 625, y + 89);
     });
   });

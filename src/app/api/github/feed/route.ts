@@ -1,6 +1,6 @@
 import { classifyDecline } from "@/sdk/declineReason";
 import { repository, sampleFeed, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
-import { addCheckHistory, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseDispatchStatus, parseFactoryNetwork, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
+import { addCheckHistory, addPullPrompters, addStageChanges, isTriage, needsAttentionLabel, parseComment, parseDecisionNote, parseDispatchStatus, parseFactoryNetwork, parseHealth, parseIssue, parsePrompters, parsePull, parseRecentCi, parseRegressionAlert, parseTriageNoteWithFull, parseTrustedQuestion, pullChecks, regressionCheckLabel } from "./parse";
 import { feedCache, type CachedEtag, type CachedIssue } from "./cache";
 import { loadIntakeSafety } from "./intakeSafety";
 import { invalidateInstallationToken, readGitHubAppConfig, resolveFeedToken } from "../intake/auth";
@@ -300,6 +300,7 @@ async function load(): Promise<WorldFeed> {
     loadIntakeSafety().catch(() => null),
   ]);
   const pulls = pullData?.pulls;
+  addPullPrompters(issues ?? [], pulls ?? []);
   addStageChanges(issues ?? [], pulls ?? [], events);
   return {
     health,
