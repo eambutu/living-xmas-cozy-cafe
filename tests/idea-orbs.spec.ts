@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { formatIdeaAge, outcomeKey, placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { getRoomOrbPositions, saveRoomOrbPositions } from "../src/core/features/idea-orbs/orbPositions";
 import { buildFloor, canStand } from "../src/core/floor";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { sampleFeed } from "../src/sdk/worldFeed";
@@ -176,6 +177,21 @@ test("placeIdeas keeps previously anchored orbs in place across additions, remov
   expect(recovered).toHaveLength(1);
   expect(canStand(recovered[0].position, floor)).toBe(true);
   expect(recovered[0].position).not.toEqual([999, 0.045, 999]);
+
+  // Saving a lower-numbered anchor when 64 higher-numbered anchors exist evicts
+  // the oldest-saved entry rather than the newly saved lower-numbered anchor.
+  const roomKey = "eviction-test-room";
+  const initialBatch = Array.from({ length: 64 }, (_, i) => ({
+    idea: { number: 100 + i },
+    position: [i * 0.1, 0.045, 0] as [number, number, number],
+  }));
+  saveRoomOrbPositions(roomKey, initialBatch);
+  saveRoomOrbPositions(roomKey, [{ idea: { number: 5 }, position: [1.5, 0.045, -1.5] }]);
+  const stored = getRoomOrbPositions(roomKey);
+  expect(stored.size).toBe(64);
+  expect(stored.get(5)).toEqual([1.5, 0.045, -1.5]);
+  expect(stored.has(100)).toBe(false);
+  expect(stored.has(101)).toBe(true);
 });
 
 test("parseIssue exposes screened full idea text and hides edited body spam beyond the title snippet", () => {
