@@ -126,7 +126,7 @@ const trustedLinkDest = new RegExp(`^https://(?:github\\.com/${escapedRepo}(?:/|
 const trustedRepoThreadUrl = new RegExp(`https://github\\.com/${escapedRepo}/(?:issues|pull)/(\\d+)(?:[/?#][\\w./#?&=%-]*)?`, "gi");
 const trustedRepoSubpathUrl = new RegExp(`https://github\\.com/${escapedRepo}/`, "gi");
 const trustedRepoRootUrl = new RegExp(`https://github\\.com/${escapedRepo}(?=$|[\\s)\\]])`, "gi");
-const externalCodeDomain = /\b[a-z0-9-]{2,}\.(?:com|net|org|io|co|app|dev|ai|gg|xyz|shop|club|site|online|info|biz|me|tv|cc|ru|cn|uk|de|fr|jp|edu|gov|ly|to|sh|link|click|top|vip|pro|store|tech|cloud|xn--[a-z0-9-]{2,})\b/i;
+const externalCodeDomain = /\b[a-z0-9-]{2,}\.(com|net|org|io|co|app|dev|ai|gg|xyz|shop|club|site|online|info|biz|me|tv|cc|ru|cn|uk|de|fr|jp|edu|gov|ly|to|link|click|top|vip|pro|store|tech|cloud|xn--[a-z0-9-]{2,})\b/gi;
 
 function sanitizeTrustedCommentSource(text: string): string {
   return text
@@ -145,7 +145,9 @@ function stripInlineCode(text: string): string {
 
 function hasExternalCodeDomain(text: string): boolean {
   for (const match of text.matchAll(/`([^`]+)`/g)) {
-    if (externalCodeDomain.test(fold(match[1]))) return true;
+    for (const [, tld] of fold(match[1]).matchAll(externalCodeDomain)) {
+      if (!fileExtensions.has(tld)) return true;
+    }
   }
   return false;
 }
