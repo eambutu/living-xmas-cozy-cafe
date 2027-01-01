@@ -4,6 +4,7 @@ export type Feed = ReturnType<typeof useWorldFeed>;
 const active = ["Needs Fix", "Checks pending", "Open PR", "Building", "Ready / In Review"] as const;
 export const stages = ["Intake", "Declined", "Blocked", "Queued", "Building", "Open PR", "Checks pending", "Needs Fix", "Ready / In Review", "Shipped"] as const;
 export type Stage = typeof stages[number];
+export const readyNote = "Ready ideas may wait if builders are busy, another task affects the same area, or health checks pause the queue.";
 
 export function feedSource(feed: Feed) {
   if (feed.sampleIssues && feed.samplePulls) return "Sample archive";
