@@ -9,7 +9,7 @@ import {
 import { parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
-import { project } from "./world";
+import { pauseBeforeWalking, project } from "./world";
 
 const garden = { ...sampleFeed.issues[0], title: "Garden lanterns", area: "Rooms" as const,
   number: 101, author: "Ivy", status: "Queued" as const, dependsOn: [], updatedAt: "2026-12-20T12:00:00Z" };
@@ -1104,7 +1104,8 @@ for (const mobile of [false, true]) {
     });
 
     test("time range filters stage counts and recent activity alongside other filters", async ({ page }) => {
-      await page.clock.install({ time: new Date("2026-12-22T12:30:00Z") });
+      const start = Date.parse("2026-12-22T12:30:00Z");
+      await page.clock.install({ time: start });
       const issues = contributorFeed.issues.map(item => item.number === 102
         ? { ...item, updatedAt: "2026-12-22T06:00:00Z" } : item);
       await page.route("**/api/github/feed", route => route.fulfill({ json: { ...contributorFeed, issues } }));
@@ -1112,7 +1113,12 @@ for (const mobile of [false, true]) {
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const range = sheet.getByRole("combobox", { name: "Time range" });
       const rows = sheet.getByRole("article");
-      await expect(rows).toHaveCount(3);
+      await expect(rows).toHaveCount(3, { timeout: 15_000 });
+      // Pause fake timers before screenshot/interactions so unthrottled 16ms rAF
+      // callbacks do not queue behind SwiftShader and stall fastForward().
+      await page.clock.setFixedTime(start);
+      await page.clock.pauseAt(start);
+      await page.clock.setSystemTime(start);
       await expect(range.locator("option:checked")).toHaveText("All time");
       expect((await range.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       if (mobile) {
@@ -1151,7 +1157,8 @@ for (const mobile of [false, true]) {
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
       const person = sheet.getByRole("combobox", { name: "Contributor" });
       const view = sheet.getByRole("combobox", { name: "View" });
-      await expect(sheet.getByRole("article")).toHaveCount(4);
+      await expect(sheet.getByRole("article")).toHaveCount(4, { timeout: 15_000 });
+      await pauseBeforeWalking(page);
       const top = (await person.boundingBox())!.y;
       const viewTop = (await view.boundingBox())!.y;
       if (mobile) {
