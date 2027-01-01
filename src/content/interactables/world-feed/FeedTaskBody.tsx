@@ -1,4 +1,3 @@
-import type { RefObject } from "react";
 import type { Change, RoadmapItem, useGitHubAuth } from "@sdk";
 import { TaskRow, TaskSection } from "./TaskList";
 import { stageDescriptions, Ticket } from "./TicketRow";
@@ -6,9 +5,6 @@ import { factory, recentActivity, type Feed, type Stage } from "./factory";
 import { feedTabs, searchStatusText, type FeedTab } from "./feedView";
 
 export function FeedTaskBody({
-  searchRef,
-  query,
-  onQueryChange,
   onClearSearch,
   hasQuery,
   focus,
@@ -29,9 +25,6 @@ export function FeedTaskBody({
   feed,
   githubAuth,
 }: {
-  searchRef: RefObject<HTMLInputElement | null>;
-  query: string;
-  onQueryChange: (query: string) => void;
   onClearSearch: () => void;
   hasQuery: boolean;
   focus?: Stage;
@@ -68,22 +61,6 @@ export function FeedTaskBody({
 
   return (
     <>
-      <div className="factory-search menu-bar" role="search">
-        <input
-          ref={searchRef}
-          type="search"
-          aria-label="Search factory tasks"
-          placeholder="Title, #number or author…"
-          value={query}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          onChange={event => onQueryChange(event.target.value)}
-        />
-        {query && (
-          <button type="button" className="menu-key" onClick={onClearSearch}>Clear</button>
-        )}
-      </div>
       <p className="factory-search-status menu-note" role="status" aria-live="polite">
         {searchStatusText({ hasQuery, focus, totalVisible, totalAcrossStages })}
       </p>

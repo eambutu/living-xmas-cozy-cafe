@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { refreshNow, useWorldFeedStatus, type Change, type InteractableOverlayProps, type RoadmapItem, type WorldFeedScope, type useGitHubAuth } from "@sdk";
-import { ProposeIdea } from "./CommentComposer";
+import { useEffect, useState, type RefObject } from "react";
+import { refreshNow, useWorldFeedStatus, type Change, type RoadmapItem, type WorldFeedScope, type useGitHubAuth } from "@sdk";
 import { stages, type Stage } from "./factory";
 import { feedTabs, type FeedTab } from "./feedView";
 
@@ -43,8 +42,33 @@ export function FeedRefreshControl({ scope = "feed" }: { scope?: WorldFeedScope 
         aria-label={refreshing ? "Refreshing feed" : "Refresh feed"}
         onClick={() => { void refreshNow(); }}
       >
-        {refreshing ? "Refreshing…" : "Refresh"}
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 4v6h-6M21 10a9 9 0 1 0-2 8" />
+        </svg>
+        <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
       </button>
+    </div>
+  );
+}
+
+function FeedPicker<T extends string | number>({ id, label, value, options, onSelect }: {
+  id: string;
+  label: string;
+  value: T;
+  options: [T, string][];
+  onSelect: (value: T, label: string) => void;
+}) {
+  return (
+    <div>
+      <label htmlFor={id}>{label}</label>
+      <div className="factory-select">
+        <select id={id} value={value} onChange={({ currentTarget }) => onSelect(...options[currentTarget.selectedIndex])}>
+          {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+        </select>
+        {/* Let the current value wrap without replacing the native picker. */}
+        <span aria-hidden="true">{options.find(([key]) => key === value)?.[1]}</span>
+      </div>
     </div>
   );
 }
@@ -69,7 +93,10 @@ export function FeedToolbar({
   mine,
   temporary,
   githubAuth,
-  openIdeaIntake,
+  searchRef,
+  query,
+  onQueryChange,
+  onClearSearch,
 }: {
   tab: FeedTab;
   onSelectTab: (tab: FeedTab) => void;
@@ -90,74 +117,61 @@ export function FeedToolbar({
   mine: boolean;
   temporary: boolean;
   githubAuth: ReturnType<typeof useGitHubAuth>;
-  openIdeaIntake?: InteractableOverlayProps["openIdeaIntake"];
+  searchRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  onQueryChange: (query: string) => void;
+  onClearSearch: () => void;
 }) {
   return (
     <>
-      <div className="factory-tools">
-        <div className="factory-filters" role="group" aria-label="World feed">
-          <div>
-            <label htmlFor="factory-view">View</label>
-            <div className="factory-select">
-              <select id="factory-view" value={tab} onChange={event => {
-                onSelectTab(feedTabs[event.target.selectedIndex]);
-              }}>
-                {feedTabs.map(name => <option key={name}>{name}</option>)}
-              </select>
+      <div className="factory-filters" role="group" aria-label="World feed">
+        <FeedPicker id="factory-view" label="View" value={tab} onSelect={onSelectTab}
+          options={feedTabs.map(name => [name, name])} />
+        <FeedPicker id="factory-contributor" label="Contributor" value={contributor}
+          onSelect={(value, label) => onSelectContributor({ value, label })}
+          options={[
+            ["all", "All contributors"],
+            ["mine", `Mine (${activeCount} active)`],
+            ...(person && !personLabel ? [[person, selectionLabel] as [string, string]] : []),
+            ...people,
+          ]} />
+        {!showNetwork && <>
+          <FeedPicker id="factory-time-range" label="Time range" value={hours} onSelect={onSelectHours}
+            options={[[0, "All time"], [24, "Last 24 hours"], [1, "Last hour"]]} />
+          <FeedPicker<Stage | ""> id="factory-stage" label="Stage" value={focus ?? ""}
+            onSelect={stage => onSelectFocus(stage || undefined)}
+            options={[
+              ["", `All stages (${totalAcrossStages})`],
+              ...stages.map((stage): [Stage, string] => [stage, `${stage} (${filteredLanes[stage].length})`]),
+            ]} />
+          <div className="factory-search" role="search">
+            <label htmlFor="factory-search">Search</label>
+            <div className="menu-bar">
+              <input
+                id="factory-search"
+                ref={searchRef}
+                type="search"
+                aria-label="Search factory tasks"
+                placeholder="Search title, # or author…"
+                value={query}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                onChange={event => onQueryChange(event.target.value)}
+              />
+              {query && <button type="button" className="menu-key" onClick={onClearSearch}>Clear</button>}
             </div>
           </div>
-          <div>
-            <label htmlFor="factory-contributor">Contributor</label>
-            <div className="factory-select">
-              <select id="factory-contributor" value={contributor} onChange={({ currentTarget }) => {
-                onSelectContributor({ value: currentTarget.value, label: currentTarget.selectedOptions[0].label });
-              }}>
-                <option value="all">All contributors</option>
-                <option value="mine">Mine ({activeCount} active)</option>
-                {person && !personLabel && <option value={person}>{selectionLabel}</option>}
-                {people.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-              </select>
-              {/* Native selects can't wrap long names. Keep the picker as the only hit target. */}
-              {person && <span aria-hidden="true">{personLabel ?? selectionLabel}</span>}
-            </div>
-          </div>
-          {!showNetwork && <>
-            <div>
-              <label htmlFor="factory-time-range">Time range</label>
-              <div className="factory-select">
-                <select id="factory-time-range" value={hours} onChange={event => onSelectHours(Number(event.currentTarget.value))}>
-                  <option value={0}>All time</option>
-                  <option value={24}>Last 24 hours</option>
-                  <option value={1}>Last hour</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label htmlFor="factory-stage">Stage</label>
-              <div className="factory-select">
-                <select id="factory-stage" value={focus ?? ""} onChange={({ currentTarget }) => {
-                  onSelectFocus(stages.find(stage => stage === currentTarget.value));
-                }}>
-                  <option value="">All stages ({totalAcrossStages})</option>
-                  {stages.map(stage => (
-                    <option key={stage} value={stage}>{stage} ({filteredLanes[stage].length})</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </>}
-        </div>
-        {mine && (
-          <span className="factory-save-status">
-            {temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}
-          </span>
-        )}
-        <FeedRefreshControl scope={showNetwork ? "network" : "feed"} />
-        {openIdeaIntake && <ProposeIdea open={openIdeaIntake} />}
+        </>}
       </div>
+      {mine && (
+        <p className="factory-save-status menu-note">
+          {temporary ? "Not saved on this browser" : githubAuth.signedIn ? "Your GitHub tasks & bookmarks" : "Saved on this browser"}
+        </p>
+      )}
       {githubAuth.configured && !githubAuth.signedIn && (
         <div className="factory-auth-bar" data-testid="world-feed-github-auth">
-          <span className="menu-note">Sign in to submit ideas and comment on open issues and PRs as yourself</span>
+          <span className="menu-note">Post ideas and comments as yourself</span>
           <button type="button" className="menu-key" onClick={() => githubAuth.signIn("/?open=world-feed")}>
             Sign in with GitHub
           </button>
