@@ -593,10 +593,24 @@ jobs:
         with:
           version: 10
 
+      # Batch jobs run unmerged PR code, so caches are restore-only: nothing they
+      # touch is saved back into main's cache scope for trusted workflows.
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm store (restore-only)
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: merge-train-pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            node-cache-${{ runner.os }}-x64-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+            node-cache-${{ runner.os }}-x64-pnpm-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -605,14 +619,13 @@ jobs:
         id: verify-step
         run: pnpm verify
 
-      - name: Cache Next.js build
+      - name: Restore Next.js build cache (restore-only)
         if: steps.select-specs.outputs.non_runtime_only != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: .next/cache
-          key: nextjs-train-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
+          key: merge-train-nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
           restore-keys: |
-            nextjs-train-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             nextjs-${{ runner.os }}-
 
@@ -711,15 +724,30 @@ jobs:
         if: needs.select-batch.outputs.ci_image == ''
         with:
           node-version: 22
-          cache: pnpm
 
-      - name: Cache pnpm store (container)
+      - name: Locate pnpm store
+        if: needs.select-batch.outputs.ci_image == ''
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pnpm store (restore-only)
+        if: needs.select-batch.outputs.ci_image == ''
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: merge-train-pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            node-cache-${{ runner.os }}-x64-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+            node-cache-${{ runner.os }}-x64-pnpm-
+
+      - name: Restore pnpm store (container, restore-only)
         if: needs.select-batch.outputs.ci_image != ''
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: /pnpm-store
-          key: pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: merge-train-pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
+            pnpm-container-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
             pnpm-container-${{ runner.os }}-
 
       - name: Install dependencies
@@ -730,13 +758,15 @@ jobs:
         id: pw-version
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright Chromium Headless Shell
+      - name: Restore Playwright Chromium Headless Shell (restore-only)
         if: needs.select-batch.outputs.ci_image == ''
         id: pw-cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+          key: merge-train-playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+          restore-keys: |
+            playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
 
       - name: Check pre-baked Playwright Chromium Headless Shell
         if: needs.select-batch.outputs.ci_image != ''
@@ -744,7 +774,7 @@ jobs:
         run: node scripts/check-playwright-browser.mjs
 
       - name: Install Playwright Chromium Headless Shell
-        if: (needs.select-batch.outputs.ci_image == '' && steps.pw-cache.outputs.cache-hit != 'true') || (needs.select-batch.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
+        if: (needs.select-batch.outputs.ci_image == '' && steps.pw-cache.outputs.cache-matched-key == '') || (needs.select-batch.outputs.ci_image != '' && steps.pw-baked.outputs.installed != 'true')
         run: pnpm exec playwright install chromium --only-shell
 
       - name: Batch-scoped Playwright smoke verification

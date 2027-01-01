@@ -556,3 +556,18 @@ test("GATE_PATH_RE covers workflows and scripts only", () => {
   assert.ok(GATE_PATH_RE.test("scripts/run-smoke-shard.mjs"));
   assert.ok(!GATE_PATH_RE.test("src/core/PlayerAvatar.tsx"));
 });
+
+test("merge-train batch jobs restore caches without saving into trusted scopes", () => {
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const workflow = readFileSync(resolve(repoRoot, ".github", "workflows", "merge-train.yml"), "utf8");
+  for (const name of ["build-batch", "verify-batch"]) {
+    const start = workflow.indexOf(`\n  ${name}:\n`);
+    const rest = workflow.slice(start + 1);
+    const job = rest.slice(0, rest.search(/\n  [a-z-]+:\n/));
+    assert.equal(/uses: actions\/cache@/.test(job), false, `${name} must not save caches`);
+    assert.equal(/cache: pnpm/.test(job), false, `${name} must not let setup-node save the pnpm cache`);
+    const keys = [...job.matchAll(/^\s+key: (\S+)/gm)].map((m) => m[1]);
+    assert.ok(keys.length > 0);
+    for (const key of keys) assert.match(key, /^merge-train-/);
+  }
+});

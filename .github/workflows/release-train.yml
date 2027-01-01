@@ -17,12 +17,10 @@ concurrency:
   group: release-train${{ inputs.skip_tests == true && '-hotfix' || '' }}
   cancel-in-progress: false
 
+# Verification jobs run every merged commit, including auto-merged community
+# content, so only the report-recovery and promote jobs below get write scopes.
 permissions:
-  contents: write
-  actions: write
-  deployments: read
-  issues: write
-  pull-requests: write
+  contents: read
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
@@ -41,6 +39,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Pin candidate main SHA vs production
         id: inspect
@@ -95,6 +94,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         with:
@@ -160,6 +160,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         if: needs.check.outputs.ci_image == ''
@@ -233,6 +234,9 @@ jobs:
     needs: [check, build, full-suite]
     if: always() && !cancelled() && needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true && needs.build.result == 'success' && needs.full-suite.result != 'success'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       failed_shards: ${{ steps.triage.outputs.failed_shards }}
       has_failed_shards: ${{ steps.triage.outputs.has_failed_shards }}
@@ -241,6 +245,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -288,6 +293,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.check.outputs.sha }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         if: needs.check.outputs.ci_image == ''
@@ -362,31 +368,23 @@ jobs:
     if: always() && !cancelled() && needs.check.outputs.has_new_commits == 'true' && inputs.skip_tests != true && needs.build.result == 'success' && needs.full-suite.result != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Bisection installs, builds and runs untrusted commits: read-only token,
+    # no persisted credentials, no App token, and restore-only caches.
+    permissions:
+      actions: read
+      contents: read
     outputs:
       recovered: ${{ steps.evaluate.outputs.recovered }}
       clean_rerun: ${{ steps.evaluate.outputs.clean_rerun }}
       outcome: ${{ steps.bisect.outputs.outcome || steps.evaluate.outputs.outcome }}
       culprit_sha: ${{ steps.bisect.outputs.culprit_sha }}
-      revert_pr_url: ${{ steps.bisect.outputs.revert_pr_url }}
     steps:
-      - name: Mint optional GitHub App token
-        id: app-token
-        env:
-          APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
-        if: env.APP_ID != '' && env.APP_PRIVATE_KEY != ''
-        continue-on-error: true
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
-          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
-
       - name: Checkout pinned candidate SHA
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6
         with:
@@ -395,7 +393,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
 
       - name: Download Pass 1 triage summary
         continue-on-error: true
@@ -411,26 +408,27 @@ jobs:
           pattern: release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-*
           path: artifacts/pass2
 
-      - name: Evaluate rerun results and record flaky specs
+      - name: Evaluate rerun results
         id: evaluate
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
         run: |
           node scripts/release-train-recovery.mjs evaluate-rerun \
             --triage-file=artifacts/triage/pass1-triage.json \
             --pass2-dir=artifacts/pass2 \
             --shard-prefix="release-train-rerun-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}-shard-" \
-            --out=artifacts/rerun-evaluation.json \
-            --candidate-sha="${CANDIDATE_SHA}"
+            --out=artifacts/recovery/rerun-evaluation.json \
+            --candidate-sha="${CANDIDATE_SHA}" \
+            --skip-flaky-issues
 
       - name: Install dependencies for bisection
         if: steps.evaluate.outputs.recovered != 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Cache Next.js build for bisection
+      - name: Restore Next.js build cache for bisection
         if: steps.evaluate.outputs.recovered != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'party/**', 'next.config.ts') }}
@@ -443,10 +441,10 @@ jobs:
         if: steps.evaluate.outputs.recovered != 'true'
         run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright Chromium Headless Shell for bisection
+      - name: Restore Playwright Chromium Headless Shell for bisection
         id: pw-cache
         if: steps.evaluate.outputs.recovered != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
@@ -455,23 +453,99 @@ jobs:
         if: steps.evaluate.outputs.recovered != 'true' && steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install chromium --only-shell
 
-      - name: Bisect repeated failures and open revert PR
+      - name: Bisect repeated failures (no credentials)
         id: bisect
         if: steps.evaluate.outputs.recovered != 'true'
+        env:
+          PROD_SHA: ${{ needs.check.outputs.prod_sha }}
+          CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          node scripts/release-train-recovery.mjs bisect \
+            --eval-file=artifacts/recovery/rerun-evaluation.json \
+            --out=artifacts/recovery/bisect-result.json \
+            --prod-sha="${PROD_SHA}" \
+            --candidate-sha="${CANDIDATE_SHA}"
+
+      - name: Upload recovery results
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-train-recovery-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
+          path: artifacts/recovery/
+          if-no-files-found: error
+          retention-days: 7
+
+  report-recovery:
+    needs: [check, recover]
+    if: always() && !cancelled() && needs.recover.result == 'success'
+    runs-on: ubuntu-latest
+    # Fresh runner after bisection: nothing untrusted is installed or run here.
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      outcome: ${{ steps.report.outputs.outcome }}
+      culprit_sha: ${{ steps.report.outputs.culprit_sha }}
+      revert_pr_url: ${{ steps.report.outputs.revert_pr_url }}
+    steps:
+      - name: Checkout pinned candidate SHA
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Download recovery results
+        uses: actions/download-artifact@v8
+        with:
+          name: release-train-recovery-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
+          path: artifacts/recovery
+
+      - name: Mint optional GitHub App token
+        id: app-token
+        env:
+          APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+        if: env.APP_ID != '' && env.APP_PRIVATE_KEY != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Record flaky specs and open revert PR
+        id: report
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PROD_SHA: ${{ needs.check.outputs.prod_sha }}
           CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
         run: |
-          node scripts/release-train-recovery.mjs bisect-and-revert \
-            --eval-file=artifacts/rerun-evaluation.json \
+          BISECT_FILE=artifacts/recovery/bisect-result.json
+          node scripts/release-train-recovery.mjs report-recovery \
+            --eval-file=artifacts/recovery/rerun-evaluation.json \
+            --bisect-file="${BISECT_FILE}" \
             --prod-sha="${PROD_SHA}" \
             --candidate-sha="${CANDIDATE_SHA}"
 
   promote:
-    needs: [check, build, full-suite, recover]
+    needs: [check, build, full-suite, recover, report-recovery]
     if: always() && !cancelled() && needs.check.result == 'success'
     runs-on: ubuntu-latest
+    # Runs only trusted scripts (no install/build), so it may push production,
+    # dispatch deploys and close obsolete revert PRs.
+    permissions:
+      actions: write
+      contents: write
+      deployments: read
+      issues: write
+      pull-requests: write
     steps:
       - name: Mint optional GitHub App token
         id: app-token
@@ -490,7 +564,7 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: false
 
       - name: Fast-forward production branch to verified SHA
         id: promote
@@ -498,13 +572,14 @@ jobs:
           CANDIDATE_SHA: ${{ needs.check.outputs.sha }}
           HAS_NEW_COMMITS: ${{ needs.check.outputs.has_new_commits }}
           SKIP_TESTS: ${{ inputs.skip_tests == true }}
+          PUSH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           BUILD_RESULT: ${{ needs.build.result }}
           SUITE_RESULT: ${{ needs.full-suite.result }}
           RECOVER_RESULT: ${{ needs.recover.result }}
           RECOVERED: ${{ needs.recover.outputs.recovered }}
-          RECOVERY_OUTCOME: ${{ needs.recover.outputs.outcome }}
-          CULPRIT_SHA: ${{ needs.recover.outputs.culprit_sha }}
-          REVERT_PR_URL: ${{ needs.recover.outputs.revert_pr_url }}
+          RECOVERY_OUTCOME: ${{ needs.report-recovery.outputs.outcome || needs.recover.outputs.outcome }}
+          CULPRIT_SHA: ${{ needs.report-recovery.outputs.culprit_sha || needs.recover.outputs.culprit_sha }}
+          REVERT_PR_URL: ${{ needs.report-recovery.outputs.revert_pr_url }}
         run: |
           git fetch origin production 2>/dev/null || true
           PROD_SHA=$(git rev-parse --verify origin/production 2>/dev/null || echo "")
@@ -546,7 +621,10 @@ jobs:
             exit 1
           fi
 
-          git push origin "$CANDIDATE_SHA:refs/heads/production"
+          PUSH_AUTH=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::$PUSH_AUTH"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $PUSH_AUTH" \
+            push origin "$CANDIDATE_SHA:refs/heads/production"
           echo "promoted=true" >> "$GITHUB_OUTPUT"
           echo "verification_failed=false" >> "$GITHUB_OUTPUT"
           echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"
@@ -641,9 +719,9 @@ jobs:
       - name: Fail job if candidate verification failed
         if: steps.promote.outputs.verification_failed == 'true'
         env:
-          RECOVERY_OUTCOME: ${{ needs.recover.outputs.outcome }}
-          CULPRIT_SHA: ${{ needs.recover.outputs.culprit_sha }}
-          REVERT_PR_URL: ${{ needs.recover.outputs.revert_pr_url }}
+          RECOVERY_OUTCOME: ${{ needs.report-recovery.outputs.outcome || needs.recover.outputs.outcome }}
+          CULPRIT_SHA: ${{ needs.report-recovery.outputs.culprit_sha || needs.recover.outputs.culprit_sha }}
+          REVERT_PR_URL: ${{ needs.report-recovery.outputs.revert_pr_url }}
         run: |
           echo "::error::Production promotion blocked because build or full-suite failed for ${{ needs.check.outputs.sha }} (recovery=${RECOVERY_OUTCOME:-none}, culprit=${CULPRIT_SHA:-none}, revert_pr=${REVERT_PR_URL:-none})."
           exit 1
