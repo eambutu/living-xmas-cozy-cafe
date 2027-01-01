@@ -9,17 +9,29 @@ create table if not exists public.world_state (
   primary key (namespace, key)
 );
 
--- Per-namespace budget: 128 keys and 1 MiB of JSON. Must match
--- MAX_KEYS_PER_NAMESPACE in src/core/supabase-server.ts. The advisory lock
--- serializes concurrent writes to one namespace so the budget cannot be overrun.
+-- Guarded shared keys (guestbook pages and counters) are reserved: they can always
+-- be created and never count toward a namespace budget, so junk keys cannot
+-- lock them out. Must match RESERVED_STATE_KEYS in src/core/supabase-server.ts.
+create or replace function public.world_state_reserved(ns text, k text) returns boolean
+language sql immutable set search_path = public as $$
+  select (ns, k) in (('guestbook', 'entries'), ('cafe-cat', 'stats'), ('bar-counter', 'stats'));
+$$;
+
+-- Per-namespace budget for new keys: 128 keys and 1 MiB of JSON, excluding
+-- reserved keys. Must match MAX_KEYS_PER_NAMESPACE in src/core/supabase-server.ts.
+-- Existing keys always remain updatable (the API caps each value at 16 KiB, so a
+-- full namespace holds at most 128 x 16 KiB). The advisory lock serializes
+-- concurrent creates in one namespace so the budget cannot be overrun.
 create or replace function public.enforce_world_state_quota() returns trigger
 language plpgsql set search_path = public as $$
 declare
   key_count integer;
   namespace_bytes bigint;
 begin
-  -- Never block an update that keeps or shrinks a value, even over budget.
-  if tg_op = 'UPDATE' and octet_length(new.value::text) <= octet_length(old.value::text) then
+  if tg_op = 'UPDATE' and new.namespace = old.namespace and new.key = old.key then
+    return new;
+  end if;
+  if public.world_state_reserved(new.namespace, new.key) then
     return new;
   end if;
   perform pg_advisory_xact_lock(hashtext('world_state:' || new.namespace));
@@ -32,8 +44,9 @@ begin
   select count(*), coalesce(sum(octet_length(value::text)), 0)
     into key_count, namespace_bytes
     from public.world_state
-    where namespace = new.namespace and key <> new.key;
-  if tg_op = 'INSERT' and key_count >= 128 then
+    where namespace = new.namespace and key <> new.key
+      and not public.world_state_reserved(namespace, key);
+  if key_count >= 128 then
     raise exception 'world_state namespace % has reached its key limit', new.namespace
       using errcode = '54000';
   end if;
@@ -42,6 +55,25 @@ begin
       using errcode = '54000';
   end if;
   return new;
+end;
+$$;
+
+-- Reclaim space held by abandoned keys. Reserved keys are never pruned. Operators
+-- can also delete a single key with DELETE /api/state/[namespace]/[key] as the
+-- repository owner.
+create or replace function public.prune_world_state(retention_days integer default 90)
+returns integer
+language plpgsql
+set search_path = public
+as $$
+declare
+  deleted_count integer;
+begin
+  delete from public.world_state
+  where updated_at < now() - make_interval(days => greatest(1, retention_days))
+    and not public.world_state_reserved(namespace, key);
+  get diagnostics deleted_count = row_count;
+  return deleted_count;
 end;
 $$;
 
