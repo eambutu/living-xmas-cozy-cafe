@@ -16,6 +16,7 @@ import {
   openRevertPullRequest,
   bisectChildEnv,
   trustedCulprit,
+  trustedRecoveryReport,
   gitAuthEnv,
   recordFlakySpecIssues,
   recordInconclusiveIssue,
@@ -884,4 +885,33 @@ test("trustedCulprit only accepts first-parent commits between production and th
   assert.equal(trustedCulprit({ status: "culprit_found", culpritSha: "older-main-commit" }, commits), null);
   assert.equal(trustedCulprit({ status: "inconclusive", culpritSha: "b" }, commits), null);
   assert.equal(trustedCulprit(null, commits), null);
+});
+
+test("trustedRecoveryReport keeps only existing spec files, caps issues and trims free text", () => {
+  const exists = (file) => file !== "tests/missing.spec.ts";
+  const flakyOnRerun = [
+    { shard: 1, file: "tests/hud.spec.ts", title: "t".repeat(2000), error: "boom" },
+    { shard: 1, file: "tests/missing.spec.ts", title: "gone", error: "" },
+    { shard: 2, file: "../../etc/passwd", title: "evil", error: "" },
+    { shard: 3, file: "", title: "Shard 3 runner error", error: "oom" },
+    ...Array.from({ length: 30 }, (_, i) => ({ shard: 4, file: `tests/spam-${i}.spec.ts`, title: "x", error: "" })),
+  ];
+  const { evaluation, bisectResult } = trustedRecoveryReport(
+    {
+      evaluation: { outcome: "flaky_recovered", flakyOnRerun, failingSpecs: ["tests/hud.spec.ts", "tests/missing.spec.ts", "tests/../x.spec.ts"] },
+      bisectResult: { status: "culprit_found", culpritSha: "b", failingSpecs: ["tests/hud.spec.ts", "evil"], tested: [{ sha: "b", role: "bisect", outcome: "fail", detail: "d".repeat(900) }] },
+    },
+    exists,
+  );
+  assert.equal(evaluation.outcome, "flaky_recovered");
+  assert.deepEqual(evaluation.failingSpecs, ["tests/hud.spec.ts"]);
+  const files = new Set(evaluation.flakyOnRerun.map((item) => item.file));
+  assert.ok(files.has("tests/hud.spec.ts") && files.has(""));
+  assert.ok(!files.has("tests/missing.spec.ts") && !files.has("../../etc/passwd"));
+  assert.equal([...files].filter(Boolean).length, 10);
+  assert.equal(evaluation.flakyOnRerun[0].title.length, 500);
+  assert.deepEqual(bisectResult.failingSpecs, ["tests/hud.spec.ts"]);
+  assert.equal(bisectResult.culpritSha, "b");
+  assert.equal(bisectResult.tested[0].detail.length, 500);
+  assert.equal(trustedRecoveryReport({ evaluation: { flakyOnRerun: [] }, bisectResult: null }, exists).bisectResult, null);
 });

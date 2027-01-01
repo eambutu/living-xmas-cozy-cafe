@@ -681,6 +681,36 @@ export function trustedCulprit(bisectResult, commits) {
   return { culpritSha: commits[index], lastGoodSha: commits[index - 1] };
 }
 
+const MAX_REPORTED_SPECS = 10;
+const MAX_REPORTED_TEXT = 500;
+
+// Recovery artifacts are written by a job that ran untrusted commits, so only
+// report spec files that exist at the candidate, cap them, and trim free text.
+export function trustedRecoveryReport({ evaluation, bisectResult }, specExists) {
+  const isSpec = (file) => typeof file === "string" && SPEC_PATH_RE.test(file) && !file.includes("..") && specExists(file);
+  const text = (value) => String(value ?? "").slice(0, MAX_REPORTED_TEXT);
+  const specs = (list) => [...new Set((Array.isArray(list) ? list : []).filter(isSpec))].slice(0, MAX_REPORTED_SPECS);
+  const flakyFiles = new Set(specs((evaluation?.flakyOnRerun || []).map((item) => item?.file)));
+  const flakyOnRerun = (evaluation?.flakyOnRerun || [])
+    .filter((item) => flakyFiles.has(item?.file) || (item?.file === "" && Number.isInteger(item?.shard)))
+    .slice(0, MAX_REPORTED_SPECS * 5)
+    .map((item) => ({ shard: item.shard, file: item.file, title: text(item.title), error: text(item.error) }));
+  return {
+    evaluation: { ...evaluation, flakyOnRerun, failingSpecs: specs(evaluation?.failingSpecs) },
+    bisectResult: bisectResult && {
+      ...bisectResult,
+      failingSpecs: specs(bisectResult.failingSpecs),
+      tested: (Array.isArray(bisectResult.tested) ? bisectResult.tested : []).slice(0, 20).map((step) => ({
+        sha: text(step?.sha).slice(0, 40),
+        role: text(step?.role).slice(0, 20),
+        outcome: text(step?.outcome).slice(0, 20),
+        detail: text(step?.detail),
+      })),
+      ...(bisectResult.reason ? { reason: text(bisectResult.reason).slice(0, 60) } : {}),
+    },
+  };
+}
+
 const SECRET_ENV_RE = /TOKEN|SECRET|PASSWORD|PRIVATE_KEY|CREDENTIAL|^ACTIONS_|^GH_|^GIT_CONFIG_|^NPM_AUTH/i;
 
 // Bisection installs, builds and runs untrusted commits, so it never sees credentials.
@@ -1572,9 +1602,14 @@ async function main() {
         ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
         : "");
 
-    const { evaluation } = JSON.parse(fs.readFileSync(evalFile, "utf8"));
-    const { bisectResult = null } =
-      bisectFile && fs.existsSync(bisectFile) ? JSON.parse(fs.readFileSync(bisectFile, "utf8")) : {};
+    const { evaluation, bisectResult } = trustedRecoveryReport(
+      {
+        evaluation: JSON.parse(fs.readFileSync(evalFile, "utf8")).evaluation,
+        bisectResult:
+          (bisectFile && fs.existsSync(bisectFile) ? JSON.parse(fs.readFileSync(bisectFile, "utf8")).bisectResult : null) ?? null,
+      },
+      (file) => fs.existsSync(path.join(repoRoot, file)),
+    );
     const culprit = trustedCulprit(bisectResult, getCommitRange(repoRoot, prodSha, candidateSha));
     if (bisectResult?.status === "culprit_found" && !culprit) {
       console.warn(
