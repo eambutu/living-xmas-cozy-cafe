@@ -85,6 +85,19 @@ export function dockStock(line: Line, index: number, queue: Transfer[]) {
   return { mail, outbound, arrival };
 }
 
+// A merged PR cannot reopen. Keep its terminal origin through stale open
+// rows, without retaining tickets that have left the feed window.
+export function dispatchSnapshot(before: Line, line: Line): Line {
+  const open = new Set([...line.review, ...line.building].map(ticket => ticket.key));
+  const stale = before.merged.filter(ticket => ticket.kind === "PR" && open.has(ticket.key));
+  if (!stale.length) return line;
+  const current = (ticket: Ticket) => !stale.some(shipped => shipped.key === ticket.key);
+  return {
+    ...line, review: line.review.filter(current), building: line.building.filter(current),
+    merged: line.merged.concat(stale),
+  };
+}
+
 export function transfers(before: Line, after: Line, pending: Transfer[] = []): Transfer[] {
   const origins = new Map<string, number>();
   stops.forEach(({ id }, i) => before[id].forEach(ticket => origins.set(ticket.key, i)));
@@ -98,6 +111,7 @@ export function transfers(before: Line, after: Line, pending: Transfer[] = []): 
   return remaining.concat(stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
     const from = origins.get(ticket.key);
     if (from === undefined || from === to) return [];
+    if (ticket.kind === "PR" && stops[from].id === "merged") return [];
     // A linked idea closes alongside its PR, but only the reviewed change flies.
     if (id === "merged" && (stops[from].id !== "review" || ticket.kind !== "PR" || ticket.key.startsWith("archive-"))) return [];
     return [{ ticket, from, to }];

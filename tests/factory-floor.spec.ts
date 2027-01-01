@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, restorePosition, stationRoute, toWorld } from "../src/core/floor";
-import { bays, dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
+import { bays, dispatchSnapshot, dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
 import { hologram } from "../src/content/interactables/factory-floor/hologram";
 import { assignSlots, boxColor, inspectionSlots, rack, rackGrid, slots } from "../src/content/interactables/factory-floor/workshop";
 import { Model } from "../src/sdk/model";
@@ -65,6 +65,19 @@ test("factory parcels follow the same issue and PR through linked work and merge
   expect(transfers(drafts, shipped)).toEqual([]);
   expect(transfers(shipped, shipped)).toEqual([]);
   expect(transfers(start, sortMail({ ...feed, sampleIssues: true, samplePulls: true }))).toEqual([]);
+});
+
+test("stale open snapshots cannot relaunch a shipped PR or suppress a different merge", () => {
+  const feed = factoryFeed();
+  const archived = sortMail(feed);
+  Object.assign(feed.pulls[1], { merged: false, state: "open" });
+  const stale = sortMail(feed);
+  expect(transfers(archived, stale)).toEqual([]);
+  let previous = dispatchSnapshot(archived, stale);
+  previous = dispatchSnapshot(previous, stale);
+  expect(transfers(previous, archived)).toEqual([]);
+  for (const pull of feed.pulls) Object.assign(pull, { merged: true, state: "closed" });
+  expect(transfers(previous, sortMail(feed))).toMatchObject([{ from: 4, to: 5, ticket: { key: "pr-65" } }]);
 });
 
 test("factory queue requires an explicit ready label, not just the default queue", () => {

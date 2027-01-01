@@ -11,7 +11,7 @@ import { CommentForms } from "../world-feed/CommentComposer";
 import { factory, feedSource } from "../world-feed/factory";
 import { Ticket as TicketRow } from "../world-feed/TicketRow";
 import "../world-feed/board.css";
-import { bays, dockStock, origin, sortMail, stops, transfers, type Stop, type Ticket } from "./mail";
+import { bays, dispatchSnapshot, dockStock, origin, sortMail, stops, transfers, type Stop, type Ticket } from "./mail";
 import { assignSlots, bench, boxColor, rack, rackGrid, signPosition, slots } from "./workshop";
 import { Launch, Machinery, Projection } from "./Machinery";
 
@@ -337,7 +337,7 @@ function Dispatch() {
 
   useLayoutEffect(() => {
     setQueue(reduced ? [] : transfers(previous.current, line, queue));
-    previous.current = line;
+    previous.current = dispatchSnapshot(previous.current, line);
   }, [line, reduced]);
   useLayoutEffect(() => () => setQueue([]), []);
   useEffect(() => {
