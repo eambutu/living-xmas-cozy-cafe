@@ -378,6 +378,8 @@ jobs:
       clean_rerun: ${{ steps.evaluate.outputs.clean_rerun }}
       outcome: ${{ steps.bisect.outputs.outcome || steps.evaluate.outputs.outcome }}
       culprit_sha: ${{ steps.bisect.outputs.culprit_sha }}
+      # Re-running report-recovery alone bumps run_attempt, so pass the uploaded name.
+      recovery_artifact: release-train-recovery-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
     steps:
       - name: Checkout pinned candidate SHA
         uses: actions/checkout@v7
@@ -502,7 +504,7 @@ jobs:
       - name: Download recovery results
         uses: actions/download-artifact@v8
         with:
-          name: release-train-recovery-${{ needs.check.outputs.sha }}-a${{ github.run_attempt }}
+          name: ${{ needs.recover.outputs.recovery_artifact }}
           path: artifacts/recovery
 
       - name: Mint optional GitHub App token
