@@ -10,9 +10,11 @@ import {
 
 const SESSION_SECRET = "test-world-state-session-secret-0123456789abcdef";
 
-function put(namespace: string, key: string, value: unknown, version: string | null = null) {
+function put(namespace: string, key: string, value: unknown, version: string | null = null, ip = "203.0.113.1") {
   const request = new Request(`http://localhost/api/state/${namespace}/${key}`, {
-    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value, version }),
+    method: "PUT",
+    headers: { "content-type": "application/json", "x-real-ip": ip },
+    body: JSON.stringify({ value, version }),
   });
   return PUT(request, { params: Promise.resolve({ namespace, key }) });
 }
@@ -44,9 +46,10 @@ test("junk keys cannot lock out the reserved guestbook and counters", async () =
     const page = { id: randomUUID(), authorId: randomUUID(), name: "Pip", message: "Hi", timestamp: Date.now() };
     const book = await put("guestbook", "entries", { entries: [page], totalSigned: 1 });
     expect(book.status).toBe(200);
-    const { version } = await book.json();
+    const { value: stored, version } = await book.json();
     const next = { ...page, id: randomUUID(), authorId: randomUUID(), message: "Again" };
-    expect((await put("guestbook", "entries", { entries: [next, page], totalSigned: 2 }, version)).status).toBe(200);
+    const signed = await put("guestbook", "entries", { entries: [next, ...stored.entries], totalSigned: 2 }, version, "203.0.113.2");
+    expect(signed.status).toBe(200);
 
     let pets = await put("cafe-cat", "stats", { totalPets: 1 });
     expect(pets.status).toBe(200);

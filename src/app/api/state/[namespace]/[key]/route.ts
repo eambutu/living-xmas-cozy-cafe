@@ -6,12 +6,14 @@ import {
 } from "@/core/supabase-server";
 import { INTERACTABLE_SLUGS, ROOM_SLUGS } from "@/generated-slugs";
 import { acceptGuestbookAppend, validGuestbook } from "@/sdk/guestbook";
+import { GuestbookSigners, guestbookVisitor } from "./guestbook-limit";
 
 type Context = { params: Promise<{ namespace: string; key: string }> };
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 const writeCounts = new Map<string, number>();
 let resetAt = 0;
 const MODULE_NAMESPACES = new Set([...ROOM_SLUGS, ...INTERACTABLE_SLUGS]);
+const guestbookSigners = new GuestbookSigners();
 
 // A bounded per-instance guard against runaway clients in both storage modes.
 function allowWrite(namespace: string, caller: string | null) {
@@ -148,8 +150,24 @@ export async function PUT(req: Request, context: Context) {
   if (!Object.hasOwn(body, "version")) return failure(428, "Provide the version from GET");
   const { version } = body;
   if (!validVersion(version) || !validValue(namespace, key, body.value)) return failure(400, "Invalid state or version");
-  const guarded = isGuestbook(namespace, key) || !!counterField(namespace, key);
+  const guestbook = isGuestbook(namespace, key);
+  const guarded = guestbook || !!counterField(namespace, key);
   const reserved = isReservedStateKey(namespace, key);
+  // Page author IDs come from the client, so the signing budget follows the caller's address.
+  // Only a write that adds a page spends it; stale and replayed saves keep their 409/200.
+  let signature: { release(): void } | undefined;
+  let signed = false;
+  const rateLimited = () => {
+    if (!guestbook) return;
+    const claim = guestbookSigners.claim(guestbookVisitor(req.headers));
+    if (typeof claim !== "number") {
+      signature = claim;
+      return;
+    }
+    const response = failure(429, "Please wait before signing the guestbook again.");
+    response.headers.set("retry-after", String(claim));
+    return response;
+  };
 
   // The token must change even on the same millisecond or on a slower server clock.
   const updatedAt = new Date(Math.max(Date.now(), version ? Date.parse(version) + 1 : 0)).toISOString();
@@ -164,7 +182,10 @@ export async function PUT(req: Request, context: Context) {
       const value = nextValue(namespace, key, body.value, current?.value ?? null);
       if (value === undefined) return failure(400, "Invalid state change");
       if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
+      const limited = rateLimited();
+      if (limited) return limited;
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
+      signed = true;
       return snapshot(value, updatedAt, "memory");
     }
 
@@ -180,6 +201,8 @@ export async function PUT(req: Request, context: Context) {
     const value = nextValue(namespace, key, body.value, stored);
     if (value === undefined) return failure(400, "Invalid state change");
     if (guarded && unchanged(value, stored)) return snapshot(stored, version, "supabase");
+    const limited = rateLimited();
+    if (limited) return limited;
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");
@@ -202,9 +225,13 @@ export async function PUT(req: Request, context: Context) {
     if (error?.code === "54000") return quotaFull();
     if (error) return failure(500, "Failed to persist world state");
     if (!data) return conflict();
+    signed = true;
     return snapshot(value, data.updated_at, "supabase");
   } catch {
     return failure(500, "Failed to persist world state");
+  } finally {
+    // Rejected, conflicting or replayed saves do not spend the visitor's budget.
+    if (signature && !signed) signature.release();
   }
 }
 

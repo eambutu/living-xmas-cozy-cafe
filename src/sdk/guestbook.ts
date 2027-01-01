@@ -138,11 +138,13 @@ function isSameVisitor(entry: GuestbookEntry, authorId: string, normalizedName: 
 
 export function guestbookSigningError(entry: GuestbookEntry & { authorId: string }, pages: GuestbookEntry[]) {
   const name = entry.name.trim().toLowerCase();
-  const latest = pages.find(page => isSameVisitor(page, entry.authorId, name));
+  // Pages dated well after this one (written before the server stamped pages) never hold a guest back.
+  const latest = pages.find(page =>
+    isSameVisitor(page, entry.authorId, name) && page.timestamp - entry.timestamp < SIGN_COOLDOWN_MS);
   if (!latest) return;
   const elapsed = entry.timestamp - latest.timestamp;
   if (elapsed < SIGN_COOLDOWN_MS) {
-    const seconds = Math.ceil((SIGN_COOLDOWN_MS - elapsed) / 1000);
+    const seconds = Math.ceil((SIGN_COOLDOWN_MS - Math.max(0, elapsed)) / 1000);
     return `Please wait ${seconds}s before signing again so everyone has space.`;
   }
   if (latest.message.trim().toLowerCase() === entry.message.toLowerCase() &&
@@ -182,9 +184,10 @@ export function appendGuestbookEntry(
 
 /**
  * Server check for a guestbook write: the next book must be exactly the stored
- * book with one new signed page appended. Returns the canonical book to store.
+ * book with one new signed page appended. The new page is dated with `now`, the
+ * server clock. Returns the canonical book to store.
  */
-export function acceptGuestbookAppend(stored: unknown, next: unknown): GuestbookState | null {
+export function acceptGuestbookAppend(stored: unknown, next: unknown, now = Date.now()): GuestbookState | null {
   if (!validGuestbook(next)) return null;
   const book = stored as Partial<GuestbookState> | null | undefined;
   const pages = sanitizeEntries(book?.entries);
@@ -196,7 +199,8 @@ export function acceptGuestbookAppend(stored: unknown, next: unknown): Guestbook
   if (stored != null && JSON.stringify(proposed) === JSON.stringify(current)) return current;
   const [entry] = proposed.entries;
   if (!entry?.authorId || pages.some(page => page.id === entry.id)) return null;
-  const signed = entry as GuestbookEntry & { authorId: string };
+  const signed = { ...entry, timestamp: now } as GuestbookEntry & { authorId: string };
+  proposed.entries[0] = signed;
   if (guestbookSigningError(signed, pages)) return null;
   const expected = appendGuestbookEntry(signed, pages, count + 1);
   return expected && JSON.stringify(expected) === JSON.stringify(proposed) ? expected : null;
