@@ -1116,6 +1116,25 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   }];
 }
 
+export function addPullPrompters(issues: readonly RoadmapItem[], pulls: Change[]) {
+  const byIssue = new Map<number, { name: string; hideIdeaPreview?: boolean }>();
+  for (const issue of issues) {
+    const name = prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author);
+    if (name) byIssue.set(issue.number, { name, hideIdeaPreview: issue.hideIdeaPreview });
+  }
+  for (const pull of pulls) {
+    if (pull.prompter) continue;
+    for (const id of pull.linkedIssues ?? []) {
+      const entry = byIssue.get(id);
+      if (entry) {
+        pull.prompter = entry.name;
+        Object.assign(pull, ideaPreviewPolicy(pull.title, entry.name, Boolean(pull.hideIdeaPreview || entry.hideIdeaPreview)));
+        break;
+      }
+    }
+  }
+}
+
 // Keep only recent, feed-eligible items. Don't publish raw labels, intake
 // receipts, self-reported contact handles or untrusted GitHub URLs.
 export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: unknown): FactoryNetwork {
@@ -1123,9 +1142,22 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
   const nodes = new Map<number, FactoryNetwork["nodes"][number]>();
   const edges: FactoryNetwork["edges"] = [];
   const targets = new Map<number, number[]>();
+  const parsedIssues = issues.flatMap(row => parseIssue(row).map(item => ({ row, item })));
+  const parsedPulls = pulls.flatMap(row => parsePull(row).map(item => ({ row, item })));
+  const issueAttribution = new Map<number, { human: string; name: string }>();
+  for (const { row, item } of parsedIssues) {
+    if (!record(row) || unsafePublicText(item.title) ||
+        item.labels.some(label => label.toLowerCase() === "invalid")) continue;
+    const contributor = prompterName(item.requester, item.hideAuthor ? undefined : item.author);
+    // Keep anonymous activity on the graph, not in the contributor picker.
+    const guest = !contributor && /^guest$/i.test(item.requester?.split(" · ")[0].trim() ?? "");
+    const name = guest ? "Guests" : contributor;
+    const human = contributor ? prompterKey(contributor) : guest ? "visitor:guest" : undefined;
+    if (human && name) issueAttribution.set(item.number, { human, name });
+  }
   const rows: { row: unknown; item: Change | RoadmapItem }[] = [
-    ...issues.flatMap(row => parseIssue(row).map(item => ({ row, item }))),
-    ...pulls.flatMap(row => parsePull(row).map(item => ({ row, item }))),
+    ...parsedIssues,
+    ...parsedPulls,
   ].sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt) || b.item.number - a.item.number);
 
   for (const { row, item } of rows) {
@@ -1137,11 +1169,20 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
     const title = promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))
       ? (issue ? "Issue" : "Pull request") : truncateSnippet(item.title, 140);
     targets.set(item.number, issue?.dependsOn ?? item.linkedIssues ?? []);
-    const contributor = prompterName(issue?.requester, item.hideAuthor ? undefined : item.author);
-    // Keep anonymous activity on the graph, not in the contributor picker.
-    const guest = !contributor && /^guest$/i.test(issue?.requester?.split(" · ")[0].trim() ?? "");
-    const name = guest ? "Guests" : contributor;
-    const human = contributor ? prompterKey(contributor) : guest ? "visitor:guest" : undefined;
+    const linkedAttributions = !issue
+      ? (item.linkedIssues ?? []).map(id => issueAttribution.get(id)).filter(
+        (entry): entry is { human: string; name: string } => Boolean(entry),
+      )
+      : [];
+    const inherited = linkedAttributions.find(entry => entry.human !== "visitor:guest") ?? linkedAttributions[0];
+    const fallback = !issue && !inherited
+      ? prompterName(undefined, item.hideAuthor ? undefined : item.author)
+      : undefined;
+    const attribution = (issue ? issueAttribution.get(issue.number) : undefined)
+      ?? inherited
+      ?? (fallback ? { human: prompterKey(fallback), name: fallback } : undefined);
+    const name = attribution?.name;
+    const human = attribution?.human;
     if (human && name) {
       const person = humans.get(human) ?? { id: human, name, count: 0 };
       person.count++;

@@ -43,12 +43,13 @@ export function IdeaPreview({ orb, byline, text }: {
 
 function feedByline(item: Change | RoadmapItem, nowTick: number) {
   const issue = "area" in item;
-  const by = prompterName(issue ? item.requester : undefined, item.hideAuthor ? undefined : item.author);
+  const inherited = !issue && item.prompter ? prompterName(item.prompter) : undefined;
+  const by = inherited ?? prompterName(issue ? item.requester : undefined, item.hideAuthor ? undefined : item.author);
   const created = Date.parse(item.createdAt ?? "");
   if (!Number.isFinite(created) && !by) return null;
   return (
     <span className="block wrap-anywhere">
-      {issue ? "Requested" : "Opened"}
+      {issue || inherited ? "Requested" : "Opened"}
       {Number.isFinite(created) && <> <time dateTime={item.createdAt}>{formatIdeaAge(nowTick - created)}</time></>}
       {by && <> by <bdi className="font-semibold">{by}</bdi></>}
     </span>

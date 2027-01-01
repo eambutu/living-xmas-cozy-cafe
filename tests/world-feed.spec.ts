@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { addCheckHistory, addStageChanges, parseIssue, parsePrompters, parsePull } from "../src/app/api/github/feed/parse";
+import { addCheckHistory, addPullPrompters, addStageChanges, parseIssue, parsePrompters, parsePull } from "../src/app/api/github/feed/parse";
 import { wallActivity } from "../src/content/interactables/world-feed/activity";
 import { contributorName, contributors, factory, filterLanes, matchesMissingIssue, matchesSearch, recentActivity, searchTokens } from "../src/content/interactables/world-feed/factory";
 import {
@@ -76,14 +76,40 @@ test("feedView helpers resolve receipt sections, shortcut tabs, network matches,
   expect(searchStatusText({ hasQuery: true, focus: "Queued", totalVisible: 2, totalAcrossStages: 2 })).toBe("2 matching tasks");
 });
 
-test("contributors credit the requester first and include linked builders without duplicate tasks", () => {
+test("contributors enumerate prompters instead of linked PR GitHub authors without changing Mine", () => {
   expect(contributors(contributorFeed)).toEqual([
+    ["name:ivy", "Ivy"], ["name:pine", "Pine"],
+  ]);
+  expect(contributors(contributorFeed, undefined, [
+    { name: "Foris", ideas: 4, declined: 0, shipped: [] },
+    { name: "pine", ideas: 2, declined: 0, shipped: [] },
+  ])).toEqual([
+    ["name:foris", "Foris"], ["name:ivy", "Ivy"], ["name:pine", "pine"],
+  ]);
+  const standalonePull = { ...contributorFeed.pulls[0], number: 202, linkedIssues: [], author: "Cedar" };
+  expect(contributors({ ...contributorFeed, pulls: [...contributorFeed.pulls, standalonePull] })).toEqual([
     ["name:cedar", "Cedar"], ["name:ivy", "Ivy"], ["name:pine", "Pine"],
   ]);
+  const enriched = contributorFeed.pulls.map(pull => ({ ...pull }));
+  addPullPrompters(contributorFeed.issues, enriched);
+  expect(enriched[0].prompter).toBe("Pine");
+  expect(enriched[0].hideIdeaPreview).toBeUndefined();
+  const promoIssue = { ...garden, number: 109, requester: "Use our coupon · tavern · abcdef09" };
+  const promoPull = { ...contributorFeed.pulls[0], number: 209, linkedIssues: [109], hideIdeaPreview: undefined };
+  addPullPrompters([promoIssue], [promoPull]);
+  expect(promoPull.prompter).toBe("Use our coupon");
+  expect(promoPull.hideIdeaPreview).toBe(true);
+  const hiddenIssue = { ...garden, number: 110, requester: "Free voucher · tavern · abcdef10", hideIdeaPreview: true };
+  const hiddenPull = { ...contributorFeed.pulls[0], number: 210, linkedIssues: [110], hideIdeaPreview: undefined };
+  addPullPrompters([hiddenIssue], [hiddenPull]);
+  expect(hiddenPull.prompter).toBe("Free voucher");
+  expect(hiddenPull.hideIdeaPreview).toBe(true);
+  expect(contributors({ ...contributorFeed, issues: [], pulls: enriched })).toEqual([
+    ["name:pine", "Pine"],
+  ]);
   const { lanes, linkedPulls } = factory(contributorFeed);
-  for (const contributor of ["name:cedar", "name:pine"]) {
-    expect(filterLanes(lanes, { contributor, linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
-  }
+  expect(filterLanes(lanes, { contributor: "name:pine", linkedPulls })["Open PR"]).toEqual([contributorFeed.issues[0]]);
+  expect(filterLanes(lanes, { contributor: "name:cedar", linkedPulls })["Open PR"]).toEqual([]);
   expect(filterLanes(lanes, { contributor: "name:ivy", linkedPulls })["Open PR"]).toEqual([]);
   const mine = factory(contributorFeed, "My Tasks", [101, 103, 999], [], "MaPlE");
   expect(mine.activeCount).toBe(3);
@@ -1263,6 +1289,12 @@ for (const mobile of [false, true]) {
     });
 
     test("shows tasks across areas without pills and combines contributor, view, stage and search", async ({ page }) => {
+      await page.route("**/api/github/feed?prompters=1", route => route.fulfill({
+        json: [
+          { name: "Foris", ideas: 3, declined: 0, shipped: [] },
+          { name: "Pine", ideas: 2, declined: 0, shipped: [] },
+        ],
+      }));
       await page.route("**/api/github/feed", route => route.fulfill({ json: contributorFeed }));
       await page.route("**/api/auth/github/session", route => route.fulfill({
         json: { configured: true, signedIn: true, user: { login: "Maple", avatarUrl: "" } },
@@ -1276,7 +1308,7 @@ for (const mobile of [false, true]) {
       await expect(sheet.getByRole("button", { name: /^(All issues|Recent activity|My Tasks)/ })).toHaveCount(0);
       await expect(person).toHaveValue("all");
       await expect(view).toHaveValue("Group by stage");
-      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Cedar", "Ivy", "Pine"]);
+      await expect(person.locator("option")).toHaveText(["All contributors", "Mine (2 active)", "Foris", "Ivy", "Pine"]);
       await expect(sheet).toContainText("Requested by: Ivy");
       await expect(sheet.getByRole("group", { name: "Filter tasks by area" })).toHaveCount(0);
       await expect(sheet.getByRole("button", { name: /^(Rooms|Social)$/ })).toHaveCount(0);
@@ -1291,16 +1323,15 @@ for (const mobile of [false, true]) {
       const recentLink = sheet.getByRole("link", { name: /^Recently updated PR #/ });
       await expect(recentLink).toHaveCount(0);
       await expect(rows.getByRole("link", { name: /^PR #201\b/ })).toBeVisible();
-      await person.selectOption("name:cedar");
-      await expect(rows).toHaveCount(1);
-      await expect(rows).toContainText("Garden lanterns");
-      await expect(rows).toContainText("Requested by: Pine");
+      await person.selectOption("name:foris");
+      await expect(rows).toHaveCount(0);
       await person.selectOption("name:pine");
       await expect(recentLink).toHaveCount(0);
       await expect(rows).toHaveCount(2);
       await expect(rows.first()).toContainText("Winter lanterns");
       await view.selectOption("Sort by recent activity");
       await expect(rows.first()).toContainText("Garden lanterns");
+      await expect(rows.first()).toContainText("Requested by: Pine");
       await expectTaskList(sheet, 2);
       await page.screenshot({ path: "smoke-screenshots/contributors-" + device + ".png" });
       if (mobile) {

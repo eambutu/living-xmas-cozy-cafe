@@ -1,4 +1,4 @@
-import { prompterKey, prompterName, type Change, type FactoryNetwork, type RoadmapItem, type useWorldFeed } from "@sdk";
+import { prompterKey, prompterName, type Change, type FactoryNetwork, type Prompter, type RoadmapItem, type useWorldFeed } from "@sdk";
 
 export type Feed = ReturnType<typeof useWorldFeed>;
 const active = ["Needs Fix", "Checks pending", "Open PR", "Building", "Ready / In Review"] as const;
@@ -40,8 +40,41 @@ export function pullLabel(pull: Change) {
   return checkLabels[pull.checks ?? "unknown"];
 }
 
-export function contributorName(item: Change | RoadmapItem) {
-  return prompterName("area" in item ? item.requester : undefined, item.hideAuthor ? undefined : item.author);
+export function issueIndex(feed: Feed): ReadonlyMap<number, RoadmapItem> | undefined {
+  if (feed.sampleIssues || !feed.issues.length) return undefined;
+  const byNumber = new Map<number, RoadmapItem>();
+  for (const issue of feed.issues) byNumber.set(issue.number, issue);
+  return byNumber;
+}
+
+export function linkedPrompterName(
+  item: Change,
+  issuesByNumber?: ReadonlyMap<number, RoadmapItem>,
+) {
+  if (item.prompter) {
+    const linked = prompterName(item.prompter);
+    if (linked) return linked;
+  }
+  if (issuesByNumber) {
+    for (const id of item.linkedIssues ?? []) {
+      const issue = issuesByNumber.get(id);
+      if (!issue) continue;
+      const linked = prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author);
+      if (linked) return linked;
+    }
+  }
+  return undefined;
+}
+
+export function contributorName(
+  item: Change | RoadmapItem,
+  issuesByNumber?: ReadonlyMap<number, RoadmapItem>,
+) {
+  if ("area" in item) {
+    return prompterName(item.requester, item.hideAuthor ? undefined : item.author);
+  }
+  return linkedPrompterName(item, issuesByNumber)
+    ?? prompterName(undefined, item.hideAuthor ? undefined : item.author);
 }
 
 function matchesTask(item: Change | RoadmapItem, linkedPulls: Map<number, Change[]> | undefined,
@@ -49,10 +82,21 @@ function matchesTask(item: Change | RoadmapItem, linkedPulls: Map<number, Change
   return matches(item) || ("area" in item && !!linkedPulls?.get(item.number)?.some(matches));
 }
 
-export function contributors(feed: Feed, network?: FactoryNetwork | null) {
+export function contributors(
+  feed: Feed,
+  network?: FactoryNetwork | null,
+  prompters?: readonly Prompter[] | null,
+) {
   const unique = new Map<string, string>();
+  for (const { name } of feed.sampleIssues ? [] : (prompters ?? [])) {
+    const clean = prompterName(name);
+    if (!clean) continue;
+    const key = prompterKey(clean);
+    if (!unique.has(key)) unique.set(key, clean);
+  }
+  const byNumber = issueIndex(feed);
   for (const item of [...(feed.sampleIssues ? [] : feed.issues), ...feed.pulls]) {
-    const name = contributorName(item);
+    const name = contributorName(item, byNumber);
     if (!name) continue;
     const key = prompterKey(name);
     if (!unique.has(key)) unique.set(key, name);
@@ -227,20 +271,24 @@ export function matchesSearch(
   item: Change | RoadmapItem,
   query: string,
   linkedPulls?: Map<number, Change[]>,
+  issuesByNumber?: ReadonlyMap<number, RoadmapItem>,
 ): boolean {
   const tokens = searchTokens(query);
   if (!tokens.length) return true;
+  const contributor = contributorName(item, issuesByNumber);
   const parts: string[] = [
     item.title,
     `#${item.number}`,
     `@${item.author}`,
+    ...(contributor ? [contributor] : []),
     ...item.labels,
   ];
   if ("area" in item) {
     parts.push(item.area);
     if (item.requester) parts.push(item.requester);
     for (const pr of linkedPulls?.get(item.number) ?? []) {
-      parts.push("pull request", `#${pr.number}`, pr.title, `@${pr.author}`, ...pr.labels);
+      const prContributor = contributorName(pr, issuesByNumber);
+      parts.push("pull request", `#${pr.number}`, pr.title, `@${pr.author}`, ...(prContributor ? [prContributor] : []), ...pr.labels);
     }
   } else {
     parts.push("pull request");
@@ -264,10 +312,21 @@ export function filterLanes(
   options: {
     query?: string; linkedPulls?: Map<number, Change[]>; hours?: number;
     receiptNumber?: number; contributor?: string; sampleIssues?: boolean;
+    issuesByNumber?: ReadonlyMap<number, RoadmapItem>;
   } = {},
   now = Date.now(),
 ): Record<Stage, (RoadmapItem | Change)[]> {
   const { query = "", linkedPulls } = options;
+  let issuesByNumber = options.issuesByNumber;
+  if (!issuesByNumber && !options.sampleIssues) {
+    const map = new Map<number, RoadmapItem>();
+    for (const stage of stages) {
+      for (const item of lanes[stage]) {
+        if ("area" in item) map.set(item.number, item);
+      }
+    }
+    if (map.size) issuesByNumber = map;
+  }
   const since = options.hours ? now - options.hours * 3_600_000 : undefined;
   const filtered = {} as Record<Stage, (RoadmapItem | Change)[]>;
   for (const stage of stages) {
@@ -278,11 +337,11 @@ export function filterLanes(
       }
       return (!options.contributor || (
         !(options.sampleIssues && "area" in item) && matchesTask(item, linkedPulls, change => {
-          const name = contributorName(change);
+          const name = contributorName(change, issuesByNumber);
           return !!name && prompterKey(name) === options.contributor;
         })
       ))
-        && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls));
+        && (options.receiptNumber ? item.number === options.receiptNumber : matchesSearch(item, query, linkedPulls, issuesByNumber));
     });
   }
   return filtered;

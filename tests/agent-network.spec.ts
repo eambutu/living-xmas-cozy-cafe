@@ -29,18 +29,20 @@ test("network screens public data, attributes humans once and links only visible
     { ...base, number: 7, user: { login: "Robotics", type: "Bot" } },
     { ...base, number: 8, labels: ["invalid", "roadmap"] },
   ], [
-    { ...merged, number: 6, body: "Closes #1, Part of #2. Fixes other/repo#7 <!-- Closes #4 -->" },
-    { ...base, number: 9, head: { sha: "abc" }, body: "Part of #1" },
+    { ...merged, number: 6, user: { login: "Cedar" }, body: "Closes #1, Part of #2. Fixes other/repo#7 <!-- Closes #4 -->" },
+    { ...base, number: 9, head: { sha: "abc" }, body: "Closes #5, Part of #1" },
     { ...base, number: 10, head: { sha: "def" } },
   ], { workflow_runs: [{
     head_sha: "abc", status: "completed", conclusion: "success", updated_at: new Date().toISOString(),
     pull_requests: [{ number: 9 }, { number: 10 }],
   }] });
   expect(graph.humans.map(person => person.name).sort()).toEqual(["Guests", "Maple", "Pine"]);
+  expect(graph.humans.find(person => person.id === "name:pine")?.count).toBe(3);
   expect(JSON.stringify(graph)).not.toMatch(/crypto|private-handle|abcd1234|Do not echo|followers|coupon|sponsored/i);
-  expect(graph.totals).toEqual({ nodes: 8, human: 3, agent: 13, infra: 2 });
+  expect(graph.totals).toEqual({ nodes: 8, human: 5, agent: 14, infra: 2 });
   expect(graph.edges).toEqual(expect.arrayContaining([
     { kind: "human", from: "name:pine", to: 1 }, { kind: "human", from: "name:maple", to: 2 },
+    { kind: "human", from: "name:pine", to: 6 }, { kind: "human", from: "name:pine", to: 9 },
     { kind: "agent", from: 2, to: 1, relation: "depends" },
     { kind: "agent", from: 2, to: 6, relation: "depends" },
     { kind: "agent", from: 6, to: 1, relation: "links" },
@@ -133,6 +135,7 @@ for (const mobile of [false, true]) {
     test("inspect the agent network and focus a contributor", async ({ page }) => {
       if (mobile) await page.addInitScript(() => Reflect.deleteProperty(AbortSignal, "any"));
       await page.route("**/api/github/feed", route => route.fulfill({ json: sampleFeed }));
+      await page.route("**/api/github/feed?prompters=1", route => route.fulfill({ json: { prompters: [], available: false } }));
       await page.route("**/api/github/feed?network=1", route => route.fulfill({ json: graph }));
       await page.goto("/?open=world-feed");
       const sheet = page.getByRole("dialog", { name: "Devin World Feed" });
