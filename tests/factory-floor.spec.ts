@@ -96,7 +96,7 @@ test("factory floor leaves the former signpost clear and each machine reachable 
   // The former continuous counter is now an open cross aisle.
   for (let x = 8.5; x < room.bounds.maxX; x += 0.25) expect(canStand([x, 0, -0.4], floor)).toBe(true);
   expect(room.bounds.maxX).toBeGreaterThan(38);
-  const rear = [bays.triage, bays.ready, bays.building, bays.review, bays.merged];
+  const rear = [bays.triage, bays.ready, bays.building, bays.review];
   for (let i = 1; i < rear.length; i++) {
     const left = rear[i - 1].x + rear[i - 1].width / 2;
     const right = rear[i].x - rear[i].width / 2;
@@ -104,6 +104,14 @@ test("factory floor leaves the former signpost clear and each machine reachable 
     const gap = toWorld(line.position, [(left + right) / 2, 0, 0]);
     expect(stationRoute(room.spawnPosition, gap, floor)).not.toBeNull();
   }
+  // The launch pad sits opposite Review, beyond the two illuminated aisle strips.
+  expect(bays.review.z + bays.review.depth / 2).toBeLessThan(3.02);
+  expect(bays.merged.z - bays.merged.depth * bays.merged.scale / 2).toBeGreaterThan(4.78);
+  expect(Math.abs(bays.merged.x - bays.review.x)).toBeLessThan(bays.review.width / 2);
+  for (const z of [3.02, 3.9, 4.78]) {
+    expect(canStand(toWorld(line.position, [bays.merged.x, 0, z]), floor)).toBe(true);
+  }
+  expect(stationRoute(room.spawnPosition, [35.85, 0, -3.46], floor)).not.toBeNull();
   for (const station of line.stations!) {
     expect(canStand(toWorld(line.position, station.position), floor)).toBe(false);
     expect(stationRoute(room.spawnPosition, toWorld(line.position, station.approach), floor)).not.toBeNull();
@@ -297,9 +305,7 @@ test("factory previews follow individual holograms and drawers without taking ov
   await expect(card).toHaveCount(0);
 });
 
-test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize({ width: 2048, height: 900 });
+function busyFactoryFeed() {
   const feed = factoryFeed();
   for (let i = 0; i < 6; i++) {
     feed.issues.push({ ...feed.issues[1], number: 70 + i, title: "Winter proposal " + i });
@@ -308,6 +314,21 @@ test("factory floor opens a station's live manifest from its hologram", async ({
     feed.issues.push({ ...feed.issues[3], number: 90 + i, title: "Winter build " + i });
     feed.pulls.push({ ...feed.pulls[0], number: 80 + i, title: "Winter update " + i, url: repoUrl + "/pull/" + (80 + i) });
   }
+  return feed;
+}
+
+test("the parked rocket leaves the last Review ticket visible from the far side", async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 900 });
+  await visitFactory(page, busyFactoryFeed(), [33.37, 0, 5.2]);
+  await page.screenshot({ path: "smoke-screenshots/factory-sightline.png" });
+  await hoverPoint(page, await modelCenter(page, "parcel:pr-86", -0.08, 0.82));
+  await expect(page.getByRole("tooltip")).toContainText("PR #86");
+});
+
+test("factory floor opens a station's live manifest from its hologram", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 2048, height: 900 });
+  const feed = busyFactoryFeed();
   await visitFactory(page, feed, [25.1, 0, 3.92]);
   expect(await page.evaluate(ids => ids.every(id => {
     return window.cafeScene.getObjectByName("projection:" + id)?.children.length;
@@ -338,6 +359,9 @@ test("factory floor opens a station's live manifest from its hologram", async ({
   }
   expect(await page.evaluate(() => window.cafeScene.getObjectsByProperty("name", "projection:triage").length)).toBe(3);
   await page.screenshot({ path: "smoke-screenshots/factory-floor.png" });
+  // The foreground gantry must not cover the lower-right inspection ticket.
+  await hoverPoint(page, await modelCenter(page, "parcel:pr-86", -0.08, 0.82));
+  await expect(page.getByRole("tooltip")).toContainText("PR #86");
   const point = await modelPoint(page, "projection:review", 0.48);
   await page.mouse.click(point.x, point.y);
   const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
@@ -470,13 +494,15 @@ test("inspection fits seven queued holograms around the active scanner", () => {
   }
 });
 
+const launchView = [27.1, 0, 0.44];
+
 test("the loaded rocket launches on a new deployment, not a merge or repeated poll", async ({ page }) => {
   test.setTimeout(90_000);
   let version = "initial";
   await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
   await page.clock.install();
   const feed = factoryFeed();
-  await visitFactory(page, feed, [34, 0, 1.1]);
+  await visitFactory(page, feed, launchView);
   await pauseBeforeWalking(page);
   await page.screenshot({ path: "smoke-screenshots/factory-rocket.png" });
   const advance = async (ms: number) => {
@@ -497,7 +523,7 @@ test("the loaded rocket launches on a new deployment, not a merge or repeated po
   await advance(60_000);
   await expect.poll(async () => {
     await advance(100);
-    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.x ?? 0) < -1);
+    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.z ?? 0) < -4);
   }, { timeout: 15_000 }).toBe(true);
   expect(await advance(3000)).toMatchObject({ thrust: false, loading: true, loaded: false });
   const crossing = await advance(900);
@@ -531,14 +557,14 @@ test("a deployment during a transfer waits for the parcel to reach the hatch", a
   await page.clock.install();
   const feed = factoryFeed();
   feed.pulls.pop();
-  await visitFactory(page, feed, [34, 0, 1.1]);
+  await visitFactory(page, feed, launchView);
   await pauseBeforeWalking(page);
   Object.assign(feed.pulls[0], { merged: true, state: "closed" });
   version = "shipping";
   await page.clock.fastForward(60_000);
   await expect.poll(async () => {
     await page.clock.fastForward(100);
-    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.x ?? 0) < -1);
+    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.z ?? 0) < -4);
   }, { timeout: 15_000 }).toBe(true);
   deploy();
   await expect(page.getByRole("status").getByTitle("shipping")).toBeVisible();
@@ -564,7 +590,7 @@ test("a parcel arriving during flight crosses the tray after the rocket returns"
   await page.clock.install();
   const feed = factoryFeed();
   feed.pulls.pop();
-  await visitFactory(page, feed, [34, 0, 1.1]);
+  await visitFactory(page, feed, launchView);
   await pauseBeforeWalking(page);
   let deliver!: () => void;
   const release = new Promise<void>(resolve => { deliver = resolve; });
@@ -602,7 +628,7 @@ test("a new deployment still shows the notice without launching under reduced mo
   let version = "initial";
   await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
   await page.clock.install();
-  await visitFactory(page, factoryFeed(), [34, 0, 1.1]);
+  await visitFactory(page, factoryFeed(), launchView);
   await pauseBeforeWalking(page);
   version = "another-build";
   await page.clock.fastForward(30_000);
@@ -692,6 +718,15 @@ test.describe("factory floor on a phone", () => {
     await expect(sheet.getByRole("combobox")).toHaveValue("intake", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Snowflake mail/ })).toBeVisible();
     await expect(page.getByRole("tooltip")).toHaveCount(0);
+  });
+
+  test("tap the Merged rocket across the walkway", async ({ page }) => {
+    await visitFactory(page, factoryFeed(), [30.35, 0, 0.44]);
+    const point = await modelPoint(page, "deploy-rocket", 1.86);
+    await page.touchscreen.tap(point.x, point.y);
+    const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
+    await expect(sheet.getByRole("combobox")).toHaveValue("merged", { timeout: 20_000 });
+    await expect(sheet.getByRole("link", { name: /Winter bells/ })).toBeVisible();
   });
 
   test("declined bay shows decline reason and opens comments on a phone without overflow", async ({ page }) => {

@@ -167,7 +167,9 @@ test("wall, holo inspection and Idea Drop respond to clicks", async ({ page }) =
   if (feed.issues.length) {
     const { number, area } = feed.issues[0];
     await expect(wall.getByRole("button", { name: area, exact: true })).toHaveCount(0);
-    await expect(wall.getByRole("article").getByRole("button", { name: `#${number} ${area}` })).toBeVisible();
+    // Live guidance such as “No action” can appear between the number and badge.
+    const summary = wall.getByRole("article").getByRole("button", { name: `#${number} ` });
+    await expect(summary.getByText(area, { exact: true })).toBeVisible();
   }
   await page.keyboard.press("Escape");
   // The stage counts are part of the TV, not a separate mode switch.

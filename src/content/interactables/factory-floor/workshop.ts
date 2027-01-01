@@ -55,7 +55,8 @@ export function workshop(m: Model) {
     }
   }
   m.group([0, 0, 3.9], 0, () => {
-    for (let i = -12; i < 18; i += 2) arrow(i, brass);
+    for (let i = -12; i < bays.merged.x; i += 2) arrow(i, brass);
+    m.group([bays.merged.x, 0, 0], -Math.PI / 2, () => arrow(0.35, brass));
     // A violet spur peels off the brass build route toward the return bot.
     const fork = (bays.intake.x + bays.declined.x) / 2;
     const violet = "#dec9ff";
@@ -84,7 +85,9 @@ export const enamel: Record<Stop, string> = {
 };
 
 export function signPosition(id: Stop): [number, number, number] {
-  return [id === "merged" ? -1.03 : 0, bays[id].yaw ? 3.12 : 3.63, -1.04];
+  // Mount the launch sign on the gantry, below the review tickets behind it.
+  if (id === "merged") return [-1.03, 3.42, 0.45];
+  return [0, bays[id].yaw ? 3.12 : 3.63, -1.04];
 }
 
 const ink = "#152334";
@@ -135,7 +138,7 @@ export function bench(m: Model, id: Stop) {
   m.add("box", steel, [0, 1.08, 0], [width - 0.12, 0.06, depth - 0.12]);
   const [x, y, z] = signPosition(id);
   for (const s of [-1, 1]) {
-    m.add("box", brass, [x + s * 1.06, y / 2, z - 0.23], [0.09, y, 0.09]);
+    if (id !== "merged") m.add("box", brass, [x + s * 1.06, y / 2, z - 0.23], [0.09, y, 0.09]);
     m.add("box", brass, [s * (width / 2 - 0.2), 0.51, 1.42], [0.046, 0.58, 0.04]);
     m.lamp([s * (width / 2 - 0.19), 0.91, 1.41], 0.061, 0.47);
   }
