@@ -16,7 +16,7 @@ import {
   type CandleAction,
   type CandleState,
 } from "../../../../party/candles";
-import { fireLevel, initialHearth, LANDING_MS, stoke } from "../../../../party/hearth";
+import { fireLevel, initialHearth, LANDING_MS, stoke, type Hearth } from "../../../../party/hearth";
 import { sharedCounter } from "../../../../party/servings";
 import { HearthContext } from "@/sdk/style";
 import { useRoomTransport } from "../../transport/RoomTransportContext";
@@ -26,9 +26,11 @@ import { useModeration } from "../moderation/ModerationProvider";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { usePresence } from "../presence/PresenceProvider";
 import { useServingsStore } from "../servings/ServingsProvider";
+import { FirewoodPose } from "./firewoodPose";
 
 export interface TavernPropsContextValue {
   fireplace: boolean;
+  firewood?: FirewoodPose;
   candles: CandleState | undefined;
   candleTimes: Record<string, number>;
   addFirewood: () => void;
@@ -102,7 +104,11 @@ export function TavernPropsProvider({
     return isBlockedRef.current(target);
   };
 
-  const [hearth, setHearth] = useState(initialHearth);
+  // Only live, accepted stokes have an actor. Never replay one from a welcome.
+  const [hearth, setHearth] = useState<Hearth & { stokerId?: string }>(initialHearth);
+  const firewood = useMemo(() => fireplace && room?.hearth && hearth.stokerId
+    ? new FirewoodPose(hearth.stokerId, hearth.stokedAt, room.hearth.position)
+    : undefined, [fireplace, room, hearth]);
   const [candleTimes, setCandleTimes] = useState<Record<string, number>>({});
 
   const candles =
@@ -116,9 +122,10 @@ export function TavernPropsProvider({
     return {
       level: fireLevel(hearth, now),
       flight: Math.min(1, Math.max(0, age / LANDING_MS)),
+      grip: age < LANDING_MS && firewood?.gripping ? firewood.grip : undefined,
       sinceLanding: (age - LANDING_MS) / 1000,
     };
-  }, [hearth]);
+  }, [hearth, firewood]);
 
   const sounds = useTavernAudio({
     roomSlug: room?.slug,
@@ -145,6 +152,7 @@ export function TavernPropsProvider({
   useLayoutEffect(() => {
     return subscribeRoomEnter(() => {
       setCandleTimes({});
+      setHearth((prev) => prev.stokerId ? { ...prev, stokerId: undefined } : prev);
     });
   }, [subscribeRoomEnter]);
 
@@ -208,7 +216,7 @@ export function TavernPropsProvider({
       if (!welcomed || hearthOffset === undefined) return;
       const now = Date.now();
       const stokedAt = Math.min(now, msg.hearth.stokedAt + hearthOffset);
-      setHearth({ ...msg.hearth, stokedAt });
+      setHearth({ ...msg.hearth, stokedAt, stokerId: msg.byYou ? localPlayer.current.id : msg.senderId });
       if (msg.byYou) completeRef.current("interact");
       soundsRef.current?.play("stoke", now - stokedAt);
     });
@@ -253,11 +261,11 @@ export function TavernPropsProvider({
     }
     const next = stoke(hearth, Date.now());
     if (next) {
-      setHearth(next);
+      setHearth({ ...next, stokerId: localPlayer.current.id });
       soundsRef.current?.play("stoke");
       complete("interact");
     }
-  }, [hearth, sendSocket, soundsRef, complete]);
+  }, [hearth, sendSocket, soundsRef, complete, localPlayer]);
 
   const interactCandle = useCallback(
     (action: CandleAction) => {
@@ -277,12 +285,13 @@ export function TavernPropsProvider({
   const value = useMemo<TavernPropsContextValue>(
     () => ({
       fireplace,
+      firewood,
       candles,
       candleTimes,
       addFirewood,
       interactCandle,
     }),
-    [fireplace, candles, candleTimes, addFirewood, interactCandle],
+    [fireplace, firewood, candles, candleTimes, addFirewood, interactCandle],
   );
 
   return (

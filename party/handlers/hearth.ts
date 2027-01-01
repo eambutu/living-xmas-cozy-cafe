@@ -25,7 +25,7 @@ export function createHearthHandler(): RoomFeatureHandler {
       const next = stoke(hearth, Date.now());
       if (!next) return;
       hearth = next;
-      ctx.broadcast({ type: "hearth_stoked", hearth: next }, [sender.id]);
+      ctx.broadcast({ type: "hearth_stoked", hearth: next, senderId: sender.id }, [sender.id]);
       ctx.send(sender, { type: "hearth_stoked", hearth: next, byYou: true });
       await saveHearth(ctx.storage, next);
     },
