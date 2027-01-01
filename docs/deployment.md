@@ -34,7 +34,7 @@ Production deployments are coordinated by [`.github/workflows/release-train.yml`
 
 - **KV state:** Run [`supabase/schema.sql`](../supabase/schema.sql) (re-run after updates to install the per-namespace quota trigger) to back `/api/state/[namespace]/[key]` with durable JSON storage.
 - **Runtime kill-switch:** Every community module is wrapped in a 3D error boundary and can be disabled for new/reloaded sessions via the Supabase `disabled_modules` table (served by `/api/kill-switch` and read by `party/kill-switch.ts`) or `DISABLED_CONTENT_SLUGS` without redeploying.
-- **Idea Drop screenshots (optional):** Create a dedicated public Storage bucket named `intake-screenshots` (or set `SUPABASE_INTAKE_BUCKET`), limited to `2 MiB` and `image/webp`, with service-role-only writes. No extra credentials are required. Uploaded images are public from Send (including drafts or failed submissions), and uploads pause once the bucket reaches **128 objects** until unwanted objects are removed.
+- **Idea Drop screenshots (optional):** Create a dedicated public Storage bucket named `intake-screenshots` (or set `SUPABASE_INTAKE_BUCKET`), limited to `2 MiB` and `image/webp`, with service-role-only writes. No extra credentials are required. Uploads land under `pending/` (public from Send) and move to the bucket root only when the intake route creates an issue that references them; the next upload deletes pending images older than an hour. Uploads pause while **64 pending** images are fresh, and once the bucket root holds **128 issue screenshots** until unwanted objects are removed.
 
 ## Automated Review (Devin Review)
 

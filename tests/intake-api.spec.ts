@@ -11,6 +11,7 @@ import {
 import { GET as attachments, POST as upload } from "../src/app/api/github/intake/upload/route";
 import { fitsScreenshotPixels, maxScreenshotBytes, screenshotFormat } from "../src/sdk/intake";
 import { MAX_PER_HOUR, MAX_PER_IP_WINDOW, readIdea, readIdeaResult, screenVisitorText } from "../src/app/api/github/intake/guard";
+import { maxPendingScreenshots, maxScreenshots, pendingScreenshotTtlMs } from "../src/app/api/github/intake/screenshots";
 import { verifyPulse } from "../src/app/api/github/intake/pulse";
 import { feedCache } from "../src/app/api/github/feed/cache";
 import { GET } from "../src/app/api/github/feed/route";
@@ -344,6 +345,45 @@ test("screenshot headers bound pixel count before browser decoding", async () =>
   expect(fits(Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17]))).toBe(false);
 });
 
+// In-memory Supabase Storage bucket named "reports": object path -> creation time.
+function fakeScreenshotBucket(now: () => number) {
+  const objects = new Map<string, number>();
+  const writes: string[] = [];
+  const stored: Buffer[] = [];
+  const handle = (input: string, options?: RequestInit) => {
+    if (input.endsWith("/object/list/reports")) {
+      const { prefix = "", limit, offset = 0 } = JSON.parse(String(options?.body));
+      const folder = prefix ? prefix.replace(/\/?$/, "/") : "";
+      const paths = [...objects.keys()];
+      const files = paths.filter(path => path.startsWith(folder) && !path.slice(folder.length).includes("/"))
+        .map(path => ({ id: path, name: path.slice(folder.length), created_at: new Date(objects.get(path)!).toISOString() }));
+      const folders = !folder && paths.some(path => path.startsWith("pending/")) ? [{ id: null, name: "pending" }] : [];
+      return Response.json([...folders, ...files].slice(offset, offset + limit));
+    }
+    if (input.endsWith("/object/move")) {
+      const { sourceKey, destinationKey } = JSON.parse(String(options?.body));
+      if (!objects.has(sourceKey)) return Response.json({ statusCode: "404", error: "not_found", message: "Object not found" }, { status: 404 });
+      objects.set(destinationKey, objects.get(sourceKey)!);
+      objects.delete(sourceKey);
+      return Response.json({ message: "Successfully moved" });
+    }
+    if (options?.method === "DELETE" && input.endsWith("/object/reports")) {
+      const { prefixes } = JSON.parse(String(options.body)) as { prefixes: string[] };
+      for (const path of prefixes) objects.delete(path);
+      return Response.json(prefixes.map(name => ({ name })));
+    }
+    if (options?.method === "POST" && input.includes("/object/reports/")) {
+      writes.push(input);
+      stored.push(options.body as Buffer);
+      objects.set(input.split("/object/reports/")[1], now());
+      return Response.json({ Key: "ignored" });
+    }
+    return null;
+  };
+  const count = (pending: boolean) => [...objects.keys()].filter(path => path.startsWith("pending/") === pending).length;
+  return { objects, writes, stored, handle, permanent: () => count(false), pending: () => count(true) };
+}
+
 test("screenshot uploads enforce size, signatures, origin and independent limits before embedding", async () => {
   const env = process.env;
   const originalFetch = globalThis.fetch;
@@ -355,10 +395,9 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
   const send = (body = png, headers = {}) => upload(new Request("https://cafe.test/api/github/intake/upload", {
     method: "POST", body, headers: { "content-type": "image/png", "x-real-ip": "192.0.2.55", ...headers },
   }));
-  const writes: string[] = [];
-  const stored: Buffer[] = [];
+  const bucket = fakeScreenshotBucket(() => now);
+  const { objects, writes, stored } = bucket;
   let isPublic = false;
-  let full = false;
   let issueBody = "";
   try {
     process.env = { ...env, SUPABASE_URL: origin, SUPABASE_INTAKE_BUCKET: "reports", SUPABASE_SERVICE_ROLE_KEY: "",
@@ -370,13 +409,7 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
       }
       if (String(input).includes("/rest/v1/intake_audit_events")) return Response.json([]);
       if (String(input).endsWith("/bucket/reports")) return Response.json({ public: isPublic });
-      if (String(input).endsWith("/object/list/reports")) {
-        const { offset, limit } = JSON.parse(String(options?.body));
-        return Response.json(full && offset === 127 && limit === 1 ? [{ name: "last.webp" }] : []);
-      }
-      writes.push(String(input));
-      stored.push(options?.body as Buffer);
-      return Response.json({ Key: "ignored" });
+      return bucket.handle(String(input), options) ?? new Response(null, { status: 500 });
     };
     expect(await (await attachments()).json()).toEqual({ enabled: false });
     expect((await send()).status).toBe(503);
@@ -384,10 +417,10 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     expect(await (await attachments()).json()).toEqual({ enabled: false });
     expect((await send(png, { "x-real-ip": "192.0.2.56" })).status).toBe(503);
     isPublic = true;
-    full = true;
+    for (let i = 0; i < maxScreenshots; i++) objects.set("full-" + i + ".webp", now);
     expect(await (await attachments()).json()).toEqual({ enabled: false });
     expect((await send(png, { "x-real-ip": "192.0.2.56" })).status).toBe(503);
-    full = false;
+    objects.clear();
     expect(await (await attachments()).json()).toEqual({ enabled: true });
     expect((await send(png, { "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await send(png, { origin: "https://other.test" })).status).toBe(403);
@@ -405,7 +438,9 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     expect(url.slice(prefix.length)).toMatch(/^[\da-f-]{36}\.webp$/);
     expect(screenshotFormat(stored[0])).toBe("image/webp");
     expect(stored[0].includes(trailer)).toBe(false);
-    expect(writes).toEqual([url.replace("/public/", "/")]);
+    expect(writes).toEqual([url.replace("/public/reports/", "/reports/pending/")]);
+    const filename = url.slice(prefix.length);
+    expect([...objects.keys()]).toEqual(["pending/" + filename]);
     for (const screenshotUrl of [
       null, 1, "https://elsewhere.test/x.png", url.replace(".co/", ".co.evil/"), url.replace("reports/", "reports2/"),
       url.replace("reports/", "reports/../reports/"), url + "?a", url + "#x", url + ")", prefix + "foo.png",
@@ -440,6 +475,8 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     const result = await submit({ prompt, screenshotUrl: url }, "192.0.2.55");
     expect((await result.json()).mode).toBe("created");
     expect(issueBody).toContain("Idea: " + prompt + "\n```\n\n### Screenshot (Untrusted Input)\n![Visitor screenshot](" + url + ")");
+    expect(objects.has(filename)).toBe(true);
+    expect(objects.has("pending/" + filename)).toBe(false);
     now += 600_000;
     const remainingUploads = MAX_PER_HOUR - (3 + MAX_PER_IP_WINDOW);
     for (let i = 1; i <= remainingUploads; i++) {
@@ -450,6 +487,90 @@ test("screenshot uploads enforce size, signatures, origin and independent limits
     expect(Number(hourlyUploadLimit.headers.get("Retry-After"))).toBeGreaterThan(0);
     now += 3_000_000;
     expect((await send()).status).toBe(200);
+  } finally {
+    Date.now = originalNow;
+    process.env = env;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("unsent screenshots expire from pending/ and only promoted ones use permanent slots", async () => {
+  const env = process.env;
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  // Start past every earlier sliding window in this worker.
+  let now = Date.now() + 30 * 86_400_000;
+  Date.now = () => now;
+  const png = readFileSync("public/inn-192.png");
+  let ip = 0;
+  const send = () => upload(new Request("https://cafe.test/api/github/intake/upload", {
+    method: "POST", body: png, headers: { "content-type": "image/png", "x-real-ip": "198.51.100." + (++ip % 250) },
+  }));
+  const bucket = fakeScreenshotBucket(() => now);
+  let issueBody = "";
+  let issueAuth = true;
+  try {
+    process.env = { ...env, SUPABASE_URL: "https://cafe.supabase.co", SUPABASE_INTAKE_BUCKET: "reports",
+      SUPABASE_SERVICE_ROLE_KEY: "test-only", GITHUB_APP_ID: "", GITHUB_APP_INSTALLATION_ID: "",
+      GITHUB_APP_PRIVATE_KEY: "", GITHUB_TOKEN: "test-only" };
+    globalThis.fetch = async (input, options) => {
+      if (String(input).endsWith("/issues")) {
+        if (!issueAuth) return new Response(null, { status: 401 });
+        issueBody = JSON.parse(String(options?.body)).body;
+        return Response.json(issue);
+      }
+      if (String(input).includes("/rest/v1/intake_audit_events")) return Response.json([]);
+      if (String(input).endsWith("/bucket/reports")) return Response.json({ public: true });
+      return bucket.handle(String(input), options) ?? new Response(null, { status: 500 });
+    };
+
+    // More abandoned uploads than the permanent cap never disable attachments.
+    let last = "";
+    for (let i = 0; i < maxScreenshots + 2; i++) {
+      now += 100_000;
+      const response = await send();
+      expect(response.status).toBe(200);
+      last = (await response.json()).url;
+      expect(bucket.pending()).toBeLessThanOrEqual(Math.ceil(pendingScreenshotTtlMs / 100_000));
+    }
+    expect(bucket.permanent()).toBe(0);
+    expect(await (await attachments()).json()).toEqual({ enabled: true });
+
+    // A created issue promotes its screenshot; a later sweep keeps it.
+    expect((await (await submit({ prompt, screenshotUrl: last }, "198.51.100.251")).json()).mode).toBe("created");
+    expect(issueBody).toContain("![Visitor screenshot](" + last + ")");
+    const kept = last.split("/reports/")[1];
+    expect(bucket.objects.has(kept)).toBe(true);
+    now += pendingScreenshotTtlMs;
+    expect((await send()).status).toBe(200);
+    expect(bucket.objects.has(kept)).toBe(true);
+    expect(bucket.pending()).toBe(1);
+
+    // A prefilled issue is created on GitHub, so it never promotes or links the expiring upload.
+    issueAuth = false;
+    const pending = (await (await send()).json()).url;
+    const prefill = await (await submit({ prompt, screenshotUrl: pending }, "198.51.100.252")).json();
+    expect(prefill.mode).toBe("prefill");
+    expect(prefill.fallbackUrl).not.toContain("Screenshot");
+    expect(bucket.objects.has("pending/" + pending.split("/reports/")[1])).toBe(true);
+    expect(bucket.permanent()).toBe(1);
+
+    // Fresh pending uploads are bounded separately and free up once stale.
+    now += pendingScreenshotTtlMs;
+    for (let i = 0; i < maxPendingScreenshots; i++) bucket.objects.set("pending/seed-" + i + ".webp", now);
+    const busy = await send();
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("Retry-After")).toBe("600");
+    expect(bucket.pending()).toBe(maxPendingScreenshots);
+    expect(await (await attachments()).json()).toEqual({ enabled: true });
+    now += pendingScreenshotTtlMs;
+    expect((await send()).status).toBe(200);
+    expect(bucket.pending()).toBe(1);
+
+    // Only promoted screenshots fill the permanent cap.
+    for (let i = 1; i < maxScreenshots; i++) bucket.objects.set("kept-" + i + ".webp", now);
+    expect(await (await attachments()).json()).toEqual({ enabled: false });
+    expect((await send()).status).toBe(503);
   } finally {
     Date.now = originalNow;
     process.env = env;

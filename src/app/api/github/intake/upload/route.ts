@@ -1,24 +1,21 @@
 import { getSharp } from "next/dist/server/image-optimizer";
-import { getSupabaseAdmin } from "@/core/supabase-server";
 import { maxScreenshotBytes, maxScreenshotPixels, screenshotFormat } from "@/sdk/intake";
 import { readBounded, retryAfter, screenshotStorage } from "../guard";
+import {
+  hasScreenshotSlot,
+  maxPendingScreenshots,
+  pendingScreenshotPath,
+  publicScreenshotBucket,
+  sweepPendingScreenshots,
+} from "../screenshots";
 
-// Count drafts and abandoned sends too. Never evict screenshots linked from older issues.
-const maxScreenshots = 128;
-
-async function publicBucket(name: string) {
-  const storage = getSupabaseAdmin()?.storage;
-  if (!storage) return null;
-  const { data } = await storage.getBucket(name);
-  if (!data?.public) return null;
-  const bucket = storage.from(name);
-  const { data: lastSlot } = await bucket.list("", { limit: 1, offset: maxScreenshots - 1 });
-  return lastSlot?.length === 0 ? bucket : null;
+async function openBucket() {
+  const target = await publicScreenshotBucket();
+  return target && await hasScreenshotSlot(target.bucket) ? target.bucket : null;
 }
 
 export async function GET() {
-  const config = screenshotStorage();
-  return Response.json({ enabled: !!config && !!await publicBucket(config.bucket) });
+  return Response.json({ enabled: !!screenshotStorage() && !!await openBucket() });
 }
 
 export async function POST(request: Request) {
@@ -63,10 +60,17 @@ export async function POST(request: Request) {
   }
   if (image.length > maxScreenshotBytes) return Response.json({ error: "Image too large." }, { status: 413 });
 
-  const bucket = await publicBucket(config.bucket);
+  const bucket = await openBucket();
   if (!bucket) return Response.json({ error: "Attachments unavailable." }, { status: 503 });
+  const pending = await sweepPendingScreenshots(bucket);
+  if (pending === null || pending >= maxPendingScreenshots) {
+    return Response.json({ error: "Attachments are busy. Try again later." }, {
+      status: 503, headers: { "Retry-After": "600" },
+    });
+  }
+  // The intake route promotes this upload to config.prefix + filename once an issue references it.
   const filename = crypto.randomUUID() + ".webp";
-  const { error } = await bucket.upload(filename, image, { contentType: "image/webp" });
+  const { error } = await bucket.upload(pendingScreenshotPath(filename), image, { contentType: "image/webp" });
   if (error) return Response.json({ error: "Unable to store screenshot." }, { status: 502 });
   return Response.json({ url: config.prefix + filename });
 }
