@@ -99,7 +99,7 @@ function crossStreet(m: Model) {
     const end = x === TENNIS_DOOR[0] ? -0.8 : 0.65;
     for (let z = doorZ + 0.36; z < end; z += 0.44) pavers(x, z, true);
   }
-  m.add("drum", WALNUT, [GUIDE.x, 1, GUIDE.z], [GUIDE.radius, 2, GUIDE.radius]);
+  m.add("drum", WALNUT, [GUIDE.x, 1, GUIDE.z], [0.1, 2, 0.1]);
   m.add("ball", BRASS, [GUIDE.x, 2.05, GUIDE.z], [0.13, 0.13, 0.13]);
   m.shadow(GUIDE.x, GUIDE.z, 0.6, 0.6);
 }

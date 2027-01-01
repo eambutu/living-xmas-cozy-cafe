@@ -148,7 +148,9 @@ function signboard(label: string, background: string) {
 const tennisSign = signboard("TENNIS", "#193d39");
 const rinkSign = signboard("ICE RINK", "#254963");
 const plotsArrow = signboard("←  Plots", "#854334");
+const plotsBack = signboard("Plots  →", "#854334");
 const sportsArrow = signboard("Tennis & Rink  →", "#193d39");
+const sportsBack = signboard("←  Tennis & Rink", "#193d39");
 
 function plotNotice() {
   return paint(640, 208, c => {
@@ -167,22 +169,40 @@ function plotNotice() {
   });
 }
 
+function GuideBoard({ y, front, back }: { y: number; front: THREE.Texture; back: THREE.Texture }) {
+  const { x, z, width, depth } = GUIDE;
+  const height = width / 4;
+  const face = depth / 2 + 0.005;
+  return (
+    <group position={[x, y, z]}>
+      <mesh>
+        <boxGeometry args={[width, height, depth]} />
+        <meshLambertMaterial color="#633826" />
+      </mesh>
+      <mesh position-z={face}>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial map={front} />
+      </mesh>
+      <mesh position-z={-face} rotation-y={Math.PI}>
+        <planeGeometry args={[width, height]} />
+        <meshBasicMaterial map={back} />
+      </mesh>
+    </group>
+  );
+}
+
 function Signs() {
   const tennis = usePainting(tennisSign);
   const rink = usePainting(rinkSign);
   const plots = usePainting(plotsArrow);
+  const plotsReverse = usePainting(plotsBack);
   const sports = usePainting(sportsArrow);
+  const sportsReverse = usePainting(sportsBack);
   const notice = usePainting(plotNotice);
   return (
     <>
-      <mesh position={[GUIDE.x - 0.21, 1.22, GUIDE.z + 0.13]}>
-        <boxGeometry args={[1.68, 0.42, 0.08]} />
-        <meshBasicMaterial map={plots} />
-      </mesh>
-      <mesh position={[GUIDE.x + 0.15, 1.74, GUIDE.z + 0.13]}>
-        <boxGeometry args={[2.04, 0.51, 0.08]} />
-        <meshBasicMaterial map={sports} />
-      </mesh>
+      <GuideBoard y={1.18} front={plots} back={plotsReverse} />
+      <GuideBoard y={1.74} front={sports} back={sportsReverse} />
       {PLOTS.map(({ notice: { x, z, width } }) => (
         <mesh key={`${x}:${z}`} position={[x, 1.03, z + 0.085]}>
           <planeGeometry args={[width - 0.1, 0.65]} />

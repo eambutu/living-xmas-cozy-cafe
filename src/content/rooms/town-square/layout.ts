@@ -18,7 +18,7 @@ export const SWITCH: [number, number, number] = [1.9, 1.84, SHOPS_Z + 0.04];
 
 export const POND = { x: 3.3, z: 1.2, rx: 1.9, rz: 1.35 };
 export const TREE = { x: -4.7, z: -2.9 };
-export const GUIDE = { x: -2.05, z: -2.65, radius: 0.1 };
+export const GUIDE = { x: -2.05, z: -2.65, width: 2.04, depth: 0.22 };
 
 // Keep the middle of each plot open: only the corners and notice have footprints.
 export const PLOTS = [
