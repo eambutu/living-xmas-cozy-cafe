@@ -389,7 +389,6 @@ function Manifest({ section, onClose }: InteractableOverlayProps) {
           feed={feed}
           auth={auth}
           showDeclineReason={selected.id === "declined"}
-          commentsButton
           returnTo={returnTo}
         />
       ))}

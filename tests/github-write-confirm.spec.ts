@@ -102,7 +102,7 @@ for (const device of ["desktop", "mobile"] as const) {
       await expect(sheet.getByTestId("github-write-text")).toHaveText(idea);
       await expect(sheet.getByTestId("github-write-credits")).toContainText("Category: general");
       await expect(sheet.getByTestId("github-write-credits")).toContainText("Visitor name: ");
-      await expect(sheet.getByTestId("github-write-credits")).toContainText("Room: ");
+      await expect(sheet.getByTestId("github-write-credits")).toContainText("Room: basement");
       await page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
       await expect(dialog).toBeVisible();
@@ -113,7 +113,7 @@ for (const device of ["desktop", "mobile"] as const) {
       await press(send);
       await press(sheet.getByRole("button", { name: "Post to GitHub" }));
       await expect(dialog.getByRole("status")).toContainText("Queued for AI triage");
-      expect(ideas).toEqual([{ prompt: idea, anonymous: false }]);
+      expect(ideas).toEqual([{ prompt: idea, roomSlug: "basement", anonymous: false }]);
     });
   });
 }

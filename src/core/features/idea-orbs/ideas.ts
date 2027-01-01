@@ -1,10 +1,11 @@
 import { cleanIdeaTitle } from "@/sdk/factoryNotifications";
-import { prompterName } from "@/sdk/intake";
+import { prompterName, prompterRoom, publicRoom } from "@/sdk/intake";
 import type { Vec3 } from "@/sdk/types";
 import type { Change, RoadmapItem, WorldFeed } from "@/sdk/worldFeed";
 import { canStand, type Floor } from "../../floor";
 
 export const orbLimit = 4;
+export const defaultIdeaRoomSlug = "tavern";
 
 export function formatIdeaAge(ageMs: number): string {
   if (!Number.isFinite(ageMs) || ageMs < 1000) return "just now";
@@ -26,8 +27,23 @@ export interface RecentIdea {
   created: number;
   status: RoadmapItem["status"];
   closedAt?: string;
+  roomSlug?: string;
   origin?: Vec3;
   confirmed?: boolean;
+}
+
+function normalizeRoomSlug(roomSlug: string | undefined): string | undefined {
+  if (!roomSlug || roomSlug === "unknown" || !publicRoom.test(roomSlug)) return undefined;
+  return roomSlug;
+}
+
+export function ideaMatchesRoom(
+  idea: Pick<RecentIdea, "roomSlug">,
+  roomSlug: string,
+  defaultRoomSlug = defaultIdeaRoomSlug,
+): boolean {
+  const ownerRoom = normalizeRoomSlug(idea.roomSlug);
+  return ownerRoom ? ownerRoom === roomSlug : roomSlug === defaultRoomSlug;
 }
 
 export function outcomeKey(idea: RecentIdea) {
@@ -41,7 +57,12 @@ export function canPreview(item: Change) {
 
 // A wisp is just an animation. Never infer authorship from the nearby avatar
 // or display guest-supplied room event data as a public submission.
-export function recentIdeas(feed: WorldFeed, local: RecentIdea[]) {
+export function recentIdeas(
+  feed: WorldFeed,
+  local: RecentIdea[],
+  roomSlug?: string,
+  defaultRoomSlug = defaultIdeaRoomSlug,
+) {
   const ideas = new Map(local.filter(idea => !idea.confirmed).map(idea => [idea.number, idea]));
   if (!feed.sampleIssues) {
     for (const issue of feed.issues) {
@@ -51,17 +72,20 @@ export function recentIdeas(feed: WorldFeed, local: RecentIdea[]) {
       const text = cleanIdeaTitle(issue.title).trim();
       if (!text || text === issue.title) continue;
       const fullText = issue.status === "Declined" ? undefined : issue.ideaText;
+      const issueRoom = normalizeRoomSlug(issue.roomSlug) ?? prompterRoom(issue.requester) ?? normalizeRoomSlug(preview?.roomSlug);
+      const sameOriginRoom = !preview?.roomSlug || ((!issueRoom || preview.roomSlug === issueRoom) && (!roomSlug || preview.roomSlug === roomSlug));
       ideas.set(issue.number, {
         number: issue.number, text, status: issue.status, closedAt: issue.closedAt,
         ...(fullText ? { fullText } : {}),
+        ...(issueRoom ? { roomSlug: issueRoom } : {}),
         created: Date.parse(issue.createdAt),
         by: prompterName(issue.requester, issue.hideAuthor ? undefined : issue.author) ?? "Guest",
-        origin: preview?.origin,
+        origin: sameOriginRoom ? preview?.origin : undefined,
       });
     }
   }
   return [...ideas.values()]
-    .filter(idea => Number.isFinite(idea.created))
+    .filter(idea => Number.isFinite(idea.created) && (!roomSlug || ideaMatchesRoom(idea, roomSlug, defaultRoomSlug)))
     .sort((a, b) => b.created - a.created || b.number - a.number);
 }
 

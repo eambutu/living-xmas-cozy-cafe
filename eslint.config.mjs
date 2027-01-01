@@ -38,6 +38,11 @@ const CONTENT_BLOCKED_GLOBALS = [
   ["top", "Global object access is blocked in src/content/."],
   ["opener", "Global object access is blocked in src/content/."],
   ["Function", "The Function constructor is blocked in src/content/."],
+  ["Reflect", "Reflection is blocked in src/content/."],
+  ["Document", "Creating documents is blocked in src/content/."],
+  ["DOMParser", "Parsing HTML is blocked in src/content/."],
+  ["Range", "DOM ranges are blocked in src/content/."],
+  ["XSLTProcessor", "Parsing HTML is blocked in src/content/."],
   ["process", "Server environment access is blocked in src/content/."],
   ["require", "CommonJS require is blocked in src/content/. Use static imports."],
   ["module", "CommonJS globals are blocked in src/content/."],
@@ -60,10 +65,22 @@ const DOCUMENT_MEMBERS =
 const NAVIGATOR_MEMBERS = "clipboard";
 const CLIPBOARD_MEMBERS = "writeText";
 
-const RESTRICTED_PROPERTIES =
-  "innerHTML|outerHTML|insertAdjacentHTML|srcdoc|cookie|defaultView|ownerDocument|contentWindow|contentDocument|sendBeacon|constructor|__proto__|__defineGetter__|__defineSetter__";
+// Members that reach the page Document/Window, insert or rewrite DOM nodes, or
+// reflect past the names above. Content only reads the DOM it renders itself.
+const RESTRICTED_PROPERTIES = [
+  "innerHTML|outerHTML|insertAdjacentHTML|insertAdjacentElement|insertAdjacentText|setHTMLUnsafe|parseHTMLUnsafe|srcdoc|cookie",
+  "defaultView|ownerDocument|contentWindow|contentDocument|parentNode|parentElement|getRootNode|composedPath|view|location|head",
+  "append|appendChild|prepend|insertBefore|replaceWith|replaceChildren|textContent|innerText|outerText",
+  "createElementNS|createRange|createContextualFragment|implementation|adoptNode|importNode|sendBeacon",
+  "constructor|__proto__|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__",
+  "getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptor|getOwnPropertyDescriptors|getOwnPropertyNames|getOwnPropertySymbols",
+].join("|");
 const RESTRICTED_PROPERTY_MESSAGE =
-  "Raw HTML, cookies, window handles and constructor access are forbidden in src/content/.";
+  "Raw HTML, DOM insertion, window/document handles and reflection are forbidden in src/content/.";
+// Also common data field names, so only calls are blocked.
+const RESTRICTED_METHODS = "before|after|write|writeln";
+const CALLBACK_SCHEDULERS = "setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|queueMicrotask|addEventListener";
+const RESTRICTED_JSX_ELEMENTS = "script|iframe|frame|frameset|object|embed|meta|link|base|portal";
 
 function allowMembersOnly(object, members) {
   const message = `Only ${object}.{${members.split("|").join(", ")}} is allowed in src/content/.`;
@@ -78,6 +95,36 @@ function allowMembersOnly(object, members) {
     },
   ];
 }
+
+// Timers and window/document listeners call plain functions with `this` bound to
+// the page Window or Document, so only class and object methods may use it.
+const contentSandboxPlugin = {
+  rules: {
+    "no-unbound-this": {
+      meta: { type: "problem", schema: [] },
+      create(context) {
+        return {
+          ThisExpression(node) {
+            const scopes = new Set(["FunctionDeclaration", "FunctionExpression", "PropertyDefinition", "StaticBlock"]);
+            let fn = node.parent;
+            while (fn && !scopes.has(fn.type)) fn = fn.parent;
+            if (!fn || fn.type === "PropertyDefinition" || fn.type === "StaticBlock") return;
+            const parent = fn.parent;
+            const isMethod =
+              fn.type === "FunctionExpression" &&
+              (parent?.type === "MethodDefinition" || (parent?.type === "Property" && (parent.method || parent.kind !== "init")));
+            if (!isMethod) {
+              context.report({
+                node,
+                message: "`this` outside class and object methods can be the page Window in src/content/. Use a named variable.",
+              });
+            }
+          },
+        };
+      },
+    },
+  },
+};
 
 const CONTENT_RESTRICTED_SYNTAX = [
   {
@@ -94,6 +141,22 @@ const CONTENT_RESTRICTED_SYNTAX = [
   {
     selector: "MemberExpression[object.name='document'][property.name='createElement']:not(CallExpression[arguments.length=1][arguments.0.value='canvas'] > MemberExpression.callee)",
     message: "Only document.createElement(\"canvas\") is allowed in src/content/.",
+  },
+  {
+    selector: "MemberExpression[property.name=/^(createElement)$/]:not([object.type='Identifier'][object.name='document']), MemberExpression[computed=true][property.value='createElement']",
+    message: "Only document.createElement(\"canvas\") is allowed in src/content/. Render elements with JSX.",
+  },
+  {
+    selector: `CallExpression > MemberExpression.callee[property.name=/^(${RESTRICTED_METHODS})$/]`,
+    message: RESTRICTED_PROPERTY_MESSAGE,
+  },
+  {
+    selector: `CallExpression[callee.name=/^(${CALLBACK_SCHEDULERS})$/] > MemberExpression.arguments, CallExpression[callee.property.name=/^(${CALLBACK_SCHEDULERS})$/] > MemberExpression.arguments`,
+    message: "Pass an arrow function, not a detached method: timers and listeners bind `this` to the page Window in src/content/.",
+  },
+  {
+    selector: `JSXOpeningElement[name.name=/^(${RESTRICTED_JSX_ELEMENTS})$/], JSXOpeningElement[name.type='JSXNamespacedName']`,
+    message: "Script, frame, object, embed, meta, link and base elements are forbidden in src/content/.",
   },
   {
     selector: `MemberExpression[property.name=/^(${RESTRICTED_PROPERTIES})$/]`,
@@ -177,6 +240,7 @@ const eslintConfig = [
   {
     // Sandbox & safety guardrails for open community content PRs
     files: ["src/content/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    plugins: { "content-sandbox": contentSandboxPlugin },
     linterOptions: {
       noInlineConfig: true,
       reportUnusedDisableDirectives: "off",
@@ -200,6 +264,18 @@ const eslintConfig = [
               message:
                 "Content must not post to GitHub directly. Use requestGitHubComment() or requestIdeaSubmission() so the visitor confirms the exact text.",
             },
+            {
+              name: "react",
+              importNames: ["createElement", "cloneElement"],
+              message: "Render elements with JSX in src/content/.",
+            },
+            {
+              name: "react-dom",
+              importNames: ["preinit", "preinitModule", "preload", "preloadModule", "prefetchDNS", "preconnect"],
+              message: "Loading resources is blocked in src/content/.",
+            },
+            { name: "react/jsx-runtime", message: "Render elements with JSX in src/content/." },
+            { name: "react/jsx-dev-runtime", message: "Render elements with JSX in src/content/." },
           ],
           patterns: [
             {
@@ -232,6 +308,7 @@ const eslintConfig = [
         },
       ],
       "no-restricted-syntax": ["error", ...CONTENT_RESTRICTED_SYNTAX],
+      "content-sandbox/no-unbound-this": "error",
     },
   },
 ];

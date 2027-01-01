@@ -56,7 +56,7 @@ function GitHubLink({ kind, url, label }: { kind: "issue" | "pr"; url: string; l
 }
 
 export function TaskRow({
-  item, title = item.title, linkedPulls, sample, stage, metadata, dependencies, summaryNote, commentsButton, renderComposer, children,
+  item, title = item.title, linkedPulls, sample, stage, metadata, dependencies, summaryNote, renderComposer, children,
 }: {
   item: Change | RoadmapItem | { number: number; title: string; missing: true };
   title?: string;
@@ -66,7 +66,6 @@ export function TaskRow({
   metadata?: ReactNode;
   dependencies?: ReturnType<typeof factory>["dependencies"];
   summaryNote?: string;
-  commentsButton?: boolean;
   renderComposer?: (number: number) => ReactNode;
   children?: ReactNode;
 }) {
@@ -148,16 +147,6 @@ export function TaskRow({
         </div>
       )}
       {children}
-      {commentsButton && !sample && !missing && (
-        <button
-          type="button"
-          className="factory-comments-toggle menu-key"
-          aria-pressed={expanded}
-          onClick={() => update({ expanded: !expanded, selected })}
-        >
-          {expanded ? "Hide comments" : "View comments"}
-        </button>
-      )}
       {expanded && !sample && !missing && (
         <Discussion issues={issues} pulls={prs.map(pr => pr.number)} selected={selected}
           onSelect={number => update({ expanded, selected: number })} renderComposer={renderComposer} />

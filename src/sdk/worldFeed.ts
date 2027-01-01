@@ -76,6 +76,8 @@ export interface CommentPage {
 
 export interface RoadmapItem extends Change {
   requester?: string;
+  /** Room slug where a visitor idea was submitted, when present and valid. */
+  roomSlug?: string;
   /** Screened full visitor idea text extracted from the intake block. */
   ideaText?: string;
   attentionQuestion?: AttentionQuestion;

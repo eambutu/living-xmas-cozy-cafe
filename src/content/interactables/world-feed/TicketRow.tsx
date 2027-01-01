@@ -2,14 +2,14 @@ import { declineCopy, repoUrl, type Change, type RoadmapItem, type useGitHubAuth
 import { CommentComposer } from "./CommentComposer";
 import { DeclineDecision } from "./DeclineReason";
 import { TaskRow } from "./TaskList";
-import { contributorName, dispatchSummary, factory, pullLabel, type Feed, type Stage } from "./factory";
+import { contributorName, dispatchSummary, factory, pullLabel, readyNote, type Feed, type Stage } from "./factory";
 
 const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export const stageDescriptions: Record<Stage, string> = {
   Intake: "The Factory reviews new ideas. Only reply if asked.",
   Blocked: "Waiting on dependencies",
-  Queued: "Ready for an agent",
+  Queued: readyNote,
   Building: "Work underway or in draft",
   "Open PR": "Open the pull request for the latest checks",
   "Checks pending": "Checks queued or running",
@@ -19,7 +19,7 @@ export const stageDescriptions: Record<Stage, string> = {
   Declined: "Closed in triage, including duplicates",
 };
 
-export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, commentsButton, returnTo }: {
+export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, returnTo }: {
   item: Change | RoadmapItem;
   activity?: { stage: Stage; updatedAt: number };
   stage?: string;
@@ -28,7 +28,6 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   feed: Feed;
   auth: ReturnType<typeof useGitHubAuth>;
   showDeclineReason?: boolean;
-  commentsButton?: boolean;
   returnTo?: string;
 }) {
   const issue = "area" in item;
@@ -63,7 +62,7 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   );
   return (
     <TaskRow item={item} stage={stage ?? activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs}
-      metadata={metadata} dependencies={dependencies} commentsButton={commentsButton}
+      metadata={metadata} dependencies={dependencies}
       renderComposer={number => commentTargets.some(target => target.number === number) && (
         <CommentComposer row={item.number} number={number} auth={auth} returnTo={returnTo} />
       )}>

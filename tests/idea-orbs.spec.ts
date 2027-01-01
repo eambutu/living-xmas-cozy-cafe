@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
-import { formatIdeaAge, outcomeKey, placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { formatIdeaAge, ideaMatchesRoom, outcomeKey, placeIdeas, recentIdeas } from "../src/core/features/idea-orbs/ideas";
+import { prompterRoom } from "../src/sdk/intake";
 import { getRoomOrbPositions, saveRoomOrbPositions } from "../src/core/features/idea-orbs/orbPositions";
 import { buildFloor, canStand } from "../src/core/floor";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
@@ -24,10 +25,10 @@ function visitorBody(text: string, requester = "Guest · tavern · abcd1234", na
   ].join("\n");
 }
 
-function visitor(number: number, at: number, text = prompt, fullText?: string) {
+function visitor(number: number, at: number, text = prompt, fullText?: string, roomSlug?: string) {
   return parseIssue({
     ...issue, number, title: "Visitor idea (cozy) — " + text, created_at: new Date(at).toISOString(),
-    ...(fullText ? { body: visitorBody(fullText) } : {}),
+    ...(fullText || roomSlug ? { body: visitorBody(fullText ?? text, `Guest · ${roomSlug ?? "tavern"} · abcd1234`) } : {}),
     user: { login: "factory", type: "Bot" },
   })[0];
 }
@@ -622,6 +623,137 @@ test("idea orbs stay anchored to their world positions across feed polls, resize
   expect(await orbWorldPos(202)).toEqual(initial202);
   expect(await orbWorldPos(203)).toEqual(initial203);
   expect(await orbWorldPos(204)).toEqual(initial204);
+});
+
+test("visitor ideas stay scoped to the room where they were submitted", () => {
+  const now = Date.now();
+  expect(prompterRoom("Guest · tavern · abcd1234")).toBe("tavern");
+  expect(prompterRoom("Juniper · skating-rink · GitHub maple · abcd1234")).toBe("skating-rink");
+  expect(prompterRoom("Guest · unknown · abcd1234")).toBeUndefined();
+  expect(prompterRoom("Guest · Bad Room · abcd1234")).toBeUndefined();
+  expect(prompterRoom(undefined)).toBeUndefined();
+
+  const tavernIdea = visitor(301, now - 10_000, "Hang pine garlands in the tavern.", undefined, "tavern");
+  const basementIdea = visitor(302, now - 20_000, "Add a glowing tube in the basement.", undefined, "basement");
+  const arcadeIdea = visitor(303, now - 30_000, "Put a pinball machine in the arcade.", undefined, "arcade");
+  const legacyUnknown = visitor(304, now - 40_000, "Legacy idea without a room.", undefined, "unknown");
+  const retiredRoom = visitor(305, now - 50_000, "Idea from a retired room.", undefined, "old-loft");
+  const commaNameArcade = parseIssue({
+    ...issue, number: 307, title: "Visitor idea (cozy) — Add air hockey to the arcade.",
+    created_at: new Date(now - 60_000).toISOString(),
+    body: visitorBody("Add air hockey to the arcade.", "Alex, Jr. · arcade · abcd1234", "Alex, Jr."),
+    user: { login: "factory", type: "Bot" },
+  })[0];
+  const spamRoom = parseIssue({
+    ...issue, number: 308, title: "Visitor idea (cozy) — Add warm fairy lights.",
+    created_at: new Date(now - 70_000).toISOString(),
+    body: visitorBody("Add warm fairy lights.", "Guest · free-crypto-casino · abcd1234", "Guest"),
+    user: { login: "factory", type: "Bot" },
+  })[0];
+  expect(tavernIdea.roomSlug).toBe("tavern");
+  expect(basementIdea.roomSlug).toBe("basement");
+  expect(arcadeIdea.roomSlug).toBe("arcade");
+  expect(legacyUnknown.roomSlug).toBeUndefined();
+  expect(retiredRoom.roomSlug).toBe("old-loft");
+  expect(commaNameArcade.requester).toBeUndefined();
+  expect(commaNameArcade.roomSlug).toBe("arcade");
+  expect(spamRoom.requester).toBeUndefined();
+  expect(spamRoom.roomSlug).toBeUndefined();
+
+  const feed = { ...sampleFeed, sampleIssues: false, issues: [tavernIdea, basementIdea, arcadeIdea, legacyUnknown, retiredRoom, commaNameArcade] };
+  const localArcade = {
+    number: 306, text: "Local arcade receipt", created: now, by: "Guest", status: "intake" as const,
+    roomSlug: "arcade", origin: [1, 0, 2] as [number, number, number],
+  };
+
+  expect(recentIdeas(feed, [localArcade], "tavern").map(idea => idea.number)).toEqual([301, 304]);
+  expect(recentIdeas(feed, [localArcade], "basement").map(idea => idea.number)).toEqual([302]);
+  expect(recentIdeas(feed, [localArcade], "arcade").map(idea => idea.number)).toEqual([306, 303, 307]);
+  expect(recentIdeas(feed, [localArcade], "beach").map(idea => idea.number)).toEqual([]);
+
+  expect(ideaMatchesRoom({ roomSlug: "basement" }, "basement")).toBe(true);
+  expect(ideaMatchesRoom({ roomSlug: "basement" }, "tavern")).toBe(false);
+  expect(ideaMatchesRoom({ roomSlug: undefined }, "tavern")).toBe(true);
+  expect(ideaMatchesRoom({ roomSlug: undefined }, "basement")).toBe(false);
+  expect(ideaMatchesRoom({ roomSlug: "old-loft" }, "tavern")).toBe(false);
+});
+
+test("idea orbs do not leak across rooms when switching maps or submitting in another room", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 960, height: 720 });
+  const now = Date.now();
+  const tavernIdea = visitor(401, now - 10_000, "Hang pine garlands in the tavern.", undefined, "tavern");
+  const basementIdea = visitor(402, now - 20_000, "Add a brass lever in the basement.", undefined, "basement");
+  const arcadeIdea = visitor(403, now - 30_000, "Put a winter pinball cabinet in the arcade.", undefined, "arcade");
+  const legacyUnknown = visitor(404, now - 40_000, "Legacy unscoped idea defaults to tavern.", undefined, "unknown");
+  await mockFeed(page, [tavernIdea, basementIdea, arcadeIdea, legacyUnknown]);
+  const intakeRequests: Record<string, unknown>[] = [];
+  await page.route("**/api/github/intake", route => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    intakeRequests.push(body);
+    return route.fulfill({ json: {
+      mode: "created", number: 405, issueUrl: "https://github.com/eambutu/living-xmas-cozy-cafe/issues/405",
+      queued: true, author: "Guest", snippet: String(body.prompt), roomSlug: body.roomSlug,
+    } });
+  });
+  await observeWorld(page);
+  await page.goto("/?style=2");
+  await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  await page.waitForFunction(() => !!window.cafeScene);
+
+  // Tavern shows only tavern + legacy unscoped ideas, never basement or arcade ideas.
+  await expect(page.getByRole("button", { name: "Inspect idea #401 by Guest" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Inspect idea #404 by Guest" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Inspect idea #402 by Guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Inspect idea #403 by Guest" })).toHaveCount(0);
+
+  const switchRoom = async (roomTitle: string, expectedSlug: string) => {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    const map = page.getByRole("region", { name: "Room map" });
+    await expect(map).toBeVisible();
+    await map.getByRole("navigation", { name: "Switch room" }).getByRole("button", { name: roomTitle, exact: true }).click();
+    await page.waitForFunction(slug => !!window.cafeScene?.getObjectByName("room:" + slug), expectedSlug, { timeout: 20_000 });
+    await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
+  };
+
+  // Basement shows only basement ideas, and must not clear tavern unread history.
+  await switchRoom("Devin Cloud Basement", "basement");
+  await expect(page.getByRole("button", { name: "Inspect idea #402 by Guest" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Inspect idea #401 by Guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Inspect idea #403 by Guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Inspect idea #404 by Guest" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() =>
+    localStorage.getItem("cozy-cafe:idea-orb-outcomes:v1")?.split("\n") ?? [])).toEqual(
+    expect.arrayContaining(["401", "402", "404"]),
+  );
+
+  // Arcade shows only arcade ideas, and submitting via /change records roomSlug: "arcade".
+  await switchRoom("Backroom Arcade", "arcade");
+  await expect(page.getByRole("button", { name: "Inspect idea #403 by Guest" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Inspect idea #401 by Guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Inspect idea #402 by Guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Inspect idea #404 by Guest" })).toHaveCount(0);
+
+  const chat = page.getByRole("textbox", { name: "Spatial chat" });
+  await chat.fill("/change Add a winter claw machine in the arcade.");
+  await chat.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
+  await dialog.getByRole("button", { name: "Send request to factory" }).click();
+  await expect(dialog.getByRole("button", { name: "Submit another" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  expect(intakeRequests).toEqual([{
+    anonymous: true,
+    prompt: "Add a winter claw machine in the arcade.",
+    roomSlug: "arcade",
+  }]);
+  await expect(page.getByRole("button", { name: "Inspect idea #405 by Guest" })).toBeVisible({ timeout: 15_000 });
+
+  // Returning to tavern must not show the newly submitted arcade idea.
+  await switchRoom("The Hearth & Mug Tavern", "tavern");
+  await expect(page.getByRole("button", { name: "Inspect idea #401 by Guest" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Inspect idea #405 by Guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Inspect idea #403 by Guest" })).toHaveCount(0);
 });
 
 test.describe("touch idea inspection", () => {

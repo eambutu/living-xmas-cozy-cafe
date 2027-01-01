@@ -21,6 +21,25 @@ export function getSupabaseAdmin(): SupabaseClient | null {
 /** New keys beyond this per-namespace budget return HTTP 507 in both storage modes. */
 export const MAX_KEYS_PER_NAMESPACE = 128;
 
+/**
+ * Guarded shared keys that junk keys must never lock out: they can always be
+ * created and never count toward a namespace budget. Must match
+ * world_state_reserved() in supabase/schema.sql.
+ */
+export const RESERVED_STATE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  guestbook: ["entries"],
+  "cafe-cat": ["stats"],
+  "bar-counter": ["stats"],
+};
+
+export function reservedStateKeys(namespace: string): readonly string[] {
+  return Object.hasOwn(RESERVED_STATE_KEYS, namespace) ? RESERVED_STATE_KEYS[namespace] : [];
+}
+
+export function isReservedStateKey(namespace: string, key: string) {
+  return reservedStateKeys(namespace).includes(key);
+}
+
 // Local development / CI fallback when Supabase env vars are not configured.
 const memoryStore = new Map<string, { value: unknown; updatedAt: string }>();
 const MAX_MEMORY_KEYS = 2048;
@@ -49,11 +68,18 @@ export function setMemoryState(namespace: string, key: string, value: unknown, u
   return true;
 }
 
+export function deleteMemoryState(namespace: string, key: string) {
+  return memoryStore.delete(`${namespace}:${key}`);
+}
+
+/** Live keys counted against the namespace budget (reserved keys excluded). */
 export function countMemoryKeys(namespace: string) {
   const prefix = `${namespace}:`;
   let count = 0;
   for (const id of memoryStore.keys()) {
-    if (id.startsWith(prefix) && getMemoryState(namespace, id.slice(prefix.length))) count++;
+    if (!id.startsWith(prefix)) continue;
+    const key = id.slice(prefix.length);
+    if (!isReservedStateKey(namespace, key) && getMemoryState(namespace, key)) count++;
   }
   return count;
 }

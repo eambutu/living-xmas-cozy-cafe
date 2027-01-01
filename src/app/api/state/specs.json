@@ -1,0 +1,14 @@
+{
+  "feature": "state",
+  "paths": [
+    "src/app/api/state/**",
+    "src/core/supabase-server.ts",
+    "src/sdk/guestbook.ts",
+    "src/sdk/usePersistentState.ts",
+    "supabase/schema.sql"
+  ],
+  "specs": [
+    "state.spec.ts",
+    "world-state-quota.spec.ts"
+  ]
+}

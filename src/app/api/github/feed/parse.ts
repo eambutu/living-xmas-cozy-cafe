@@ -1,4 +1,4 @@
-import { MAX_IDEA_LENGTH, prompterKey, prompterName, publicRoom, publicHandle } from "@/sdk/intake";
+import { MAX_IDEA_LENGTH, prompterKey, prompterName, prompterRoom, publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type FactoryNetwork, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
 import { bidiControl, normalizeIdeaText } from "@/sdk/visitorText";
@@ -842,24 +842,42 @@ export function unsafeVisitorText(text: string, skipDomain = false) {
   return [folded, words, spelled].some(value => unsafe(value, skipDomain) || advertising.test(value));
 }
 
-// Issue bodies are editable. Only display the bounded, plain-text fields from the intake block.
-function requesterLine(body: unknown) {
+const requesterBlockPattern =
+  /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n((?:[^\r\n]+\r?\n){0,3})\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /;
+
+function parseRequesterBlock(body: unknown) {
   if (typeof body !== "string" || !body.startsWith("## Visitor Prompt (Untrusted Input — Triage Only)")) return;
-  const match = body.match(
-    /^## Visitor Prompt \(Untrusted Input — Triage Only\)\r?\n((?:[^\r\n]+\r?\n){0,3})\r?\n\x60{3}text\r?\nCategory: [a-z-]+\r?\nRequested by: ([^\r\n]{1,150})\r?\nVisitor: ([^\r\n]{1,24})\r?\nIdea: /
-  );
+  const match = body.match(requesterBlockPattern);
   if (!match || match[1].includes("<!--")) return;
   const rawRequester = match[2];
   const fields = rawRequester.split(" · ");
   const id = fields.pop();
   const [name, room, contact] = fields;
+  if (!id || !/^[a-f0-9]{8}$/.test(id) || fields.length < 2 || fields.length > 3 || name !== match[3] ||
+      !room || !publicRoom.test(room) ||
+      (contact !== undefined && (!contact.startsWith("GitHub ") || !publicHandle.test(contact.slice(7))))) return;
+  return { rawRequester, name, room };
+}
+
+// Issue bodies are editable. Only display the bounded, plain-text fields from the intake block.
+function requesterLine(body: unknown) {
+  const parsed = parseRequesterBlock(body);
+  if (!parsed) return;
+  const { rawRequester, name } = parsed;
   const folded = fold(rawRequester.replace(/\p{Cf}/gu, "")).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
-  if (!id || !/^[a-f0-9]{8}$/.test(id) || fields.length > 3 || name !== match[3] ||
-      !/^[\p{L}\p{M}\p{N} .’'-]+$/u.test(name) || !room || !publicRoom.test(room) ||
-      (contact !== undefined && (!contact.startsWith("GitHub ") || !publicHandle.test(contact.slice(7)))) ||
+  if (!/^[\p{L}\p{M}\p{N} .’'-]+$/u.test(name) ||
       unsafeVisitorText(rawRequester) || requesterSpam.test(folded) || requesterSpam.test(spelled)) return;
   return rawRequester;
+}
+
+function requesterRoom(body: unknown): string | undefined {
+  const room = parseRequesterBlock(body)?.room;
+  if (!room || room === "unknown") return undefined;
+  const folded = fold(room.replace(/\p{Cf}/gu, "")).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const spelled = folded.replace(/\b(\p{L}) (?=\p{L}\b)/gu, "$1");
+  if (unsafeVisitorText(room) || requesterSpam.test(folded) || requesterSpam.test(spelled)) return undefined;
+  return room;
 }
 
 function ideaBodyText(body: unknown): string | undefined {
@@ -1048,6 +1066,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   const item = parse(row, "issues");
   if (!item) return [];
   const requester = requesterLine(row.body);
+  const roomSlug = prompterRoom(requester) ?? requesterRoom(row.body);
   const labels = item.labels.map(label => label.toLowerCase());
   const rawIdeaText = labels.includes("intake") ? ideaBodyText(row.body) : undefined;
   const screenedBody = rawIdeaText ? screenVisitorText(rawIdeaText, 12, MAX_IDEA_LENGTH) : undefined;
@@ -1071,6 +1090,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
     const declineReason = declined ? classifyDecline({ stateReason: row.state_reason, labels }) : undefined;
     return [{
       ...item, ...preview, title, requester, area: area ?? "AI Triage", status: declined ? "Declined" : "intake", dependsOn: [],
+      ...(roomSlug ? { roomSlug } : {}),
       ...(ideaText && !declined ? { ideaText } : {}),
       ...(declineReason ? { declineReason } : {}),
     }];
@@ -1091,6 +1111,7 @@ export function parseIssue(row: unknown): RoadmapItem[] {
   }
   return [{
     ...item, ...preview, requester, area: area ?? "Other", status, dependsOn: Array.from(dependencies),
+    ...(roomSlug ? { roomSlug } : {}),
     ...(ideaText ? { ideaText } : {}),
   }];
 }

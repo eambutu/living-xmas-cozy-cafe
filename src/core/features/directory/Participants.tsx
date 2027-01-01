@@ -303,7 +303,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                                 className="menu-key !border-[#8a5a19]/50 !text-[#6b4410] hover:!bg-[#f7ebd4]"
                                 onClick={() => {
                                   if (mutedByRoom) unmuteGuest(guestKey, guest.name);
-                                  else shadowMuteGuest(guestKey, guest.name);
+                                  else shadowMuteGuest(guestKey, guest.name, guest.id);
                                 }}
                               >
                                 {mutedByRoom ? "Unmute" : "Shadow-mute"}
@@ -313,7 +313,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                                 data-testid={`participant-mod-kick-${guestKey}`}
                                 aria-label={`Kick ${guest.name}`}
                                 className="menu-key !border-[#bd392d]/60 !bg-[#fbe8e5]/70 !text-[#8f2219] hover:!bg-[#f7d6d1]"
-                                onClick={() => kickGuest(guestKey, guest.name)}
+                                onClick={() => kickGuest(guestKey, guest.name, guest.id)}
                               >
                                 Kick
                               </button>
@@ -367,7 +367,7 @@ export function Participants({ compact, open, thread, onOpenChange, onThreadChan
                                   data-testid={`muted-mod-kick-${guestKey}`}
                                   aria-label={`Kick ${guest.name}`}
                                   className="menu-key shrink-0 !border-[#bd392d]/60 !bg-[#fbe8e5]/70 !text-[#8f2219] hover:!bg-[#f7d6d1]"
-                                  onClick={() => kickGuest(guestKey, guest.name)}
+                                  onClick={() => kickGuest(guestKey, guest.name, guest.id)}
                                 >
                                   Kick
                                 </button>

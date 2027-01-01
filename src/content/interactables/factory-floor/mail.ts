@@ -1,10 +1,10 @@
 import type { Change, RoadmapItem, Vec3 } from "@sdk";
-import { factory, pullLabel, type Feed, type Stage } from "../world-feed/factory";
+import { factory, pullLabel, readyNote, type Feed, type Stage } from "../world-feed/factory";
 
 export const stops = [
   { id: "intake", name: "Intake", prop: "Orb collector", note: "New ideas drift into a brass capsule for triage. Approved ideas go to the builders; declined ideas go to the return bay." },
   { id: "triage", name: "Triage", prop: "Canister scan", note: "The sorter checks for blockers, then sends ideas to the blueprint press or the return bay." },
-  { id: "ready", name: "Ready", prop: "Blueprint press", note: "An orb goes through the tunnel. A blueprint rolls out." },
+  { id: "ready", name: "Ready", prop: "Blueprint press", note: `The press turns ideas into blueprints. ${readyNote}` },
   { id: "building", name: "Building", prop: "Assembly line", note: "Eight arms turn plans into holograms, including draft PRs." },
   { id: "review", name: "PR / Review", prop: "Inspection bays", note: "The inspector scans each open PR before shipping." },
   { id: "merged", name: "Merged", prop: "Launch pad", note: "Merged PRs and completed ideas load into the rocket. Watch it lift off when the café updates." },

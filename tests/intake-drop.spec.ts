@@ -88,7 +88,7 @@ test("/change posts only the edited idea and offers a fresh request after creati
   const link = dialog.getByRole("link", { name: /View issue #123/ });
   await expect(link).toHaveAttribute("href", url);
   await expect(link).toHaveCSS("text-decoration-line", "underline");
-  expect(requests).toEqual([{ anonymous: true, prompt: full }]);
+  expect(requests).toEqual([{ anonymous: true, prompt: full, roomSlug: "tavern" }]);
   await button("Submit another").click();
   await expect(idea).toBeFocused();
   await expect(idea).toHaveValue("");
@@ -99,7 +99,7 @@ test("/change posts only the edited idea and offers a fresh request after creati
   await submit.click();
   await confirmGitHubPost(page);
   await expect(link).toBeVisible();
-  expect(requests).toEqual([{ anonymous: true, prompt: full }, { anonymous: true, prompt }]);
+  expect(requests).toEqual([{ anonymous: true, prompt: full, roomSlug: "tavern" }, { anonymous: true, prompt, roomSlug: "tavern" }]);
   await expect.poll(() => broadcasts).toEqual([wisp, wisp]);
 });
 
@@ -129,7 +129,7 @@ test("Idea Drop shows the shortcut to send and start another idea without resubm
   await expect(idea).toBeFocused();
   await expect(idea).toHaveValue("");
   await expect(submit).toBeDisabled();
-  expect(requests).toEqual([{ anonymous: true, prompt }]);
+  expect(requests).toEqual([{ anonymous: true, prompt, roomSlug: "tavern" }]);
 });
 
 test("chat and Idea Drop keep punctuation, and only modified Enter submits a valid idea", async ({ page }) => {
@@ -155,7 +155,10 @@ test("chat and Idea Drop keep punctuation, and only modified Enter submits a val
     await expect(button("Send request to factory")).toBeEnabled();
     await idea.fill(prompt);
   }
-  expect(requests).toEqual([{ anonymous: true, prompt: "Tea/coffee + cocoa = 100% cozy!" }, { anonymous: true, prompt }]);
+  expect(requests).toEqual([
+    { anonymous: true, prompt: "Tea/coffee + cocoa = 100% cozy!", roomSlug: "tavern" },
+    { anonymous: true, prompt, roomSlug: "tavern" },
+  ]);
   expect(broadcasts).toEqual([]);
 });
 
@@ -164,17 +167,17 @@ test("/change previews one screenshot locally and uploads only on Send", async (
   await observeWorld(page);
   const screenshotUrl = "https://cafe.supabase.co/storage/v1/object/public/intake-screenshots/34be17f4-0232-4a14-9e12-53f980f3acd0.webp";
   const uploads: Buffer[] = [];
+  await page.route("**/api/github/feed*", route => route.fulfill({ json: sampleFeed }));
   await page.route("**/api/github/intake/upload", route => {
     if (route.request().method() === "GET") return route.fulfill({ json: { enabled: true } });
     uploads.push(route.request().postDataBuffer()!);
     return route.fulfill({ json: { url: screenshotUrl } });
   });
-  const { dialog, button, send, broadcasts, requests, url } = await openChat(page);
+  const { dialog, button, send, broadcasts, requests, url } = await openChat(page, { width: 1280, height: 800 });
   await page.route("**/api/github/intake", route => {
     requests.push(route.request().postDataJSON());
     return route.fulfill({ json: { mode: "created", number: 123, issueUrl: url, queued: true } });
   });
-  await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => !!window.cafeCamera);
   await expect(page.getByTestId("room-veil")).toHaveCSS("opacity", "0", { timeout: 20_000 });
   await send("/change " + prompt);
@@ -217,7 +220,7 @@ test("/change previews one screenshot locally and uploads only on Send", async (
   expect(screenshotFormat(uploads[0])).toBe("image/webp");
   expect(uploads[0].length).toBeLessThanOrEqual(maxScreenshotBytes);
   expect(uploads[0].length).toBeGreaterThan(5000); // A blank WebGL frame compresses to a few KiB.
-  expect(requests).toEqual([{ anonymous: true, prompt, screenshotUrl }]);
+  expect(requests).toEqual([{ anonymous: true, prompt, roomSlug: "tavern", screenshotUrl }]);
   await button("Submit another").click();
   await expect(button("Attach image")).toBeVisible();
   await expect(preview).toHaveCount(0);
@@ -225,7 +228,10 @@ test("/change previews one screenshot locally and uploads only on Send", async (
   await button("Send request to factory").click();
   await confirmGitHubPost(page);
   await expect(button("Submit another")).toBeVisible();
-  expect(requests).toEqual([{ anonymous: true, prompt, screenshotUrl }, { anonymous: true, prompt }]);
+  expect(requests).toEqual([
+    { anonymous: true, prompt, roomSlug: "tavern", screenshotUrl },
+    { anonymous: true, prompt, roomSlug: "tavern" },
+  ]);
   expect(uploads).toHaveLength(1);
   await expect.poll(() => broadcasts).toEqual([wisp, wisp]);
 });
@@ -317,7 +323,7 @@ test("chat shows private screening, retry and receipt states", async ({ page }) 
   await button("Close").click();
   await send("done");
   await expect.poll(() => broadcasts).toEqual([wisp, wisp, { type: "chat", text: "done" }]);
-  expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ anonymous: true, prompt })));
+  expect(requests).toEqual([invalid, prompt, prompt, prompt, prompt, prompt].map(prompt => ({ anonymous: true, prompt, roomSlug: "tavern" })));
 });
 
 for (const entry of ["chat", "Basement"]) {
@@ -363,7 +369,7 @@ for (const entry of ["chat", "Basement"]) {
     }
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toBeHidden();
-    expect(requests).toEqual([{ anonymous: true, prompt }]);
+    expect(requests).toEqual([{ anonymous: true, prompt, roomSlug: entry === "chat" ? "tavern" : "basement" }]);
     expect(broadcasts).toEqual([]);
   });
 }
@@ -493,7 +499,7 @@ test("Idea Drop broadcasts a queued pulse and keeps an unsent mobile draft priva
     await expect(dialog.getByLabel("Your idea")).toHaveValue(prompt);
     await expect(submit).toBeEnabled();
     await expect(dialog).not.toContainText("/factory mine");
-    expect(submissions).toEqual([{ prompt, anonymous: true }]);
+    expect(submissions).toEqual([{ prompt, roomSlug: "basement", anonymous: true }]);
     await expect(dialog.getByRole("link")).toHaveCount(0);
     await expectFit(mobile);
     await mobile.getByRole("button", { name: "Close", exact: true }).click();

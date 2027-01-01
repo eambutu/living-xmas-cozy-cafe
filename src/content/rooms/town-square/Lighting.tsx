@@ -70,10 +70,10 @@ export function TownSquareLighting({
         ref={key}
         position={[-7, 12, 6]}
         {...directionalShadows}
-        shadow-camera-left={-13}
-        shadow-camera-right={13}
-        shadow-camera-top={11}
-        shadow-camera-bottom={-11}
+        shadow-camera-left={-17}
+        shadow-camera-right={17}
+        shadow-camera-top={15}
+        shadow-camera-bottom={-15}
       />
       {POOLS.map((position, i) => (
         <pointLight
