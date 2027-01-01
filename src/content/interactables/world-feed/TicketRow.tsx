@@ -19,7 +19,7 @@ export const stageDescriptions: Record<Stage, string> = {
   Declined: "Closed in triage, including duplicates",
 };
 
-export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, commentsButton, returnTo }: {
+export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed, auth, showDeclineReason, returnTo }: {
   item: Change | RoadmapItem;
   activity?: { stage: Stage; updatedAt: number };
   stage?: string;
@@ -28,7 +28,6 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   feed: Feed;
   auth: ReturnType<typeof useGitHubAuth>;
   showDeclineReason?: boolean;
-  commentsButton?: boolean;
   returnTo?: string;
 }) {
   const issue = "area" in item;
@@ -63,7 +62,7 @@ export function Ticket({ item, activity, stage, dependencies, linkedPulls, feed,
   );
   return (
     <TaskRow item={item} stage={stage ?? activity?.stage} sample={issue ? sample : feed.samplePulls} linkedPulls={prs}
-      metadata={metadata} dependencies={dependencies} commentsButton={commentsButton}
+      metadata={metadata} dependencies={dependencies}
       renderComposer={number => commentTargets.some(target => target.number === number) && (
         <CommentComposer row={item.number} number={number} auth={auth} returnTo={returnTo} />
       )}>

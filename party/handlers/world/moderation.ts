@@ -589,11 +589,17 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
           return;
         }
 
+        const senderGuestId = sender.state?.guest?.id ?? sender.state?.id;
         const senderVisitorId = sanitizeVisitorId(sender.state?.guest?.visitorId);
+        const requestedGuest = typeof msg.guestId === "string" ? ctx.guests.get(msg.guestId) : undefined;
+        const chosenGuest = requestedGuest?.visitorId === targetVisitorId ? requestedGuest : undefined;
+        // Self-targeting is decided by socket. A different guest sharing the
+        // sender's visitorId can still be kicked, but only by that socket.
+        const sharesSenderVisitor = !!senderVisitorId && senderVisitorId === targetVisitorId;
+        const targetsSelf = chosenGuest ? chosenGuest.id === senderGuestId : sharesSenderVisitor;
         if (
-          senderVisitorId &&
-          senderVisitorId === targetVisitorId &&
-          (msg.action === "shadow_mute" || msg.action === "kick")
+          (msg.action === "kick" && targetsSelf) ||
+          (msg.action === "shadow_mute" && sharesSenderVisitor)
         ) {
           ctx.send(sender, {
             type: "mod_action_result",
@@ -646,8 +652,12 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
 
         // kick
         const expiresAt = currentTime + kickCooldownMs;
-        evictOldestExpiryEntry(kickedVisitors, targetVisitorId);
-        kickedVisitors.set(targetVisitorId, expiresAt);
+        if (!sharesSenderVisitor) {
+          evictOldestExpiryEntry(kickedVisitors, targetVisitorId);
+          kickedVisitors.set(targetVisitorId, expiresAt);
+        }
+        const senderIpHash =
+          typeof sender.state?.ipHash === "string" ? sender.state.ipHash.trim().slice(0, 64) : "";
 
         const candidateSockets = new Set<WorldConnection>(ctx.sockets.values());
         for (const conn of ctx.getConnections()) candidateSockets.add(conn);
@@ -658,12 +668,17 @@ export function createModerationHandler(options: ModerationHandlerOptions = {}):
         }> = [];
         for (const candidate of candidateSockets) {
           const state = candidate.state;
-          if (state?.guest?.visitorId !== targetVisitorId) continue;
+          if (!state?.guest || candidate === sender) continue;
+          const guest = state.guest;
+          const matches = sharesSenderVisitor
+            ? guest.id === chosenGuest?.id
+            : guest.visitorId === targetVisitorId;
+          if (!matches) continue;
           const targetIpHash =
             state.hasClientIp !== false && typeof state.ipHash === "string"
               ? state.ipHash.trim().slice(0, 64)
               : "";
-          if (targetIpHash) {
+          if (targetIpHash && targetIpHash !== senderIpHash) {
             evictOldestExpiryEntry(kickedIps, targetIpHash);
             kickedIps.set(targetIpHash, expiresAt);
           }

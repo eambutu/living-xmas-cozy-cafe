@@ -572,6 +572,7 @@ test.describe("mobile HUD at 844×390", () => {
     await menu.tap();
     await expect(panel.getByRole("region", { name: "Slash commands" })).toContainText("Close the other menu");
     await expect(panel.getByRole("button", { name: "Show slash commands" })).toHaveCount(0);
+    await expect(panel.getByRole("switch", { name: "First-person view" })).toBeDisabled();
     await menu.tap();
     await expect(stick).toBeHidden();
     const workCounter = barDialog.getByRole("button", { name: "Work the counter" });
@@ -600,7 +601,8 @@ test("the house fonts load and the HUD sheets fit desktop and phones", async ({ 
   const character = page.getByRole("region", { name: "Your character" });
   await menu.click();
   await expect(cafe.getByRole("heading", { name: "Cafe menu" })).toHaveCSS("font-family", /Fraunces/);
-  await expect(cafe.getByRole("switch")).toHaveCount(1);
+  await expect(cafe.getByRole("switch")).toHaveCount(2);
+  await expect(cafe.getByRole("switch", { name: "First-person view" })).toBeVisible();
   await expect(cafe.getByRole("switch", { name: "Browser Notifications" })).toHaveCSS("font-family", /DM Sans/);
   await expect(cafe).not.toContainText(/World time|Cafe sound|Music volume|Cafe style/i);
   await expect(cafe.getByRole("navigation", { name: "Switch room" })).toContainText("Rooms");

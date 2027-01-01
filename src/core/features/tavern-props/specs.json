@@ -10,6 +10,7 @@
   ],
   "specs": [
     "candles.spec.ts",
+    "firewood.spec.ts",
     "lighting.spec.ts",
     "interactions.spec.ts",
     "room-state.spec.ts",

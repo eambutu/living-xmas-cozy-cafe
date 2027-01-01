@@ -14,6 +14,10 @@ import {
   formatRevertIssueTitle,
   loadQuarantineManifest,
   openRevertPullRequest,
+  bisectChildEnv,
+  trustedCulprit,
+  trustedRecoveryReport,
+  gitAuthEnv,
   recordFlakySpecIssues,
   recordInconclusiveIssue,
   triagePass1,
@@ -797,7 +801,8 @@ test("release-train.yml and recovery script preserve retry/timeout budgets and n
   assert.match(workflow, /fromJson\(needs\.triage-failures\.outputs\.failed_shards\)/);
   assert.match(workflow, /node scripts\/release-train-recovery\.mjs triage-pass1/);
   assert.match(workflow, /node scripts\/release-train-recovery\.mjs evaluate-rerun/);
-  assert.match(workflow, /node scripts\/release-train-recovery\.mjs bisect-and-revert/);
+  assert.match(workflow, /node scripts\/release-train-recovery\.mjs bisect \\/);
+  assert.match(workflow, /node scripts\/release-train-recovery\.mjs report-recovery/);
   // Artifacts are scoped by candidate SHA and run attempt so reruns cannot read stale reports
   assert.match(workflow, /release-train-results-\$\{\{ needs\.check\.outputs\.sha \}\}-a\$\{\{ github\.run_attempt \}\}-shard-/);
   assert.match(workflow, /release-train-triage-\$\{\{ needs\.check\.outputs\.sha \}\}-a\$\{\{ github\.run_attempt \}\}/);
@@ -811,4 +816,105 @@ test("release-train.yml and recovery script preserve retry/timeout budgets and n
 
   // Quarantined specs must still run (run-smoke-shard.mjs must not filter out quarantine.json)
   assert.equal(/quarantine/i.test(smokeShard), false, "run-smoke-shard.mjs must still run quarantined specs");
+});
+
+function workflowJob(workflow, name) {
+  const start = workflow.indexOf(`\n  ${name}:\n`);
+  assert.notEqual(start, -1, `missing job ${name}`);
+  const next = workflow.slice(start + 1).search(/\n  [a-z-]+:\n/);
+  return next === -1 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
+}
+
+test("release-train keeps write tokens out of jobs that run untrusted commits", () => {
+  const workflow = fs.readFileSync(
+    path.join(DEFAULT_REPO_ROOT, ".github", "workflows", "release-train.yml"),
+    "utf8",
+  );
+  assert.match(workflow, /^permissions:\n  contents: read\n\n/m);
+
+  const checkouts = workflow.match(/uses: actions\/checkout@[^\n]+\n(?:\s+[^\n]+\n)*?(?=\n|\s+- )/g) || [];
+  assert.ok(checkouts.length >= 8);
+  for (const checkout of checkouts) assert.match(checkout, /persist-credentials: false/);
+  assert.equal(/^\s+token: /m.test(workflow), false, "checkout must not receive a token");
+
+  for (const name of ["check", "build", "full-suite", "triage-failures", "rerun-failed-shards", "recover"]) {
+    const job = workflowJob(workflow, name);
+    assert.equal(/: write\b/.test(job), false, `${name} must not get write scopes`);
+    assert.equal(/secrets\.|app-token/.test(job), false, `${name} must not mint the App token`);
+  }
+
+  const recover = workflowJob(workflow, "recover");
+  assert.equal(/uses: actions\/cache@/.test(recover), false, "bisection must not save caches");
+  assert.equal(/cache: pnpm/.test(recover), false, "bisection must not save the pnpm cache");
+  const bisectStep = recover.slice(recover.indexOf("- name: Bisect"), recover.indexOf("- name: Upload recovery"));
+  assert.equal(/TOKEN/.test(bisectStep), false, "bisect step must not receive a token");
+
+  const report = workflowJob(workflow, "report-recovery");
+  assert.match(report, /needs: \[check, recover\]/);
+  assert.equal(/pnpm install|playwright|build:ci/.test(report), false, "report job must not run candidate code");
+  assert.match(report, /create-github-app-token/);
+});
+
+test("bisectChildEnv strips credentials and gitAuthEnv scopes push auth to one command", () => {
+  const env = bisectChildEnv({
+    PATH: "/usr/bin",
+    CI: "true",
+    GITHUB_TOKEN: "[REDACTED]",
+    GH_TOKEN: "[REDACTED]",
+    ACTIONS_RUNTIME_TOKEN: "[REDACTED]",
+    ACTIONS_CACHE_URL: "https://example.invalid/",
+    APP_PRIVATE_KEY: "[REDACTED]",
+    NODE_AUTH_TOKEN: "[REDACTED]",
+    GIT_CONFIG_VALUE_0: "AUTHORIZATION: basic [REDACTED]",
+  });
+  assert.deepEqual(env, { PATH: "/usr/bin", CI: "true" });
+
+  const auth = gitAuthEnv("abc", { PATH: "/usr/bin" });
+  assert.equal(auth.GIT_CONFIG_KEY_0, "http.https://github.com/.extraheader");
+  assert.equal(auth.GIT_CONFIG_VALUE_0, `AUTHORIZATION: basic ${Buffer.from("x-access-token:abc").toString("base64")}`);
+  assert.deepEqual(gitAuthEnv("", { PATH: "/usr/bin" }), { PATH: "/usr/bin" });
+});
+
+test("trustedCulprit only accepts first-parent commits between production and the candidate", () => {
+  const commits = ["prod", "a", "b", "candidate"];
+  assert.deepEqual(trustedCulprit({ status: "culprit_found", culpritSha: "b" }, commits), {
+    culpritSha: "b",
+    lastGoodSha: "a",
+  });
+  assert.equal(trustedCulprit({ status: "culprit_found", culpritSha: "prod" }, commits), null);
+  assert.equal(trustedCulprit({ status: "culprit_found", culpritSha: "older-main-commit" }, commits), null);
+  assert.equal(trustedCulprit({ status: "inconclusive", culpritSha: "b" }, commits), null);
+  assert.equal(trustedCulprit(null, commits), null);
+});
+
+test("trustedRecoveryReport keeps only existing spec files, caps issues and trims free text", () => {
+  const exists = (file) => file !== "tests/missing.spec.ts";
+  const flakyOnRerun = [
+    { shard: 1, file: "tests/hud.spec.ts", title: "t".repeat(2000), error: "boom" },
+    { shard: 1, file: "tests/missing.spec.ts", title: "gone", error: "" },
+    { shard: 2, file: "../../etc/passwd", title: "evil", error: "" },
+    { shard: 3, file: "", title: "Shard 3 runner error", error: "oom" },
+    ...Array.from({ length: 30 }, (_, i) => ({ shard: 4, file: `tests/spam-${i}.spec.ts`, title: "x", error: "" })),
+  ];
+  const { evaluation, bisectResult } = trustedRecoveryReport(
+    {
+      evaluation: { outcome: "flaky_recovered", flakyOnRerun, failingSpecs: ["tests/hud.spec.ts", "tests/missing.spec.ts", "tests/../x.spec.ts"] },
+      bisectResult: { status: "culprit_found", culpritSha: "b", failingSpecs: ["tests/hud.spec.ts", "evil"], tested: [{ sha: "b", role: "bisect", outcome: "fail", detail: "d".repeat(900) }] },
+    },
+    exists,
+  );
+  assert.equal(evaluation.outcome, "flaky_recovered");
+  assert.deepEqual(evaluation.failingSpecs, ["tests/hud.spec.ts"]);
+  const files = new Set(evaluation.flakyOnRerun.map((item) => item.file));
+  assert.ok(files.has("tests/hud.spec.ts") && files.has(""));
+  assert.ok(!files.has("tests/missing.spec.ts") && !files.has("../../etc/passwd"));
+  assert.equal(new Set(evaluation.flakyOnRerun.map((item) => item.file || `shard-${item.shard}`)).size, 10);
+  const runnerErrors = Array.from({ length: 50 }, (_, shard) => ({ shard, file: "", title: "runner error", error: "" }));
+  const capped = trustedRecoveryReport({ evaluation: { flakyOnRerun: runnerErrors }, bisectResult: null }, exists);
+  assert.equal(capped.evaluation.flakyOnRerun.length, 10);
+  assert.equal(evaluation.flakyOnRerun[0].title.length, 500);
+  assert.deepEqual(bisectResult.failingSpecs, ["tests/hud.spec.ts"]);
+  assert.equal(bisectResult.culpritSha, "b");
+  assert.equal(bisectResult.tested[0].detail.length, 500);
+  assert.equal(trustedRecoveryReport({ evaluation: { flakyOnRerun: [] }, bisectResult: null }, exists).bisectResult, null);
 });

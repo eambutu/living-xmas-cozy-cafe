@@ -220,7 +220,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
                   const key = resolveBlockKey(guest);
                   if (!key) return;
                   if (mutedByRoom) unmuteGuest(key, guest.name);
-                  else shadowMuteGuest(key, guest.name);
+                  else shadowMuteGuest(key, guest.name, online ? guest.id : undefined);
                   setSelectedGuestId(null);
                 }}
               >
@@ -234,7 +234,7 @@ export function GuestCard({ onOpenDM }: { onOpenDM: (guestId: string) => void })
                 onClick={() => {
                   const key = resolveBlockKey(guest);
                   if (!key) return;
-                  kickGuest(key, guest.name);
+                  kickGuest(key, guest.name, online ? guest.id : undefined);
                   setSelectedGuestId(null);
                 }}
               >

@@ -4,6 +4,7 @@ import type { ClientMessage, ServerMessage } from "./protocol";
 import { PLAYER_RELAY_INTERVAL_MS, PROP_COOLDOWN_MS } from "./protocol/common";
 import type { PlayerState } from "./protocol/presence";
 import type { WorldEvent, WorldGuest, WorldRequest, WorldTicket } from "./protocol/world";
+import type { VisitorIdentity } from "./visitor-identity";
 
 export const MAX_EVENTS_PER_SECOND = 20;
 export const MAX_WICK_ACTIONS_PER_SECOND = 4;
@@ -46,6 +47,7 @@ export interface RoomContext {
   killSwitch?: KillSwitchEnv;
   notifyWorldClosed: (token: string, switching: boolean) => void;
   isKicked?: (visitorId?: string, conn?: RoomConnection) => Promise<boolean>;
+  admitVisitor?: (visitorId: unknown, visitorToken: unknown) => Promise<VisitorIdentity>;
 }
 
 export interface FeatureHandler<

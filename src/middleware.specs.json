@@ -1,0 +1,10 @@
+{
+  "feature": "content-security-policy",
+  "paths": [
+    "src/middleware.ts",
+    "next.config.ts"
+  ],
+  "specs": [
+    "csp.spec.ts"
+  ]
+}

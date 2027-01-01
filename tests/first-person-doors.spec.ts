@@ -176,7 +176,7 @@ test.describe("touch first-person door interaction", () => {
     await startNearArcadeDoor(page);
 
     await page.getByRole("button", { name: "Menu", exact: true }).tap();
-    await page.getByRole("button", { name: "First-person view" }).tap();
+    await page.getByRole("switch", { name: "First-person view", exact: true }).tap();
     await expect.poll(async () => page.evaluate(() => window.fpDoorState?.cameraY ?? 99)).toBeCloseTo(1.549, 3);
 
     const enterArcade = page.getByRole("button", { name: "Enter Backroom Arcade" });

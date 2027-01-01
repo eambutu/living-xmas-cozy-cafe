@@ -32,11 +32,11 @@ const projections = {
 };
 
 // Three traverses invisible branches unless their group raycast returns false.
-function raycastVisible(this: Group) {
-  for (let node: Object3D | null = this.parent; node; node = node.parent) {
+function visibleInScene(group: Object3D | null) {
+  for (let node = group; node; node = node.parent) {
     if (!node.visible) return false;
   }
-  return this.visible;
+  return Boolean(group);
 }
 
 function ChangeLabel({ ticket: { kind, item } }: { ticket: Ticket }) {
@@ -57,8 +57,10 @@ function ChangeLabel({ ticket: { kind, item } }: { ticket: Ticket }) {
 export function Projection({ id, ticket }: { id: Stop; ticket?: Ticket }) {
   const globe = id === "intake" || id === "triage";
   const change = id === "review" || id === "merged";
+  const projection = useRef<Group>(null);
+  const raycast = useCallback(() => visibleInScene(projection.current), []);
   return (
-    <group position-y={globe ? 0.56 : 0} raycast={raycastVisible}>
+    <group ref={projection} position-y={globe ? 0.56 : 0} raycast={raycast}>
       <Scenery build={projections[id]} shadows={false} />
       {change && ticket && <ChangeLabel ticket={ticket} />}
       {!globe && !change && id !== "ready" && (
@@ -234,7 +236,7 @@ function Workstation({ id, index, active, work, receiving }: {
         </group>
       )}
       {active && (
-        <group ref={scan} name={"scanner:" + id} raycast={raycastVisible}>
+        <group ref={scan} name={"scanner:" + id} raycast={() => visibleInScene(scan.current)}>
           <mesh rotation-x={Math.PI / 2}>
             <torusGeometry args={[0.74, 0.018, 5, 24]} />
             <meshBasicMaterial color={mint} />

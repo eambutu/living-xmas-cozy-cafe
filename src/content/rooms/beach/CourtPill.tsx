@@ -27,7 +27,7 @@ const sheet = "overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#
 
 // Let Escape reach the HUD after a world interaction without stealing focus from its buttons.
 function focusFromBoard(panel: HTMLDivElement | null) {
-  if (panel && !panel.parentElement?.contains(document.activeElement)) panel.focus({ preventScroll: true });
+  if (panel && !panel.closest("[data-court-dock]")?.contains(document.activeElement)) panel.focus({ preventScroll: true });
 }
 
 function Confetti() {

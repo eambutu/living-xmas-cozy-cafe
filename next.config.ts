@@ -11,7 +11,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{
       source: "/:path*",
-      headers: [{ key: "Content-Security-Policy", value: "frame-src 'none'" }],
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-src 'none'; object-src 'none'; base-uri 'none'" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+      ],
     }];
   },
   transpilePackages: ["three"],
