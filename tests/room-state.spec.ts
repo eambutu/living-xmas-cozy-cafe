@@ -256,7 +256,11 @@ test("only the guest adding firewood gets credit for the accepted log", async ()
     guest.send({ type: "stoke" });
     const logs = (client: typeof guest) => client.messages.filter(m => m.type === "hearth_stoked");
     await expect.poll(() => logs(guest)).toEqual([{ type: "hearth_stoked", hearth: expect.any(Object), byYou: true }]);
-    await expect.poll(() => logs(observer)).toEqual([{ type: "hearth_stoked", hearth: logs(guest)[0].hearth }]);
+    const welcome = guest.welcome.message;
+    if (welcome.type !== "welcome") throw new Error("Missing welcome");
+    await expect.poll(() => logs(observer)).toEqual([{
+      type: "hearth_stoked", hearth: logs(guest)[0].hearth, senderId: welcome.selfId,
+    }]);
   } finally {
     guest.socket.close();
     observer.socket.close();
