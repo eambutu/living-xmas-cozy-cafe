@@ -20,9 +20,9 @@ function postedAs(details: GitHubWriteDetails, login?: string) {
 
 function ideaCredits(details: Extract<GitHubWriteDetails, { kind: "idea" }>) {
   return [
-    details.category && `Category: ${details.category}`,
-    details.authorName && `Visitor name: ${details.authorName}`,
-    details.roomSlug && `Room: ${details.roomSlug}`,
+    `Category: ${details.category ?? "general"}`,
+    `Visitor name: ${details.authorName ?? "Guest"}`,
+    `Room: ${details.roomSlug ?? "unknown"}`,
     details.handle && `Credited to GitHub @${details.handle}`,
   ].filter((line): line is string => !!line);
 }
@@ -63,7 +63,7 @@ export function GitHubWriteConfirm() {
       }
       if (event.key !== "Tab" || !sheet.current) return;
       // Keep focus inside the sheet so nothing behind it can change the pending post.
-      const stops = [...sheet.current.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)")];
+      const stops = [...sheet.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [tabindex="0"]')];
       const index = stops.indexOf(document.activeElement as HTMLElement);
       const next = index < 0
         ? stops[0]
@@ -117,11 +117,11 @@ export function GitHubWriteConfirm() {
             <a href={link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{repo}</a>
             {". "}{postedAs(details, user?.login)}
           </p>
-          <blockquote id="github-write-text" data-testid="github-write-text"
+          <blockquote id="github-write-text" data-testid="github-write-text" tabIndex={0}
             className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded border border-[#b08a56] bg-[#fffaf0] p-3 text-base">
             {details.text}
           </blockquote>
-          {details.kind === "idea" && ideaCredits(details).length > 0 && (
+          {details.kind === "idea" && (
             <ul className="menu-note mt-1" data-testid="github-write-credits">
               {ideaCredits(details).map(line => <li key={line}>{line}</li>)}
             </ul>

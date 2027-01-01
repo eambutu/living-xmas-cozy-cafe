@@ -47,6 +47,10 @@ for (const device of ["desktop", "mobile"] as const) {
       await expect(board).toBeVisible({ timeout: 15_000 });
       await press(board.getByRole("button", { name: /Add cozy lantern glow/ }));
       const draft = board.getByLabel("Comment on #512");
+      await draft.fill("Lanterns \u202Eplease glow");
+      await press(board.getByRole("button", { name: "Post comment" }));
+      await expect(board.getByRole("alert")).toContainText("hidden text-direction characters");
+      await expect(page.getByRole("alertdialog", { name: "Confirm GitHub post" })).toHaveCount(0);
       await draft.fill(typed);
       await press(board.getByRole("button", { name: "Post comment" }));
 
@@ -63,6 +67,9 @@ for (const device of ["desktop", "mobile"] as const) {
         await page.keyboard.press(step % 2 ? "Shift+Tab" : "Tab");
         expect(await sheet.evaluate(el => el.contains(document.activeElement))).toBe(true);
       }
+      await sheet.getByRole("button", { name: "Cancel" }).focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(sheet.getByTestId("github-write-text")).toBeFocused();
       await post.evaluate(el => (el as HTMLButtonElement).click());
       await page.waitForTimeout(300);
       await expect(sheet).toBeVisible();
@@ -93,6 +100,9 @@ for (const device of ["desktop", "mobile"] as const) {
       const sheet = page.getByRole("alertdialog", { name: "Confirm GitHub post" });
       await expect(sheet).toContainText("New public issue");
       await expect(sheet.getByTestId("github-write-text")).toHaveText(idea);
+      await expect(sheet.getByTestId("github-write-credits")).toContainText("Category: general");
+      await expect(sheet.getByTestId("github-write-credits")).toContainText("Visitor name: ");
+      await expect(sheet.getByTestId("github-write-credits")).toContainText("Room: ");
       await page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
       await expect(dialog).toBeVisible();

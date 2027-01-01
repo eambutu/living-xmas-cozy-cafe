@@ -2,36 +2,61 @@ import { GitHubWriteCancelled, withGitHubWriteConfirmation } from "@/core/featur
 import { postGitHubComment } from "../githubAuth";
 import type { Idea } from "../intake";
 import { submitIdea } from "../submitIdea";
-import { normalizeCommentText, normalizeIdeaText } from "../visitorText";
+import { bidiControl, normalizeCommentText, normalizeIdeaText } from "../visitorText";
 
 // Content never gets the raw GitHub writers: each post waits for the visitor to
 // approve the exact target and text in a core-rendered confirmation sheet, and
-// sends a snapshot taken before the sheet opens so content cannot swap it after.
+// sends a snapshot of plain values read once before the sheet opens, so content
+// cannot swap them after approval.
 
-export function requestGitHubComment(number: number, body: string) {
-  const text = normalizeCommentText(String(body));
+const BIDI_MESSAGE = "Remove hidden text-direction characters before posting.";
+
+function plainString(value: unknown) {
+  return typeof value === "string" ? value : undefined;
+}
+
+export async function requestGitHubComment(number: number, body: string) {
+  const target = Number(number);
+  const raw = String(body);
+  if (!Number.isSafeInteger(target) || target < 1) throw new Error("That GitHub thread is not available.");
+  if (bidiControl.test(raw)) throw new Error(BIDI_MESSAGE);
+  const text = normalizeCommentText(raw);
   return withGitHubWriteConfirmation(
-    { kind: "comment", number: Number(number), text },
-    () => postGitHubComment(Number(number), text),
+    { kind: "comment", number: target, text },
+    () => postGitHubComment(target, text),
   );
 }
 
-export function requestIdeaSubmission(
+export async function requestIdeaSubmission(
   idea: Idea,
   screenshot?: { image: Blob; onUploaded: (url: string) => void },
 ) {
-  const { screenshotUrl, authorName, roomSlug, handle, anonymous, category } = idea;
+  const prompt = String(idea.prompt);
+  const authorName = plainString(idea.authorName);
+  if (bidiControl.test(prompt) || (authorName && bidiControl.test(authorName))) throw new Error(BIDI_MESSAGE);
+  const screenshotUrl = plainString(idea.screenshotUrl);
+  const anonymous = typeof idea.anonymous === "boolean" ? idea.anonymous : undefined;
   const approved: Idea = Object.freeze({
-    prompt: normalizeIdeaText(String(idea.prompt)),
-    screenshotUrl, authorName, roomSlug, handle, anonymous, category,
+    prompt: normalizeIdeaText(prompt),
+    authorName: authorName === undefined ? undefined : normalizeIdeaText(authorName),
+    roomSlug: plainString(idea.roomSlug),
+    handle: plainString(idea.handle),
+    category: plainString(idea.category) as Idea["category"],
+    anonymous,
+    screenshotUrl,
   });
-  const upload = screenshot && !screenshotUrl ? { image: screenshot.image, onUploaded: screenshot.onUploaded } : undefined;
+  const image = !screenshotUrl && screenshot?.image instanceof Blob ? screenshot.image : undefined;
+  const onUploaded = screenshot?.onUploaded;
+  const upload = image && typeof onUploaded === "function" ? { image, onUploaded } : undefined;
   return withGitHubWriteConfirmation(
     {
       kind: "idea",
       text: approved.prompt,
       anonymous: !!anonymous,
-      handle, authorName, roomSlug, category,
+      handle: approved.handle,
+      authorName: approved.authorName,
+      roomSlug: approved.roomSlug,
+      category: approved.category,
       screenshot: screenshotUrl ?? upload?.image,
     },
     () => submitIdea(approved, upload),
