@@ -78,6 +78,62 @@ test("selectBatch skips full browser suite only when every PR in batch is docs-o
   assert.equal(selectBatch(mixed).skipFullSuite, false);
 });
 
+test("selectBatch orders priority:high before area:factory before other PRs while preserving FIFO within each tier", () => {
+  const eligible = [
+    { number: 10, headRefOid: "s10", docsOnly: false, labels: ["area:room"] },
+    { number: 11, headRefOid: "s11", docsOnly: false, labels: ["area:factory"] },
+    { number: 12, headRefOid: "s12", docsOnly: false, labels: ["area:core"] },
+    { number: 13, headRefOid: "s13", docsOnly: false, labels: ["priority:high"] },
+    { number: 14, headRefOid: "s14", docsOnly: false, labels: ["area:factory"] },
+    { number: 15, headRefOid: "s15", docsOnly: false, labels: ["priority:high", "area:factory"] },
+    { number: 16, headRefOid: "s16", docsOnly: false, labels: ["Priority:High"] },
+    { number: 17, headRefOid: "s17", docsOnly: false, labels: ["AREA:FACTORY"] },
+  ];
+
+  const res = selectBatch(eligible);
+  assert.deepEqual(
+    res.batch.map((p) => p.number),
+    [13, 15, 16, 11, 14, 17],
+  );
+  assert.equal(res.remainingCount, 2);
+  // Original eligible order is not mutated.
+  assert.deepEqual(
+    eligible.map((p) => p.number),
+    [10, 11, 12, 13, 14, 15, 16, 17],
+  );
+});
+
+test("selectBatch prioritizes manual priorityPr ahead of priority:high and area:factory PRs", () => {
+  const eligible = [
+    { number: 20, headRefOid: "s20", docsOnly: false, labels: ["priority:high"] },
+    { number: 21, headRefOid: "s21", docsOnly: false, labels: ["area:factory"] },
+    { number: 22, headRefOid: "s22", docsOnly: false, labels: ["area:room"] },
+    { number: 23, headRefOid: "s23", docsOnly: false, labels: ["area:room"] },
+  ];
+
+  const res = selectBatch(eligible, { priorityPr: 23, maxBatchSize: 3 });
+  assert.deepEqual(
+    res.batch.map((p) => p.number),
+    [23, 20, 21],
+  );
+  assert.equal(res.remainingCount, 1);
+
+  // Supports boolean flags and ignores non-matching or invalid priorityPr values.
+  const flagEligible = [
+    { number: 30, headRefOid: "s30", docsOnly: false },
+    { number: 31, headRefOid: "s31", docsOnly: false, areaFactory: true },
+    { number: 32, headRefOid: "s32", docsOnly: false, priorityHigh: true },
+  ];
+  assert.deepEqual(
+    selectBatch(flagEligible, { priorityPr: 999 }).batch.map((p) => p.number),
+    [32, 31, 30],
+  );
+  assert.deepEqual(
+    selectBatch(flagEligible, { priorityPr: "abc" }).batch.map((p) => p.number),
+    [32, 31, 30],
+  );
+});
+
 test("splitBatchForBisection splits batches >= 2 and returns null for <= 1", () => {
   assert.equal(splitBatchForBisection([]), null);
   assert.equal(splitBatchForBisection([{ number: 1 }]), null);
@@ -220,6 +276,9 @@ test("merge-train.yml loads trusted batch helper from main and isolates untruste
   assert.match(workflow, /blockedMergeMarkerForSha/);
   assert.match(workflow, /formatBlockedMergeComment/);
   assert.match(workflow, /recordedBlockedRejection/);
+  assert.match(workflow, /labels:\s*\[\.\.\.labels\]/);
+  assert.match(workflow, /selectBatch\(eligible,\s*\{\s*batchPrs:\s*requestedBatchPrs,\s*priorityPr,?\s*\}\)/);
+  assert.match(workflow, /selectBatch\(eligible,\s*\{\s*priorityPr\s*\}\)/);
 });
 
 test("formatBlockedMergeComment and isBlockedMergeCooldownActive honor 60m cooldown", () => {

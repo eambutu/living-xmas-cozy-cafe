@@ -45,9 +45,49 @@ function parseBatchPrInput(raw) {
   return result;
 }
 
-function selectBatch(eligible, { batchPrs = [], maxBatchSize = MAX_BATCH_SIZE } = {}) {
+function extractLabelSet(pr) {
+  const result = new Set();
+  const raw = pr?.labels;
+  const items = Array.isArray(raw)
+    ? raw
+    : raw instanceof Set
+      ? Array.from(raw)
+      : Array.isArray(raw?.nodes)
+        ? raw.nodes
+        : [];
+  for (const entry of items) {
+    const name = typeof entry === "string" ? entry : entry?.name;
+    if (typeof name === "string" && name.trim()) {
+      result.add(name.trim().toLowerCase());
+    }
+  }
+  return result;
+}
+
+function getPriorityTier(pr, priorityPr) {
+  if (priorityPr !== null && pr?.number === priorityPr) return 0;
+  const labels = extractLabelSet(pr);
+  if (pr?.priorityHigh === true || labels.has("priority:high")) return 1;
+  if (pr?.areaFactory === true || labels.has("area:factory")) return 2;
+  return 3;
+}
+
+function selectBatch(
+  eligible,
+  { batchPrs = [], priorityPr = null, maxBatchSize = MAX_BATCH_SIZE } = {},
+) {
   const list = Array.isArray(eligible) ? eligible : [];
   const cap = Math.max(1, Number(maxBatchSize) || MAX_BATCH_SIZE);
+  const parsedPriorityPr =
+    priorityPr !== null && priorityPr !== undefined && priorityPr !== ""
+      ? Number(priorityPr)
+      : null;
+  const normalizedPriorityPr =
+    parsedPriorityPr !== null &&
+    Number.isSafeInteger(parsedPriorityPr) &&
+    parsedPriorityPr > 0
+      ? parsedPriorityPr
+      : null;
 
   let batch;
   if (Array.isArray(batchPrs) && batchPrs.length > 0) {
@@ -61,7 +101,15 @@ function selectBatch(eligible, { batchPrs = [], maxBatchSize = MAX_BATCH_SIZE } 
       }
     }
   } else {
-    batch = list.slice(0, cap);
+    const ordered = list
+      .map((pr, index) => ({
+        pr,
+        index,
+        tier: getPriorityTier(pr, normalizedPriorityPr),
+      }))
+      .sort((a, b) => a.tier - b.tier || a.index - b.index)
+      .map((entry) => entry.pr);
+    batch = ordered.slice(0, cap);
   }
 
   const selectedNumbers = new Set(batch.map((pr) => pr.number));
