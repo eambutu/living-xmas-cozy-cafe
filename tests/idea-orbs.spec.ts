@@ -8,6 +8,7 @@ import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { sampleFeed } from "../src/sdk/worldFeed";
 import { bookmarks, issue, openChat, prompt, wisp } from "./intake-helpers";
 import { observeWorld, watchRender } from "./world";
+import { confirmGitHubPost } from "./github-write";
 
 function visitorBody(text: string, requester = "Guest · tavern · abcd1234", name = "Guest") {
   return [
@@ -739,6 +740,7 @@ test("idea orbs do not leak across rooms when switching maps or submitting in an
   await chat.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Prompt a Change" });
   await dialog.getByRole("button", { name: "Send request to factory" }).click();
+  await confirmGitHubPost(page, "Add a winter claw machine in the arcade.");
   await expect(dialog.getByRole("button", { name: "Submit another" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   expect(intakeRequests).toEqual([{
@@ -837,6 +839,7 @@ test.describe("touch idea inspection", () => {
       return true;
     });
     await button("Send request to factory").tap();
+    await confirmGitHubPost(page);
     await expect(button("Submit another")).toBeVisible();
     await impact();
     await page.waitForFunction(() => !window.cafeScene.getObjectByName("idea-wisp"));

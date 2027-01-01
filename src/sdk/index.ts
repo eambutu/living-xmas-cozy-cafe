@@ -41,11 +41,10 @@ export { useWorldFeed, usePrompters, confirmIntake, readFeedComments } from "./u
 export type { FeedComment } from "./worldFeed";
 export { useBookmarkedIssues } from "./useBookmarkedIssues";
 export { MAX_IDEA_LENGTH, publicHandle, ideaValidationMessage, requesterValidationMessage, type Idea, type Receipt } from "./intake";
-export { submitIdea, useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
+export { useSubmittedIssues, useGithubHandle, GITHUB_HANDLE_KEY } from "./submitIdea";
 export {
   consumeIdeaDraftForSignIn,
   MAX_GITHUB_COMMENT_LENGTH,
-  postGitHubComment,
   refreshGitHubSession,
   saveIdeaDraftForSignIn,
   signInWithGitHub,

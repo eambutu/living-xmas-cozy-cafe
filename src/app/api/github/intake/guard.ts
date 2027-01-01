@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { ideaCategories, publicRoom, publicHandle, MAX_IDEA_LENGTH, type Idea } from "@/sdk/intake";
+import { bidiControl, normalizeCommentText } from "@/sdk/visitorText";
 import {
   classifyVisitorPolicy,
   screenVisitorText,
@@ -46,8 +47,6 @@ export function retryAfter(headers: Headers, action: "idea" | "upload" | "commen
   return 0;
 }
 
-const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
-const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
 const commentText = /^[\p{L}\p{M}\p{N} \n.,!?¿¡'"‘’“”«»():;&–—+%=\/#@*、。-]+$/u;
 
 function blockScreen(reason: string): ScreenResult {
@@ -58,16 +57,7 @@ export function screenCommentText(value: unknown, min: number, max: number): Scr
   if (typeof value !== "string") return blockScreen("invalid-type");
   if (value.length > max) return blockScreen("oversized");
   if (bidiControl.test(value)) return blockScreen("bidi-override");
-  const text = value
-    .normalize("NFKC")
-    .replace(/\r\n?|\u2028|\u2029/g, "\n")
-    .replace(/\p{Cf}/gu, "")
-    .replace(invisibleFiller, "")
-    .split("\n")
-    .map(line => line.replace(/[^\S\n]+/g, " ").trim())
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const text = normalizeCommentText(value);
   if (text.length < min) return blockScreen("too-short");
   if (text.length > max) return blockScreen("oversized");
   if (!commentText.test(text) || !/\p{L}/u.test(text)) return blockScreen("disallowed-characters");

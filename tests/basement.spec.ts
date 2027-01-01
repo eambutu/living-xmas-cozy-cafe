@@ -8,6 +8,7 @@ import { buildFloor, canStand, doorwayArrival, stationRoute, walk } from "../src
 import { repoUrl, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { connectToParty, project, waitForParty, watchRender } from "./world";
+import { confirmGitHubPost } from "./github-write";
 
 test("Idea Drop replaces the launchpad and leaves the old postbox site walkable", () => {
   const room = ALL_ROOMS.find(room => room.slug === "basement")!;
@@ -66,6 +67,7 @@ test.describe("basement disco ball on a phone", () => {
         (1 - point.y) * innerHeight / 2 < sheet.getBoundingClientRect().top;
     });
     await page.getByRole("button", { name: "Send request to factory" }).tap();
+    await confirmGitHubPost(page);
     await impact();
   });
 

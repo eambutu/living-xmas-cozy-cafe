@@ -25,6 +25,7 @@ import { feedCache } from "../src/app/api/github/feed/cache";
 import { repoUrl, sampleFeed } from "../src/sdk/worldFeed";
 import { signOutOfGitHub } from "../src/sdk/githubAuth";
 import { submitIdea } from "../src/sdk/submitIdea";
+import { confirmGitHubPost } from "./github-write";
 
 const TEST_SECRET = "test-session-secret-0123456789abcdef";
 const TEST_ENV = {
@@ -655,6 +656,7 @@ test("Idea Drop and World Feed hide sign-in when unconfigured and render sign-in
   await expect(page.getByRole("button", { name: /Sign out/ })).toHaveCount(0);
   await discussion.getByLabel("Comment on #512").fill("This lantern glow looks super cozy!");
   await page.getByRole("button", { name: "Post comment" }).click();
+  await confirmGitHubPost(page);
   await expect(page.getByRole("link", { name: /Comment posted/ })).toBeVisible();
   expect(postedComment).toEqual({ number: 512, body: "This lantern glow looks super cozy!" });
 
@@ -928,6 +930,7 @@ test("Idea Drop preserves the prompt through GitHub sign-in and returns to anony
   await expect(idea).toHaveValue(prompt);
   const request = page.waitForRequest("**/api/github/intake");
   await send.click();
+  await confirmGitHubPost(page, prompt);
   expect((await request).postDataJSON()).toEqual({ prompt, roomSlug: "basement", anonymous: true });
 });
 
@@ -1021,6 +1024,7 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and c
   const commentBox = page.getByLabel("Comment on #515");
   await commentBox.fill("Keep this draft safe if my session expires!");
   await page.getByRole("button", { name: "Post comment" }).click();
+  await confirmGitHubPost(page);
   await expect(commentBox).toBeVisible();
   await expect(commentBox).toHaveValue("Keep this draft safe if my session expires!");
   await expect(page.getByRole("dialog", { name: "Devin World Feed" }).getByRole("alert")).toContainText("Your GitHub session expired");
@@ -1048,6 +1052,7 @@ test("UI preserves comment draft on 401, keeps signed-in on failed logout, and c
   await expect(page.getByRole("dialog")).toContainText("public under your GitHub account");
   await page.getByLabel("Your idea").fill("Add a glowing snow globe on the counter");
   await page.getByRole("button", { name: /^Send/ }).click();
+  await confirmGitHubPost(page, "Add a glowing snow globe on the counter");
   await expect(page.getByRole("status")).toContainText("Queued for AI triage");
   expect(intakeBodies).toEqual([{ prompt: "Add a glowing snow globe on the counter", roomSlug: "basement", anonymous: false }]);
   await page.getByRole("button", { name: /Submit another/ }).click();

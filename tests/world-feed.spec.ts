@@ -10,6 +10,7 @@ import { parseBookmarkSnapshots } from "../src/sdk/useBookmarkedIssues";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
 import { pauseBeforeWalking, project } from "./world";
+import { confirmGitHubPost } from "./github-write";
 
 const garden = { ...sampleFeed.issues[0], title: "Garden lanterns", area: "Rooms" as const,
   number: 101, author: "Ivy", status: "Queued" as const, dependsOn: [], updatedAt: "2026-12-20T12:00:00Z" };
@@ -536,6 +537,7 @@ test("Factory distinguishes triage, unlinked tasks, open PRs and confirmed check
   await summary.click();
   await expect(draft).toHaveValue("Please keep this draft");
   await sheet.getByRole("button", { name: "Post comment" }).click();
+  await confirmGitHubPost(page, "Please keep this draft");
   await expect(sheet.getByRole("alert")).toContainText("Your GitHub session expired.");
   await expect(draft).toHaveValue("Please keep this draft");
   await expect(sheet.getByRole("article").getByRole("button", { name: "Sign in with GitHub", exact: true })).toBeVisible();
@@ -942,6 +944,7 @@ for (const mobile of [false, true]) {
       expect(await warning).toContain("Discard unsent comments");
       await expect(row.getByLabel("Comment on #201")).toHaveValue(reply.body);
       await press(thread.getByRole("button", { name: "Post comment" }));
+      await confirmGitHubPost(page, reply.body);
       await expect(propose).toBeDisabled();
       if (!mobile) {
         await page.getByRole("dialog").getByRole("combobox", { name: "View" }).selectOption("Sort by recent activity");

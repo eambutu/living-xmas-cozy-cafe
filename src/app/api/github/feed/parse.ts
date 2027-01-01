@@ -1,6 +1,7 @@
 import { MAX_IDEA_LENGTH, prompterKey, prompterName, prompterRoom, publicRoom, publicHandle } from "@/sdk/intake";
 import { repoUrl, repository, type AttentionQuestion, type Change, type DispatchStatus, type FactoryNetwork, type Prompter, type RegressionAlert, type RoadmapItem, type WorldFeed } from "@/sdk/worldFeed";
 import { classifyDecline } from "@/sdk/declineReason";
+import { bidiControl, normalizeIdeaText } from "@/sdk/visitorText";
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string"
@@ -938,8 +939,6 @@ export function isTriage(item: Pick<Change, "labels">) {
 
 const numberWord = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)\b/g;
 
-const bidiControl = /[\u202A-\u202E\u2066-\u2069]/u;
-const invisibleFiller = /[\u034F\u115F\u1160\u180E\u2800\u3164\uFFA0\uFE00-\uFE0F]/gu;
 const plainText = /^[\p{L}\p{M}\p{N} .,!?¿¡'"‘’“”«»():;&–—+%=\/、。-]+$/u;
 const link = /\/\/|[\p{L}\p{N}]\.[\p{L}]{2,}|(?:https?|ftp|javascript|data|mailto)\s*:|&\w+;/iu;
 const spam = /\b(?:casino|crypto|gambling|sex(?:ual|y)?|hentai|viagra|click here|make money|free money|subscribe now|buy followers|free followers|airdrop|whatsapp me|telegram me)\b/i;
@@ -996,12 +995,7 @@ export function screenVisitorText(value: unknown, min: number, max: number): Scr
   if (typeof value !== "string") return block("invalid-type");
   if (value.length > max) return block("oversized");
   if (bidiControl.test(value)) return block("bidi-override");
-  const text = value
-    .normalize("NFKC")
-    .replace(/\p{Cf}/gu, "")
-    .replace(invisibleFiller, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = normalizeIdeaText(value);
   if (text.length < min) return block("too-short");
   if (text.length > max) return block("oversized");
   if (!plainText.test(text) || !/\p{L}/u.test(text)) return block("disallowed-characters");
