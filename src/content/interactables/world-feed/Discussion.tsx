@@ -11,6 +11,7 @@ function Thread({ number }: { number: number }) {
   const previews = posted[number];
   const [comments, setComments] = useState<FeedComment[]>([]);
   const [page, setPage] = useState(1);
+  const [attempt, setAttempt] = useState(0);
   const [hidden, setHidden] = useState(false);
   const [state, setState] = useState<"loading" | "more" | "done" | "error">("loading");
 
@@ -25,7 +26,7 @@ function Thread({ number }: { number: number }) {
       if (!controller.signal.aborted) setState("error");
     });
     return () => controller.abort();
-  }, [number, page]);
+  }, [number, page, attempt]);
 
   // Once GitHub has served a reply, don't resurrect its preview after edits or deletion.
   useEffect(() => {
@@ -49,7 +50,15 @@ function Thread({ number }: { number: number }) {
       {hidden && <p className="menu-note">Some comments are only visible on GitHub.</p>}
       {state === "done" && !hidden && !visible.length && <p className="menu-note">No comments yet.</p>}
       {state === "loading" && <p className="menu-note">Loading comments…</p>}
-      {state === "error" && <p className="menu-note">Couldn’t load comments. Open #{number} on GitHub to read them.</p>}
+      {state === "error" && (
+        <>
+          <p className="menu-note">Couldn’t load comments. Open #{number} on GitHub to read them.</p>
+          <button type="button" className="menu-key" onClick={() => {
+            setState("loading");
+            setAttempt(current => current + 1);
+          }}>Retry</button>
+        </>
+      )}
       {state === "more" && (
         <button type="button" className="menu-key" onClick={() => {
           setState("loading");
