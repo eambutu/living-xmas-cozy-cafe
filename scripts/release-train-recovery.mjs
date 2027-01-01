@@ -690,9 +690,15 @@ export function trustedRecoveryReport({ evaluation, bisectResult }, specExists) 
   const isSpec = (file) => typeof file === "string" && SPEC_PATH_RE.test(file) && !file.includes("..") && specExists(file);
   const text = (value) => String(value ?? "").slice(0, MAX_REPORTED_TEXT);
   const specs = (list) => [...new Set((Array.isArray(list) ? list : []).filter(isSpec))].slice(0, MAX_REPORTED_SPECS);
-  const flakyFiles = new Set(specs((evaluation?.flakyOnRerun || []).map((item) => item?.file)));
-  const flakyOnRerun = (evaluation?.flakyOnRerun || [])
-    .filter((item) => flakyFiles.has(item?.file) || (item?.file === "" && Number.isInteger(item?.shard)))
+  // recordFlakySpecIssues files one issue per spec or runner-error shard, so cap those keys together.
+  const issueKeys = new Set();
+  const flakyOnRerun = (Array.isArray(evaluation?.flakyOnRerun) ? evaluation.flakyOnRerun : [])
+    .filter((item) => {
+      const key = isSpec(item?.file) ? item.file : item?.file === "" && Number.isInteger(item?.shard) ? `shard-${item.shard}` : "";
+      if (!key || (!issueKeys.has(key) && issueKeys.size >= MAX_REPORTED_SPECS)) return false;
+      issueKeys.add(key);
+      return true;
+    })
     .slice(0, MAX_REPORTED_SPECS * 5)
     .map((item) => ({ shard: item.shard, file: item.file, title: text(item.title), error: text(item.error) }));
   return {

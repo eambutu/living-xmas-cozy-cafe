@@ -908,7 +908,10 @@ test("trustedRecoveryReport keeps only existing spec files, caps issues and trim
   const files = new Set(evaluation.flakyOnRerun.map((item) => item.file));
   assert.ok(files.has("tests/hud.spec.ts") && files.has(""));
   assert.ok(!files.has("tests/missing.spec.ts") && !files.has("../../etc/passwd"));
-  assert.equal([...files].filter(Boolean).length, 10);
+  assert.equal(new Set(evaluation.flakyOnRerun.map((item) => item.file || `shard-${item.shard}`)).size, 10);
+  const runnerErrors = Array.from({ length: 50 }, (_, shard) => ({ shard, file: "", title: "runner error", error: "" }));
+  const capped = trustedRecoveryReport({ evaluation: { flakyOnRerun: runnerErrors }, bisectResult: null }, exists);
+  assert.equal(capped.evaluation.flakyOnRerun.length, 10);
   assert.equal(evaluation.flakyOnRerun[0].title.length, 500);
   assert.deepEqual(bisectResult.failingSpecs, ["tests/hud.spec.ts"]);
   assert.equal(bisectResult.culpritSha, "b");
