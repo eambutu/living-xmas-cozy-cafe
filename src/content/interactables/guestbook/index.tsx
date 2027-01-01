@@ -277,8 +277,8 @@ function GuestbookOverlay({ onClose }: InteractableOverlayProps) {
       nameInput.trim().slice(0, MAX_NAME_LENGTH) ||
       selfPlayer.name.slice(0, MAX_NAME_LENGTH) ||
       "Winter Traveler";
-    // The server dates pages with its clock, so compare cooldowns on synced time.
-    const now = serverNow();
+    // The server dates pages with its whole-millisecond clock; match it so page sizes agree.
+    const now = Math.floor(serverNow());
     const nextEntry = {
       id: `${now}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`,
       authorId: guestbookAuthorId(selfId),
