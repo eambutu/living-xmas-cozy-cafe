@@ -49,7 +49,7 @@ function createRoom(options: { key?: string }) {
   } as unknown as RoomContext;
 
   async function join(id: string, visitorId?: string, visitorToken?: string) {
-    sent.set(id, []);
+    if (!sent.has(id)) sent.set(id, []);
     const conn = { id, readyState: WebSocket.OPEN, state: { seen: 0 }, send() {}, close() {} } as unknown as RoomConnection;
     await presence.handle(ctx, conn, {
       type: "join",
@@ -62,10 +62,15 @@ function createRoom(options: { key?: string }) {
       position: [0, 0, 3],
       rotationY: 0,
     });
-    const identity = sent.get(id)?.find((msg) => msg.type === "visitor_identity");
-    return { player: players.get(id), identity: identity?.type === "visitor_identity" ? identity : undefined };
+    const identity = sent.get(id)?.findLast((msg) => msg.type === "visitor_identity");
+    const error = sent.get(id)?.findLast((msg) => msg.type === "error");
+    return {
+      player: players.get(id),
+      identity: identity?.type === "visitor_identity" ? identity : undefined,
+      error: error?.type === "error" ? error : undefined,
+    };
   }
-  return { join };
+  return { join, players };
 }
 
 function worldSocket(guest: WorldGuest, ipHash: string) {
@@ -189,8 +194,17 @@ test.describe("Verified visitor identity", () => {
     const alice = await room.join("conn-alice", "vis-alice");
     expect(alice.player?.visitorId).toBe("vis-alice");
     const mallory = await room.join("conn-mallory", "vis-alice");
-    expect(mallory.player).toBeDefined();
-    expect(mallory.player?.visitorId).toBeUndefined();
+    expect(mallory.player).toBeUndefined();
+    expect(mallory.error?.code).toBe("VISITOR_TAKEN");
+  });
+
+  test("a retained player with an unsigned visitorId is re-admitted on rejoin", async () => {
+    const room = createRoom({ key: generateVisitorKey() });
+    const first = await room.join("conn-legacy");
+    room.players.set("conn-legacy", { ...first.player!, visitorId: "legacy-unsigned-id" });
+    const rejoin = await room.join("conn-legacy", "legacy-unsigned-id");
+    expect(rejoin.player?.visitorId).not.toBe("legacy-unsigned-id");
+    expect(rejoin.player?.visitorId).toBe(rejoin.identity?.visitorId);
   });
 
   test("maintainer can kick an impostor sharing their visitorId without kicking themselves", async () => {
