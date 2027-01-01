@@ -151,13 +151,20 @@ export async function PUT(req: Request, context: Context) {
   const guestbook = isGuestbook(namespace, key);
   const guarded = guestbook || !!counterField(namespace, key);
   // Page author IDs come from the client, so the signing budget follows the caller's address.
-  const signature = guestbook ? guestbookSigners.claim(guestbookVisitor(req.headers)) : undefined;
-  if (typeof signature === "number") {
-    const response = failure(429, "Please wait before signing the guestbook again.");
-    response.headers.set("retry-after", String(signature));
-    return response;
-  }
+  // Only a write that adds a page spends it; stale and replayed saves keep their 409/200.
+  let signature: { release(): void } | undefined;
   let signed = false;
+  const rateLimited = () => {
+    if (!guestbook) return;
+    const claim = guestbookSigners.claim(guestbookVisitor(req.headers));
+    if (typeof claim !== "number") {
+      signature = claim;
+      return;
+    }
+    const response = failure(429, "Please wait before signing the guestbook again.");
+    response.headers.set("retry-after", String(claim));
+    return response;
+  };
 
   // The token must change even on the same millisecond or on a slower server clock.
   const updatedAt = new Date(Math.max(Date.now(), version ? Date.parse(version) + 1 : 0)).toISOString();
@@ -172,6 +179,8 @@ export async function PUT(req: Request, context: Context) {
       const value = nextValue(namespace, key, body.value, current?.value ?? null);
       if (value === undefined) return failure(400, "Invalid state change");
       if (guarded && unchanged(value, current?.value)) return snapshot(current!.value, version, "memory");
+      const limited = rateLimited();
+      if (limited) return limited;
       if (!setMemoryState(namespace, key, value, updatedAt)) return failure(507, "Local state store full");
       signed = true;
       return snapshot(value, updatedAt, "memory");
@@ -189,6 +198,8 @@ export async function PUT(req: Request, context: Context) {
     const value = nextValue(namespace, key, body.value, stored);
     if (value === undefined) return failure(400, "Invalid state change");
     if (guarded && unchanged(value, stored)) return snapshot(stored, version, "supabase");
+    const limited = rateLimited();
+    if (limited) return limited;
     // The primary key arbitrates first creation. Existing rows are compared and
     // updated in one statement, so concurrent requests cannot both succeed.
     const table = supabase.from("world_state");

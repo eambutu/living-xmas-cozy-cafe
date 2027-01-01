@@ -161,6 +161,9 @@ test("the guestbook cooldown follows the caller's address, not the page's author
   const rotated = await sign(ip);
   expect(rotated.status()).toBe(429);
   expect(Number(rotated.headers()["retry-after"])).toBeGreaterThan(0);
+  const stored = await (await request.get(url)).json();
+  const replay = await request.put(url, { data: { value: stored.value, version: stored.version }, headers: { "x-real-ip": ip } });
+  expect(replay.status()).toBe(200);
   expect((await sign(visitorIp())).status()).toBe(200);
 
   const before = Date.now();
@@ -195,6 +198,7 @@ test("a far-future stored page does not hold its author back", () => {
   const entry = { id: "new", authorId: "alice", name: "Alice", message: "Hello", timestamp: now };
   const poisoned = { id: "old", authorId: "alice", name: "Alice", message: "Earlier", timestamp: 9e15 };
   expect(guestbookSigningError(entry, [poisoned])).toBeUndefined();
+  expect(guestbookSigningError(entry, [{ ...poisoned, message: "Hello" }])).toBeUndefined();
   expect(guestbookSigningError(entry, [{ ...poisoned, timestamp: now - 1000 }])).toMatch(/Please wait/);
 });
 
