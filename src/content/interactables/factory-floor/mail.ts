@@ -7,7 +7,7 @@ export const stops = [
   { id: "ready", name: "Ready", prop: "Blueprint press", note: `The press turns ideas into blueprints. ${readyNote}` },
   { id: "building", name: "Building", prop: "Assembly line", note: "Eight arms turn plans into holograms, including draft PRs." },
   { id: "review", name: "PR / Review", prop: "Inspection bays", note: "The inspector scans each open PR before shipping." },
-  { id: "merged", name: "Merged", prop: "Launch pad", note: "Merged PRs and completed ideas load into the rocket. Watch it lift off when the café updates." },
+  { id: "merged", name: "Merged", prop: "Shipped archive", note: "Each drawer holds a merged PR or completed idea. The rocket delivers new merges from PR / Review." },
   { id: "declined", name: "Declined", prop: "Return bay", note: "The return bot files plans set aside or flagged as duplicates." },
 ] as const;
 
@@ -85,6 +85,29 @@ export function dockStock(line: Line, index: number, queue: Transfer[]) {
   return { mail, outbound, arrival };
 }
 
+// The feed's 50-pull window can omit merges to make room for open work.
+// Keep shipped drawers across gaps, yielding to newer shipments as they arrive.
+const archiveSize = 50;
+function shippedAt({ item }: Ticket) {
+  return item.mergedAt ?? item.updatedAt;
+}
+
+export function dispatchSnapshot(before: Line | undefined, line: Line): Line {
+  if (!before) return line;
+  const live = (ticket: Ticket) => ticket.kind === "PR" && !ticket.key.startsWith("archive-");
+  const filed = new Map(line.merged.filter(live).map(ticket => [ticket.key, ticket]));
+  for (const ticket of before.merged) {
+    if (live(ticket) && !filed.has(ticket.key)) filed.set(ticket.key, ticket);
+  }
+  if (!filed.size) return line;
+  const shipments = [...filed.values()].sort((a, b) => shippedAt(b).localeCompare(shippedAt(a)));
+  const merged = line.merged.filter(ticket => ticket.kind === "Idea").concat(shipments.slice(0, archiveSize));
+  const current = (ticket: Ticket) => !filed.has(ticket.key);
+  return {
+    ...line, merged, review: line.review.filter(current), building: line.building.filter(current),
+  };
+}
+
 export function transfers(before: Line, after: Line, pending: Transfer[] = []): Transfer[] {
   const origins = new Map<string, number>();
   stops.forEach(({ id }, i) => before[id].forEach(ticket => origins.set(ticket.key, i)));
@@ -97,6 +120,9 @@ export function transfers(before: Line, after: Line, pending: Transfer[] = []): 
   });
   return remaining.concat(stops.flatMap(({ id }, to) => after[id].flatMap(ticket => {
     const from = origins.get(ticket.key);
-    return from === undefined || from === to ? [] : [{ ticket, from, to }];
+    if (from === undefined || from === to) return [];
+    // A linked idea closes alongside its PR, but only the reviewed change flies.
+    if (id === "merged" && (stops[from].id !== "review" || ticket.kind !== "PR" || ticket.key.startsWith("archive-"))) return [];
+    return [{ ticket, from, to }];
   })));
 }

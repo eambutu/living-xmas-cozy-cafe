@@ -111,12 +111,13 @@ export const slots: Record<Stop, Slot[]> = {
   ready: [center],
   building: assemblySlots,
   review: [center, ...inspectionSlots.map(([x, y, z]): Slot => ({ position: [x, y, z], scale: 0.59 }))],
-  merged: [center],
+  merged: [],
   declined: [center, ...sideTrays],
 };
 
 // Swap just the featured ticket; other workstations keep their assignments.
 export function assignSlots(id: Stop, mail: Ticket[], outbound: Ticket[], featured = 0) {
+  if (id === "merged") return { occupied: [], waiting: mail.concat(outbound) };
   const stock = mail.slice();
   if (featured > 0) [stock[0], stock[featured]] = [stock[featured], stock[0]];
   const capacity = slots[id].length;
@@ -206,13 +207,12 @@ export function bench(m: Model, id: Stop) {
   } else if (id === "merged") {
     m.add("drum", ink, [1.04, 1.24, 0.1], [1.15, 0.29, 1.15]);
     m.add("ring", cream, [1.04, 1.39, 0.1], [1.02, 1.02, 0.48], [Math.PI / 2, 0, 0]);
-    for (const x of [-2.13, -1.63]) m.add("box", red, [x, 2.5, 0], [0.12, 2.9, 0.19]);
-    for (let j = 0; j < 7; j++) {
-      m.add("box", cream, [-1.88, 1.33 + j * 0.39, 0], [0.63, 0.085, 0.13], [0, 0, j % 2 ? 0.7 : -0.7]);
-    }
-    m.add("box", steel, [-1.19, 2.93, 0], [1.95, 0.18, 0.32]);
-    m.add("box", ink, [-0.95, 1.21, 0.33], [1.53, 0.21, 1.43]);
-    m.lamp([-1.88, 4, 0], 0.11);
+    // Walnut card catalogue beside the pad, with a recessed enamel back.
+    m.add("box", walnut, [-1.16, 2.04, -0.08], [2.32, 1.85, 0.85]);
+    m.add("box", ink, [-1.16, 2.04, 0.36], [2.15, 1.63, 0.06]);
+    for (const y of [1.18, 2.9]) m.add("box", brass, [-1.16, y, -0.04], [2.36, 0.09, 0.99]);
+    for (const x of [-2.27, -0.05]) m.add("box", oak, [x, 2.04, 0.39], [0.1, 1.64, 0.13]);
+    m.add("glow", cream, [-1.16, 2.82, 0.44], [2.06, 0.035, 0.04]);
   } else if (id === "declined") {
     m.add("cushion", color, [-0.54, 1.63, -0.55], [0.85, 1.04, 0.68]);
     for (let i = 0; i < 5; i++) {
@@ -250,32 +250,36 @@ export function boxColor(ticket: Ticket) {
 
 // Keep the numbered drawer fronts and their instanced boxes on the same grid.
 export function rackGrid(id: Stop, count: number) {
-  const span = bays[id].width - 0.5;
-  const rows = Math.max(1, Math.round(Math.sqrt(count * 1.2 / span)));
+  const archive = id === "merged";
+  const [cx, cy, z] = archive ? [-1.16, 2.04, 0.5] : [0, 0.51, 1.505];
+  const span = archive ? 2.08 : bays[id].width - 0.5;
+  const rise = archive ? 3.45 : 1.2;
+  const rows = Math.max(1, Math.round(Math.sqrt(count * rise / span)));
   const columns = Math.max(1, Math.ceil(count / rows));
-  const width = Math.min(1.12, span / columns, 1.2 / rows);
+  const width = Math.min(archive ? 1.9 : 1.12, span / columns, rise / rows);
   const height = width * 0.43;
   function center(index: number): Vec3 {
     return [
-      (index % columns - (columns - 1) / 2) * width,
-      0.51 + ((rows - 1) / 2 - Math.floor(index / columns)) * height,
-      1.505,
+      cx + (index % columns - (columns - 1) / 2) * width,
+      cy + ((rows - 1) / 2 - Math.floor(index / columns)) * height,
+      z,
     ];
   }
   function indexAt(x: number, y: number) {
-    const column = Math.floor(x / width + columns / 2);
-    const row = Math.floor((0.51 - y) / height + rows / 2);
+    const column = Math.floor((x - cx) / width + columns / 2);
+    const row = Math.floor((cy - y) / height + rows / 2);
     return column >= 0 && column < columns ? row * columns + column : -1;
   }
-  return { columns, width, height, rows, center, indexAt };
+  return { columns, width, height, rows, center, indexAt, face: [cx, cy, z] as Vec3 };
 }
 
-export function rack(m: Model, id: Stop, waiting: Ticket[]) {
+export function rack(m: Model, id: Stop, waiting: Ticket[], reserved = -1) {
   const { center, width, height } = rackGrid(id, waiting.length);
   waiting.forEach((ticket, i) => {
-    const [x, y] = center(i);
-    m.add("box", boxColor(ticket), [x, y, 1.45], [width * 0.94, height * 0.9, 0.1]);
-    m.add("box", brass, [x, y - height * 0.33, 1.51], [width * 0.42, height * 0.1, 0.04]);
+    if (i === reserved) return;
+    const [x, y, z] = center(i);
+    m.add("box", boxColor(ticket), [x, y, z - 0.055], [width * 0.94, height * 0.9, 0.1]);
+    m.add("box", brass, [x, y - height * 0.33, z + 0.005], [width * 0.42, height * 0.1, 0.04]);
   });
 }
 

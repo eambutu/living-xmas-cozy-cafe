@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseIssue } from "../src/app/api/github/feed/parse";
 import { ALL_INTERACTABLES, ALL_ROOMS } from "../src/generated-content";
 import { buildFloor, canStand, restorePosition, stationRoute, toWorld } from "../src/core/floor";
-import { bays, dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
+import { bays, dispatchSnapshot, dockStock, sortMail, stops, transfers } from "../src/content/interactables/factory-floor/mail";
 import { hologram } from "../src/content/interactables/factory-floor/hologram";
-import { assignSlots, boxColor, inspectionSlots, rack, slots } from "../src/content/interactables/factory-floor/workshop";
+import { assignSlots, boxColor, inspectionSlots, rack, rackGrid, slots } from "../src/content/interactables/factory-floor/workshop";
 import { Model } from "../src/sdk/model";
 import { repoUrl, sampleFeed, type WorldFeed } from "../src/sdk/worldFeed";
 import { visit } from "./basement-helpers";
@@ -59,13 +59,56 @@ test("factory parcels follow the same issue and PR through linked work and merge
   Object.assign(feed.issues[2], { state: "closed", status: "Shipped" });
   const shipped = sortMail(feed);
   const rerouted = transfers(drafts, shipped, pending);
-  expect(rerouted).toMatchObject([
-    { from: 3, to: 5, ticket: { key: "idea-63" } },
-    { from: 4, to: 5, ticket: { key: "pr-65" } },
-  ]);
-  expect(dockStock(shipped, 4, rerouted).outbound[0].detail).toContain("Leaving for Merged");
-  expect(transfers(review, sortMail(feed))).toMatchObject([{ from: 4, to: 5 }, { from: 4, to: 5 }]);
+  // The queued PR never left Review. Its linked idea is filed without a second launch.
+  expect(rerouted).toMatchObject([{ from: 4, to: 5, ticket: { key: "pr-65" } }]);
+  expect(transfers(review, shipped)).toEqual(rerouted);
+  expect(transfers(drafts, shipped)).toEqual([]);
+  expect(transfers(shipped, shipped)).toEqual([]);
   expect(transfers(start, sortMail({ ...feed, sampleIssues: true, samplePulls: true }))).toEqual([]);
+});
+
+test("stale open snapshots cannot relaunch a shipped PR or suppress a different merge", () => {
+  const feed = factoryFeed();
+  const archived = sortMail(feed);
+  const gap = dispatchSnapshot(archived, sortMail({ ...feed, pulls: feed.pulls.slice(0, 1) }));
+  expect(gap.merged).toEqual(archived.merged);
+  const fallback = dispatchSnapshot(gap, sortMail(sampleFeed));
+  expect(fallback.merged.filter(ticket => ticket.kind === "PR")).toEqual(archived.merged);
+  feed.pulls[1] = { ...feed.pulls[1], merged: false, state: "open" };
+  const stale = sortMail(feed);
+  let previous = dispatchSnapshot(fallback, stale);
+  expect(transfers(archived, previous)).toEqual([]);
+  previous = dispatchSnapshot(previous, stale);
+  expect(transfers(previous, archived)).toEqual([]);
+  for (const pull of feed.pulls) Object.assign(pull, { merged: true, state: "closed" });
+  expect(transfers(previous, sortMail(feed))).toMatchObject([{ from: 4, to: 5, ticket: { key: "pr-65" } }]);
+});
+
+test("new shipments displace older drawers rather than growing the archive across feed gaps", () => {
+  const feed = factoryFeed();
+  const archived = sortMail(feed);
+  const pulls = Array.from({ length: 50 }, (_, i) => ({ ...feed.pulls[1], number: 100 + i }));
+  const next = sortMail({ ...feed, pulls });
+  expect(dispatchSnapshot(archived, next).merged).toEqual(next.merged);
+  const old = { ...feed.pulls[1], mergedAt: "2020-01-01T00:00:00Z", updatedAt: "2026-12-25T00:00:00Z" };
+  expect(dispatchSnapshot(next, sortMail({ ...feed, pulls: [old] })).merged).toEqual(next.merged);
+});
+
+test("stale Review and draft rows preserve active and queued deliveries and their drawers", () => {
+  const feed = factoryFeed();
+  feed.pulls[1] = { ...feed.pulls[0], number: 67 };
+  const review = sortMail(feed);
+  const shipped = sortMail({ ...feed, pulls: feed.pulls.map(pull => ({ ...pull, merged: true, state: "closed" })) });
+  const pending = transfers(review, shipped);
+  expect(pending).toHaveLength(2);
+  feed.pulls[1].draft = true;
+  const snapshot = dispatchSnapshot(shipped, sortMail(feed));
+  expect(snapshot).toEqual(shipped);
+  const ongoing = transfers(shipped, snapshot, pending);
+  expect(ongoing).toEqual(pending);
+  expect(dockStock(snapshot, 5, ongoing).mail.map(t => t.key)).toEqual(["pr-65"]);
+  expect(dockStock(snapshot, 4, ongoing).outbound.map(t => t.key)).toEqual(["pr-67"]);
+  expect(transfers(snapshot, shipped, ongoing.slice(1))).toEqual(pending.slice(1));
 });
 
 test("factory queue requires an explicit ready label, not just the default queue", () => {
@@ -130,7 +173,7 @@ test("re-enabling the factory restores guests behind the rear gantries to spawn"
   }
 });
 
-test("the projected tavern gains depth, framing, solid panels, a roof and firs in order", () => {
+test("the blueprint gains framing, then Review and Merged share one diff cartridge", () => {
   const models = stops.map(({ id }) => {
     const model = new Model("holiday");
     hologram(model, id);
@@ -141,9 +184,12 @@ test("the projected tavern gains depth, framing, solid panels, a roof and firs i
   expect(beams(sketch)).toBeLessThan(beams(survey));
   expect(beams(survey)).toBeLessThan(beams(plan));
   expect(plan.has("box")).toBe(false);
-  expect(framing.get("box")!.length).toBeLessThan(inspection.get("box")!.length);
-  expect(inspection.get("box")!.length).toBeLessThan(finished.get("box")!.length);
-  expect(finished.get("cone")).toHaveLength(6);
+  expect(framing.get("box")!.length).toBeGreaterThan(8);
+  expect(inspection).toEqual(finished);
+  expect(finished.has("cone")).toBe(false);
+  const colors = finished.get("glow")!.map(p => p.color.getHexString());
+  expect(colors.filter(c => c === "65ffba")).toHaveLength(3);
+  expect(colors.filter(c => c === "ff8878")).toHaveLength(2);
   expect(returned.has("box")).toBe(false);
   expect(returned.has("cone")).toBe(false);
 });
@@ -155,6 +201,11 @@ test("every factory ticket has exactly one workstation or drawer, including queu
     const mail = Array.from({ length: capacity + 2 }, (_, i) => ({ ...ticket, key: "idea-" + i }));
     const outbound = [{ ...ticket, key: "leaving" }];
     const { occupied, waiting } = assignSlots(id, mail, outbound, capacity + 1);
+    if (id === "merged") {
+      expect(occupied).toEqual([]);
+      expect(waiting).toEqual([...mail, ...outbound]);
+      continue;
+    }
     expect(occupied[0]).toBe(mail[capacity + 1]);
     expect(occupied).toHaveLength(capacity);
     expect(waiting).toEqual([mail[capacity], mail[0], ...outbound]);
@@ -163,7 +214,7 @@ test("every factory ticket has exactly one workstation or drawer, including queu
   }
 });
 
-test("factory racks fit a numbered drawer for every waiting ticket below the projection pads", () => {
+test("factory racks fit every numbered drawer within the cabinet or counter", () => {
   const ticket = sortMail(factoryFeed()).ready[0];
   for (const { id } of stops) for (const count of [1, 9, 60, 90]) {
     const model = new Model("holiday");
@@ -171,9 +222,17 @@ test("factory racks fit a numbered drawer for every waiting ticket below the pro
     const boxes = model.parts.get("box")!.filter(({ color }) => "#" + color.getHexString() === boxColor(ticket));
     const centers = new Set(boxes.map(({ matrix }) => matrix.elements.slice(12, 14).join(",")));
     expect(centers.size).toBe(count);
-    expect(boxes.every(({ matrix: { elements: e } }) =>
-      Math.abs(e[12]) + e[0] / 2 <= bays[id].width / 2 - 0.25 &&
-      Math.abs(e[13] - 0.51) + e[5] / 2 < 0.27)).toBe(true);
+    const grid = rackGrid(id, count);
+    boxes.forEach(({ matrix: { elements: e } }, i) => {
+      expect(grid.indexAt(e[12], e[13])).toBe(i);
+      if (id === "merged") {
+        expect(Math.abs(e[12] + 1.16) + e[0] / 2).toBeLessThan(1.06);
+        expect(Math.abs(e[13] - 2.04) + e[5] / 2).toBeLessThan(0.76);
+      } else {
+        expect(Math.abs(e[12]) + e[0] / 2).toBeLessThanOrEqual(bays[id].width / 2 - 0.25);
+        expect(Math.abs(e[13] - 0.51) + e[5] / 2).toBeLessThan(0.27);
+      }
+    });
   }
 });
 
@@ -251,11 +310,11 @@ test("factory robots receive a moving idea on a real stage change and idle at em
   expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("projection:ready"))).toBe(false);
 });
 
-async function modelCenter(page: Page, name: string, height: number, depth = 0) {
-  return page.evaluate(({ name, height, depth }) => {
+async function modelCenter(page: Page, name: string, height: number, depth = 0, x = 0) {
+  return page.evaluate(({ name, height, depth, x }) => {
     const model = window.cafeScene.getObjectByName(name)!;
-    return model.localToWorld(model.position.clone().set(0, height, depth)).toArray();
-  }, { name, height, depth });
+    return model.localToWorld(model.position.clone().set(x, height, depth)).toArray();
+  }, { name, height, depth, x });
 }
 
 async function modelPoint(page: Page, name: string, height = 0) {
@@ -352,7 +411,8 @@ test("factory floor opens a station's live manifest from its hologram", async ({
   await visitFactory(page, feed, [25.1, 0, 3.92]);
   expect(await page.evaluate(ids => ids.every(id => {
     return window.cafeScene.getObjectByName("projection:" + id)?.children.length;
-  }), stops.map(stop => stop.id))).toBe(true);
+  }), stops.filter(stop => stop.id !== "merged").map(stop => stop.id))).toBe(true);
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("drawers:merged"))).toBe(true);
   expect(await page.evaluate(() => {
     const scene = window.cafeScene;
     return {
@@ -506,7 +566,7 @@ test("busy bays keep overflow separate from occupied pads, even without rotation
     const boxes = drawers?.getObjectByProperty("isInstancedMesh", true);
     return [projections.length, boxes && "count" in boxes ? Number(boxes.count) / 2 : 0];
   }), stops.map(s => s.id));
-  expect(counts).toEqual([[3, 2], [3, 2], [1, 4], [8, 2], [8, 2], [1, 4], [3, 2]]);
+  expect(counts).toEqual([[3, 2], [3, 2], [1, 4], [8, 2], [8, 2], [0, 5], [3, 2]]);
   await page.screenshot({ path: "smoke-screenshots/factory-queues.png" });
 });
 
@@ -521,152 +581,117 @@ test("inspection fits seven queued holograms around the active scanner", () => {
 
 const launchView = [27.1, 0, 0.44];
 
-test("the loaded rocket launches on a new deployment, not a merge or repeated poll", async ({ page }) => {
+async function flight(page: Page, ms: number) {
+  await page.clock.fastForward(ms);
+  return page.evaluate(() => {
+    const scene = window.cafeScene;
+    const ship = scene.getObjectByName("deploy-rocket")!;
+    const cargo = scene.getObjectByName("dock:merged")!.getObjectByName("cargo");
+    const boxes = scene.getObjectByName("drawers:merged")?.getObjectByProperty("isInstancedMesh", true);
+    return {
+      x: ship.position.x, y: ship.position.y, scale: ship.scale.x,
+      thrust: ship.getObjectByName("exhaust")!.visible, glow: scene.getObjectByName("ignition")!.visible,
+      ticket: cargo?.children[0]?.name, px: cargo?.position.x, py: cargo?.position.y, pz: cargo?.position.z,
+      filed: boxes && "count" in boxes ? Number(boxes.count) / 2 : 0,
+    };
+  });
+}
+
+const parked = { x: 1.04, y: 1.4, scale: 1, thrust: false, glow: false, ticket: undefined };
+
+test("past merges stay filed through rotation, feed refreshes and deployments", async ({ page }) => {
   test.setTimeout(90_000);
   let version = "initial";
   await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
   await page.clock.install();
   const feed = factoryFeed();
+  for (let i = 0; i < 49; i++) feed.pulls.push({ ...feed.pulls[1], number: 100 + i });
   await visitFactory(page, feed, launchView);
   await pauseBeforeWalking(page);
-  await page.screenshot({ path: "smoke-screenshots/factory-rocket.png" });
-  const advance = async (ms: number) => {
-    await page.clock.fastForward(ms);
-    return page.evaluate(() => {
-      const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
-      const parcel = window.cafeScene.getObjectByName("projection:merged")!;
-      return {
-        y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
-        scale: ship.scale.x, glow: window.cafeScene.getObjectByName("ignition")!.visible,
-        loaded: ship.getObjectByName("cargo")!.visible,
-        previewSlot: ship.getObjectByName("cargo")!.userData.factorySlot,
-        loading: parcel.visible, loader: parcel.position.x, clearance: parcel.position.z,
-      };
-    });
-  };
-  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
-  await advance(60_000);
-  await expect.poll(async () => {
-    await advance(100);
-    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.z ?? 0) < -4);
-  }, { timeout: 15_000 }).toBe(true);
-  expect(await advance(3000)).toMatchObject({ thrust: false, loading: true, loaded: false });
-  const crossing = await advance(900);
-  expect(crossing.loader).toBeGreaterThan(-0.94);
-  expect(crossing.clearance).toBeGreaterThan(0.8);
-  await page.screenshot({ path: "smoke-screenshots/factory-loading.png" });
+  expect(await flight(page, 100)).toMatchObject({ ...parked, filed: 50 });
+  await page.screenshot({ path: "smoke-screenshots/factory-archive.png" });
+  expect(await flight(page, 6200)).toMatchObject({ ...parked, filed: 50 });
   version = "new-build";
-  await advance(30_000);
-  await expect.poll(() => advance(400), { timeout: 15_000 }).toMatchObject({ thrust: true, glow: true });
-  const ascending = await advance(1800);
-  expect(ascending.y).toBeGreaterThan(2);
-  expect(ascending.scale).toBeLessThan(1);
-  expect(ascending).toMatchObject({ loading: false, loaded: true, glow: false });
-  expect(ascending.previewSlot).toBeUndefined();
+  feed.pulls.reverse();
+  await flight(page, 60_000);
+  await expect(page.getByRole("status").getByTitle("new-build")).toBeVisible();
+  expect(await flight(page, 500)).toMatchObject({ ...parked, filed: 50 });
+  expect(await flight(page, 3000)).toMatchObject({ ...parked, filed: 50 });
+});
+
+test("a reviewed PR reaches the hatch, rides the rocket and settles in its drawer once", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  const feed = factoryFeed();
+  await visitFactory(page, feed, launchView);
+  await pauseBeforeWalking(page);
+  expect(await flight(page, 100)).toMatchObject({ ...parked, filed: 1 });
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
+  await flight(page, 60_000);
+  await expect.poll(async () => (await flight(page, 50)).pz, { timeout: 15_000 }).toBeLessThan(-5);
+  const crossing = await flight(page, 1050);
+  expect(crossing).toMatchObject({ ticket: "parcel:pr-65", filed: 1, thrust: false });
+  expect(crossing.py).toBeGreaterThan(4);
+  await page.screenshot({ path: "smoke-screenshots/factory-crossing.png" });
+  const docked = await flight(page, 1200);
+  expect(docked).toMatchObject({ px: 1.04, thrust: false, y: 1.4 });
+  expect(docked.py).toBeCloseTo(2.1);
+  expect(await flight(page, 450)).toMatchObject({ thrust: true, glow: true });
+  const rising = await flight(page, 1000);
+  expect(rising).toMatchObject({ ticket: "parcel:pr-65", thrust: true, glow: false, filed: 1 });
+  expect(rising.y).toBeGreaterThan(2);
+  expect(rising.scale).toBeLessThan(1);
+  expect(rising.px).toBeCloseTo(rising.x);
+  expect(rising.py).toBeCloseTo(rising.y + 0.7 * rising.scale);
   await page.screenshot({ path: "smoke-screenshots/factory-ascent.png" });
-  expect(await advance(4500)).toMatchObject({ y: 1.4, thrust: false, scale: 1 });
-  expect(await advance(1800)).toMatchObject({ loaded: true, previewSlot: 0 });
-  await advance(30_000);
-  expect((await advance(1000)).thrust).toBe(false);
+  const delivery = await flight(page, 2000);
+  const [x, y] = rackGrid("merged", 2).center(0);
+  expect(delivery.px).toBeCloseTo(x);
+  expect(delivery.py).toBeGreaterThan(y);
+  expect(delivery.py).toBeLessThan(rising.py!);
+  expect(delivery.x).toBeGreaterThan(0);
+  await expect.poll(() => flight(page, 300)).toMatchObject({ ...parked, filed: 2 });
+  await flight(page, 100);
+  await page.screenshot({ path: "smoke-screenshots/factory-delivered.png" });
+  await flight(page, 60_000);
+  expect(await flight(page, 3000)).toMatchObject({ ...parked, filed: 2 });
 });
 
-test("a deployment during a transfer waits for the parcel to reach the hatch", async ({ page }) => {
+test("simultaneous merges wait at Review and fly one at a time", async ({ page }) => {
   test.setTimeout(90_000);
-  let deploy!: () => void;
-  const release = new Promise<void>(resolve => { deploy = resolve; });
-  let version = "initial";
-  await page.route("**/api/version", async route => {
-    if (version === "shipping") await release;
-    await route.fulfill({ json: { version, commitMessage: version } });
-  });
   await page.clock.install();
   const feed = factoryFeed();
-  feed.pulls.pop();
+  feed.pulls[1] = { ...feed.pulls[0], number: 67 };
   await visitFactory(page, feed, launchView);
   await pauseBeforeWalking(page);
-  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
-  version = "shipping";
-  await page.clock.fastForward(60_000);
-  await expect.poll(async () => {
-    await page.clock.fastForward(100);
-    return page.evaluate(() => (window.cafeScene.getObjectByName("incoming:review")?.parent?.parent?.position.z ?? 0) < -4);
-  }, { timeout: 15_000 }).toBe(true);
-  deploy();
-  await expect(page.getByRole("status").getByTitle("shipping")).toBeVisible();
-  const advance = async (ms: number) => {
-    await page.clock.fastForward(ms);
-    return page.evaluate(() => {
-      const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
-      return { thrust: ship.getObjectByName("exhaust")!.visible, cargo: ship.getObjectByName("cargo")!.visible };
-    });
-  };
-  expect(await advance(1200)).toEqual({ thrust: false, cargo: false });
-  expect(await advance(2300)).toEqual({ thrust: false, cargo: false });
-  await expect.poll(() => advance(400), { timeout: 15_000 }).toEqual({ thrust: true, cargo: true });
-  // Keep the same ticket loaded after dispatch clears and across the old loop boundary.
-  expect(await advance(6000)).toEqual({ thrust: false, cargo: true });
-  expect(await advance(1800)).toEqual({ thrust: false, cargo: true });
+  for (const pull of feed.pulls) Object.assign(pull, { merged: true, state: "closed" });
+  await flight(page, 60_000);
+  await expect.poll(() => flight(page, 100), { timeout: 15_000 }).toMatchObject({ ticket: "parcel:pr-65", filed: 0 });
+  expect(await page.evaluate(() => !!window.cafeScene.getObjectByName("drawers:review"))).toBe(true);
+  expect(await flight(page, 3500)).toMatchObject({ ticket: "parcel:pr-65", thrust: true, filed: 0 });
+  await flight(page, 3100);
+  await expect.poll(() => flight(page, 100)).toMatchObject({ ticket: "parcel:pr-67", filed: 1, thrust: false });
+  expect(await flight(page, 3500)).toMatchObject({ ticket: "parcel:pr-67", thrust: true, filed: 1 });
+  await flight(page, 3100);
+  await expect.poll(() => flight(page, 100)).toMatchObject({ ...parked, filed: 2 });
 });
 
-test("a parcel arriving during flight crosses the tray after the rocket returns", async ({ page }) => {
-  test.setTimeout(90_000);
-  let version = "initial";
-  await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
-  await page.clock.install();
-  const feed = factoryFeed();
-  feed.pulls.pop();
-  await visitFactory(page, feed, launchView);
-  await pauseBeforeWalking(page);
-  let deliver!: () => void;
-  const release = new Promise<void>(resolve => { deliver = resolve; });
-  await page.route("**/api/github/feed", async route => {
-    await release;
-    await route.fallback();
-  });
-  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
-  version = "shipping";
-  await page.clock.fastForward(60_000);
-  const advance = async (ms: number) => {
-    await page.clock.fastForward(ms);
-    return page.evaluate(() => {
-      const scene = window.cafeScene;
-      const parcel = scene.getObjectByName("projection:merged");
-      return {
-        thrust: scene.getObjectByName("exhaust")!.visible, loaded: scene.getObjectByName("cargo")!.visible,
-        loading: parcel?.visible, x: parcel?.position.x,
-      };
-    });
-  };
-  await expect.poll(() => advance(100), { timeout: 15_000 }).toMatchObject({ thrust: true, loaded: false });
-  deliver();
-  await expect.poll(async () => (await advance(50)).x, { timeout: 15_000 }).toBe(-0.94);
-  expect(await advance(4900)).toMatchObject({ loaded: false, loading: true, x: -0.94 });
-  const crossing = await advance(1400);
-  expect(crossing.x).toBeGreaterThan(-0.94);
-  expect(crossing).toMatchObject({ loaded: false, loading: true });
-  expect(await advance(1200)).toMatchObject({ loaded: true, loading: false });
-});
-
-test("a new deployment still shows the notice without launching under reduced motion", async ({ page }) => {
+test("reduced motion files new merges immediately and preserves deployment notices", async ({ page }) => {
   test.setTimeout(90_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   let version = "initial";
   await page.route("**/api/version", route => route.fulfill({ json: { version, commitMessage: version } }));
   await page.clock.install();
-  await visitFactory(page, factoryFeed(), launchView);
+  const feed = factoryFeed();
+  await visitFactory(page, feed, launchView);
   await pauseBeforeWalking(page);
+  Object.assign(feed.pulls[0], { merged: true, state: "closed" });
   version = "another-build";
-  await page.clock.fastForward(30_000);
+  await flight(page, 60_000);
   await expect(page.getByRole("status").getByTitle("another-build")).toBeVisible();
-  await page.clock.fastForward(100);
-  await page.clock.fastForward(1500);
-  expect(await page.evaluate(() => {
-    const ship = window.cafeScene.getObjectByName("deploy-rocket")!;
-    return {
-      y: ship.position.y, thrust: ship.getObjectByName("exhaust")!.visible,
-      glow: window.cafeScene.getObjectByName("ignition")!.visible, loaded: ship.getObjectByName("cargo")!.visible,
-    };
-  })).toEqual({ y: 1.4, thrust: false, glow: false, loaded: true });
+  await expect.poll(() => flight(page, 100)).toMatchObject({ ...parked, filed: 2 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await flight(page, 3500)).toMatchObject({ ...parked, filed: 2 });
 });
 
 test.describe("factory floor on a phone", () => {
@@ -757,13 +782,40 @@ test.describe("factory floor on a phone", () => {
     await expect(page.getByRole("tooltip")).toHaveCount(0);
   });
 
+  test("hold a shipped drawer to identify its PR on a phone", async ({ page }) => {
+    const feed = factoryFeed();
+    feed.pulls.push({ ...feed.pulls[1], number: 68, title: "Peppermint tea" });
+    await visitFactory(page, feed, [29.5, 0, 1.75]);
+    const [x, y, z] = rackGrid("merged", 2).center(1);
+    const point = await project(page, await modelCenter(page, "drawers:merged", y, z, x));
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point)).toBe("CANVAS");
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    const preview = page.getByRole("tooltip");
+    await expect(preview).toContainText("PR #68 · Shipped");
+    await expect(preview).toContainText("Peppermint tea");
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(preview).toHaveCount(0);
+  });
+
   test("tap the Merged rocket across the walkway", async ({ page }) => {
-    await visitFactory(page, factoryFeed(), [30.35, 0, 0.44]);
+    test.setTimeout(90_000);
+    await page.clock.install();
+    const feed = factoryFeed();
+    await page.route("**/api/github/feed?comments=*", route => route.fulfill({
+      json: { comments: [{ id: 901, author: "eambutu", body: "Bells shipped" }], more: false, hidden: false },
+    }));
+    await visitFactory(page, feed, [30.35, 0, 0.44]);
     const point = await modelPoint(page, "deploy-rocket", 1.86);
     await page.touchscreen.tap(point.x, point.y);
     const sheet = page.getByRole("dialog", { name: "Tavern Factory" });
     await expect(sheet.getByRole("combobox")).toHaveValue("merged", { timeout: 20_000 });
     await expect(sheet.getByRole("link", { name: /Winter bells/ })).toBeVisible();
+    Object.assign(feed, { samplePulls: true, pulls: sampleFeed.pulls });
+    await page.clock.fastForward(60_000);
+    await expect(sheet.getByText(/Saved shipments/)).toBeVisible();
+    await sheet.getByRole("button", { name: /Winter bells/ }).tap();
+    await expect(sheet.getByRole("region", { name: "Comments on #42" })).toContainText("Bells shipped");
   });
 
   test("declined bay shows decline reason and opens comments on a phone without overflow", async ({ page }) => {
