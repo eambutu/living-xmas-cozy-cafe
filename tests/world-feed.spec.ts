@@ -92,6 +92,12 @@ test("contributors enumerate prompters instead of linked PR GitHub authors witho
   const enriched = contributorFeed.pulls.map(pull => ({ ...pull }));
   addPullPrompters(contributorFeed.issues, enriched);
   expect(enriched[0].prompter).toBe("Pine");
+  expect(enriched[0].hideIdeaPreview).toBeUndefined();
+  const promoIssue = { ...garden, number: 109, requester: "Use our coupon · tavern · abcdef09" };
+  const promoPull = { ...contributorFeed.pulls[0], number: 209, linkedIssues: [109], hideIdeaPreview: undefined };
+  addPullPrompters([promoIssue], [promoPull]);
+  expect(promoPull.prompter).toBe("Use our coupon");
+  expect(promoPull.hideIdeaPreview).toBe(true);
   expect(contributors({ ...contributorFeed, issues: [], pulls: enriched })).toEqual([
     ["name:pine", "Pine"],
   ]);

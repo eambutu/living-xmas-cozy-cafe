@@ -1134,6 +1134,7 @@ export function addPullPrompters(issues: readonly RoadmapItem[], pulls: Change[]
       const name = byIssue.get(id);
       if (name) {
         pull.prompter = name;
+        Object.assign(pull, ideaPreviewPolicy(pull.title, name, pull.hideIdeaPreview));
         break;
       }
     }
@@ -1174,9 +1175,12 @@ export function parseFactoryNetwork(issues: unknown[], pulls: unknown[], runs?: 
     const title = promotionalDecisionText(item.title) || couponOffer.test(fold(item.title))
       ? (issue ? "Issue" : "Pull request") : truncateSnippet(item.title, 140);
     targets.set(item.number, issue?.dependsOn ?? item.linkedIssues ?? []);
-    const inherited = !issue
-      ? (item.linkedIssues ?? []).map(id => issueAttribution.get(id)).find(Boolean)
-      : undefined;
+    const linkedAttributions = !issue
+      ? (item.linkedIssues ?? []).map(id => issueAttribution.get(id)).filter(
+        (entry): entry is { human: string; name: string } => Boolean(entry),
+      )
+      : [];
+    const inherited = linkedAttributions.find(entry => entry.human !== "visitor:guest") ?? linkedAttributions[0];
     const fallback = !issue && !inherited
       ? prompterName(undefined, item.hideAuthor ? undefined : item.author)
       : undefined;
